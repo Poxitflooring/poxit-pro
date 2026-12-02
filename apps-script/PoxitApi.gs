@@ -90,9 +90,12 @@ function PXA_createQuote_(b) {
     var st = PXP.freshState();
     PXA_deepMerge_(st, b.state || {});
     var c = b.client || {};
-    ['first', 'last', 'phone', 'email', 'address', 'suburb', 'location', 'entity', 'area', 'clientNotes', 'internalNotes'].forEach(function (k) {
+    ['first', 'last', 'phone', 'email', 'address', 'suburb', 'location', 'entity', 'area', 'clientNotes', 'internalNotes',
+     'jobType', 'businessName', 'abn', 'customDeposit'].forEach(function (k) {
       if (c[k] !== undefined && c[k] !== null) st.client[k] = String(c[k]);
     });
+    if (c.addendum !== undefined) st.client.addendum = c.addendum === true || String(c.addendum).toLowerCase() === 'true';
+    if (st.client.jobType && st.client.jobType !== 'Commercial' && st.client.jobType !== 'Domestic') throw new Error('client.jobType must be Domestic or Commercial.');
     if (c.name && !c.first && !c.last) { var parts = String(c.name).trim().split(/\s+/); st.client.first = parts.shift() || ''; st.client.last = parts.join(' '); }
     if (PXP.locations.indexOf(st.client.location) < 0) throw new Error('client.location must be Internal, External or Both.');
     if (!st.client.entity || !PXI.ENTITIES[st.client.entity]) st.client.entity = 'Company';
@@ -180,7 +183,11 @@ function PXA_updateQuote_(b) {
     var st = q.state;
     if (b.merge) PXA_deepMerge_(st, b.merge);
     if (b.set) Object.keys(b.set).forEach(function (p) { PXA_setPath_(st, p, b.set[p]); });
-    if (b.client) Object.keys(b.client).forEach(function (k) { st.client[k] = b.client[k] === null ? '' : String(b.client[k]); });
+    if (b.client) Object.keys(b.client).forEach(function (k) {
+      if (k === 'addendum') { st.client.addendum = b.client.addendum === true || String(b.client.addendum).toLowerCase() === 'true'; return; }
+      st.client[k] = b.client[k] === null ? '' : String(b.client[k]);
+    });
+    if (st.client.jobType && st.client.jobType !== 'Commercial' && st.client.jobType !== 'Domestic') throw new Error('client.jobType must be Domestic or Commercial.');
     if (b.addAreas) PXA_addAreas_(st, b.addAreas);
     if (b.removeAreas) {
       b.removeAreas.slice().sort(function (x, y) { return (y.index || 0) - (x.index || 0); }).forEach(function (r) {
@@ -321,7 +328,9 @@ function PXA_result_(res, key, pdf, row) {
 function PXA_load_(b) {
   var id = String(b.key && /^PXT-\d{10,}$/.test(b.key) ? b.key : (b.ref || b.quoteKey || '')).trim();
   if (!id) throw new Error('Give the quote ref (PXT-2026-112) or its key.');
-  var found = PXI_findQuoteForRequest_(id, String(b.client || '').trim());
+  // client can be a name filter (string) or, on updateQuote, the client fields to change (object)
+  var who = typeof b.client === 'string' ? b.client : (b.clientName || '');
+  var found = PXI_findQuoteForRequest_(id, String(who).trim());
   var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
   var raw = sh.getRange(found.row, PXI.Q.PAYLOAD).getValue();
   var payload;

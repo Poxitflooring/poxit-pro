@@ -35,7 +35,7 @@ Run `PXI_setup` then `PXA_setup` once. `PXA_showKey` logs the secret key, `PXA_r
 
 `listQuotes` `{ "client": "jane", "status": "Quoted", "from": "1/11/2026", "to": "30/11/2026", "limit": 50 }`
 
-`updateQuote` `{ "ref": "PXT-2026-112", "set": { "epoxyZones.0.area": 50 }, "merge": {}, "client": {}, "addAreas": [], "removeAreas": [{ "type": "seal", "index": 0 }], "lineEdits": { "seal-0": { "amount": 900 } }, "customItems": [{ "desc": "After hours access", "price": 120 }], "status": "Accepted" }`
+`updateQuote` `{ "ref": "PXT-2026-112", "set": { "epoxyZones.0.area": 50 }, "merge": {}, "client": { "jobType": "Commercial" }, "clientName": "optional name filter if the ref was reused", "addAreas": [], "removeAreas": [{ "type": "seal", "index": 0 }], "lineEdits": { "seal-0": { "amount": 900 } }, "customItems": [{ "desc": "After hours access", "price": 120 }], "status": "Accepted" }`
 
 `regeneratePdf` `{ "ref": "PXT-2026-112" }`
 
@@ -67,3 +67,11 @@ Flake and quartz epoxy areas take a finish: `"finishTier": "classic" | "gold" | 
 
 - Area type `sandtop`: `{ "type": "sandtop", "area": 40, "system": "UV" | "polyaspartic", "finish": "Gloss", "second": true, "nonslip": false, "pwFirst": false }`. UV $30/m², polyaspartic $45/m², second coat $15 or $20/m², non slip $10/m², pressure clean first $8/m², $500 minimum across the job.
 - Post fit out check lives in `state.fitout`: `{ "trades": true, "on": true, "hours": 0 }`. `trades` adds the other trades and floor protection terms; `on` adds the $250 visit (first hour included) plus `hours` at $200/hr. Never gets the bundle discount.
+
+## Contract and deposits (3 Dec 2026)
+
+- The quote PDF no longer carries the Work Contract or signature page. It ends after pricing, payment terms and validity, with a "Deposit to confirm booking" row under the total.
+- The Work Contract (16 clauses, signature page, cooling off on domestic jobs, business name and ABN, addendum note) prints on the deposit invoice and on every invoice once the quote is accepted (`state.accepted`).
+- Domestic deposits are always the QBCC maximum on the contract price inc GST: 20% up to $3,300, 10% under $20,000, 5% from $20,000. Commercial stays at 50%. `client.customDeposit` overrides; over the QBCC maximum the tool warns and the quote leaves the QBCC wording off.
+- `createQuote` and `updateQuote` now take `client.jobType` ("Domestic" or "Commercial"), `client.businessName`, `client.abn`, `client.customDeposit` and `client.addendum` (true/false). Before this, API quotes were always domestic.
+- `updateQuote` with a `client` object now works (it used to fail looking the quote up by that object). Use `clientName` to pick between quotes that share a ref.

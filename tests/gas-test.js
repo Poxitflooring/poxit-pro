@@ -352,6 +352,28 @@ function boot(opts) {
     areas: [{ type: 'sandtop', name: 'Garage', area: 40, system: 'polyaspartic', second: true }] });
   ok(t6.status === 'ok' && close(t6.lines.find(x => x.key === 'sandtop-0').amount, 40 * 65), 'API sandtop: polyaspartic $45 + second coat $20 per m² ' + (t6.message || ''));
 
+  // ===================== 3 DEC: contract on invoices, QBCC maximum deposit (sheet side) =====================
+  const env7 = boot(); env7.run('PXI_setup(); PXA_setup();'); const K7 = env7.props.PXA_API_KEY;
+  const mk7 = (name, jt, m2) => env7.post({ action: 'createQuote', key: K7, client: { name: name, address: '3 D St', suburb: 'Upper Coomera', location: 'Internal', jobType: jt },
+    areas: [{ type: 'epoxy', name: 'Garage', area: m2, system: 'Flake Internal' }] });
+  const d7 = mk7('Dep Domestic', 'Domestic', 120);
+  const pdf7 = env7.files[d7.fileId].data;
+  const dep7 = d7.totals.incGst < 20000 ? (d7.totals.incGst <= 3300 ? 20 : 10) : 5;
+  ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') < 0 && pdf7.indexOf('sig-box') < 0, 'API quote PDF has no Work Contract ' + (d7.message || ''));
+  ok(pdf7.indexOf('Deposit to confirm booking: ' + dep7 + '% (QBCC maximum)') > -1, 'API quote shows the QBCC maximum deposit (' + dep7 + '% on $' + d7.totals.incGst + ')');
+  const c7 = mk7('Dep Commercial', 'Commercial', 120);
+  ok(env7.files[c7.fileId].data.indexOf('Deposit to confirm booking: 50%') > -1, 'API commercial quote keeps the 50% deposit');
+  const u7 = env7.post({ action: 'updateQuote', key: K7, ref: c7.ref, client: { jobType: 'Domestic', addendum: 'false' } });
+  const st7 = JSON.parse(env7.sheets.Sheet1.rows.find(x => x[0] === c7.key)[6]).state;
+  ok(u7.status === 'ok' && st7.client.jobType === 'Domestic' && st7.client.addendum === false && env7.files[u7.fileId].data.indexOf('(QBCC maximum)') > -1, 'API updateQuote switches job type and the deposit follows');
+  ok(/jobType/.test(env7.post({ action: 'createQuote', key: K7, client: { name: 'X', location: 'Internal', jobType: 'Retail' }, areas: [] }).message), 'API rejects an unknown job type');
+  const ir7 = env7.sheets['Invoice Requests'];
+  ir7.getRange(2, 1, 1, 3).setValues([[d7.ref, 'Dep Domestic', 'Deposit']]);
+  env7.run('PXI_processInvoiceRequests()');
+  const inv7 = env7.files[ir7.rows[1][12]].data;
+  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') > -1 && inv7.indexOf('16. Governing Law') > -1 && inv7.indexOf('Cooling-Off Period:') > -1, 'Sheet deposit invoice carries the Work Contract and cooling off (domestic)');
+  ok(close(ir7.rows[1][9], Math.round(d7.totals.incGst * dep7) / 100), 'Sheet deposit invoice amount is the QBCC maximum');
+
   // ---- no email anywhere except sendDraft
   const allGs = ['PoxitPricing.gs', 'PoxitInvoicing.gs', 'PoxitApi.gs'].map(x => fs.readFileSync(path.join(ROOT, 'apps-script', x), 'utf8')).join('\n');
   ok(!/MailApp\s*\.|sendEmail\s*\(/.test(allGs), 'no MailApp or sendEmail anywhere');

@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: a04eb5d5e944
+//  Pricing version: 3c1eecd3bf76
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1217,7 +1217,7 @@ function docCSS() {
   ".totals-table .price-col{font-family:'Montserrat',sans-serif;font-weight:700;}" +
   ".total-ex{font-size:12px;color:#555;border-top:1px solid #e0e0e0;}" +
   ".total-gst{font-size:11px;color:#888;}" +
-  ".total-inc{font-size:15px;font-family:'Montserrat',sans-serif;font-weight:800;border-top:2px solid #0ABAB5;padding-top:8px;}" +
+  ".total-dep td{font-size:12px;color:#0a7d79;font-weight:700;padding-top:8px;}.total-inc{font-size:15px;font-family:'Montserrat',sans-serif;font-weight:800;border-top:2px solid #0ABAB5;padding-top:8px;}" +
   ".total-inc .price-col{color:#0ABAB5;font-size:16px;}" +
   ".payment-box{border:1.5px solid #0ABAB5;border-radius:6px;padding:14px 16px;margin-top:8px;}" +
   ".payment-title{font-family:'Montserrat',sans-serif;font-weight:700;font-size:12px;color:#0ABAB5;margin-bottom:8px;text-transform:uppercase;}" +
@@ -1331,7 +1331,8 @@ function quoteDocHtml() {
     '<table class="totals-table">' +
     '<tr class="total-ex"><td>Total (Ex-GST)</td><td class="price-col">' + fmt(total) + '</td></tr>' +
     '<tr class="total-gst"><td>GST (10%)</td><td class="price-col">' + fmt(gst) + '</td></tr>' +
-    '<tr class="total-inc"><td>Quote Total (Inc GST)</td><td class="price-col">' + fmt(incGst) + '</td></tr></table>' +
+    '<tr class="total-inc"><td>Quote Total (Inc GST)</td><td class="price-col">' + fmt(incGst) + '</td></tr>' +
+    '<tr class="total-dep"><td>Deposit to confirm booking: ' + (money.deposit.custom ? money.deposit.actualPct + '%' : money.deposit.pct + '%' + (money.deposit.domestic ? ' (QBCC maximum)' : '')) + '</td><td class="price-col">' + fmt(money.deposit.amount) + '</td></tr></table>' +
     '<div class="disclaimer">This price is based on visible and reasonably assessable conditions at the time of quoting only. Price does not account for hidden subsurface conditions, scope changes, or variations.</div>' +
     commComparisonDocHTML() +
     spallingOptionsDocHTML() +
@@ -1343,10 +1344,7 @@ function quoteDocHtml() {
     (c.clientNotes ? '<div class="section-heading"><span class="section-num">5.</span><span class="section-title">Notes</span></div><div class="notes-box">' + c.clientNotes.replace(/\n/g,'<br>') + '</div>' : '') +
     (S.custom.carePromo ? '<div class="payment-box" style="margin-top:16px;"><div class="payment-title">Protect Your New Floor — Poxit Care Plan</div><p style="font-size:11.5px;line-height:1.7;color:#333;">Keep your floor protected and looking brand new with a Poxit Care Plan — scheduled professional maintenance visits, priority booking, and member-only rates. Ask your Poxit specialist for details or reply to this quote to find out more.</p></div>' : '') +
     commSpecDocHTML() +
-    (c.addendum ? '<div class="disclaimer" style="margin-top:14px;border-left:3px solid #0ABAB5;padding-left:10px;">Addendum attached: any addendum provided alongside this document forms part of this contract and, to the extent of any inconsistency, prevails over these terms.</div>' : '') +
-    (isDomestic() ? '<div class="disclaimer" style="margin-top:14px;background:#fff8e1;border:1px solid #f0c040;border-radius:4px;padding:10px;font-size:11px;line-height:1.6;"><strong>Cooling-Off Period (Domestic Building Work):</strong> Under the Queensland Building and Construction Commission Act 1991, you have a 5-business-day cooling-off period after signing this contract. If you cancel within this period you must do so in writing and no work will commence during this time. A cancellation fee of up to $100 or 0.2% of the contract price (whichever is greater) may apply if you cancel.</div>' : '') +
     '</div>' + docFooter() +
-    workContractHTML(money, c) +
     '<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt></body></html>';
   return html;
 }
@@ -1515,7 +1513,7 @@ function depositPct(contractInc) {
   const P = PRICE.offers;
   if (!isDomestic()) return P.depositCommercialPct;
   if (contractInc <= P.domTier1Max) return P.domTier1Pct;
-  if (contractInc <= P.domTier2Max) return P.domTier2Pct;
+  if (contractInc < P.domTier2Max + 1) return P.domTier2Pct;  // under $20,000 (tier 2 max is $19,999)
   return P.domTier3Pct;
 }
 function depositInfo(contractInc) {
@@ -1523,14 +1521,17 @@ function depositInfo(contractInc) {
   const defaultAmount = r2(contractInc * pct / 100);
   const custom = S.client && parseFloat(S.client.customDeposit);
   const amount = (custom > 0) ? r2(custom) : defaultAmount;
-  return { pct: pct, amount: amount, domestic: isDomestic(), custom: !!(custom > 0) };
+  const domestic = isDomestic();
+  return { pct: pct, amount: amount, domestic: domestic, custom: !!(custom > 0), max: defaultAmount,
+           actualPct: contractInc > 0 ? Math.round(amount / contractInc * 1000) / 10 : 0,
+           overQbcc: domestic && custom > 0 && r2(custom) > defaultAmount + 0.005 };
 }
 function paymentTermsHTML(m) {
   const d = m.deposit;
-  const dep = '<strong>' + d.pct + '% deposit (' + fmt(d.amount) + ')</strong>';
+  const dep = '<strong>' + (d.custom ? 'deposit of ' + fmt(d.amount) + ' (' + d.actualPct + '% of the contract price)' : d.pct + '% deposit (' + fmt(d.amount) + ')') + '</strong>';
   return 'All quotes are valid for <strong>14 days</strong> from the date of issue. A ' + dep + ' is required to confirm booking and reserve the job date' +
-    (d.domestic ? ', in line with QBCC deposit limits for domestic building work' : ', non-refundable') +
-    '. The balance' + (d.domestic ? '' : ' (' + (100 - d.pct) + '%)') + ' is due on <strong>completion of work before Poxit leaves the site</strong>' +
+    (d.domestic ? (d.overQbcc ? '' : ', in line with QBCC deposit limits for domestic building work') : ', non-refundable') +
+    '. The balance' + (d.domestic || d.custom ? '' : ' (' + (100 - d.pct) + '%)') + ' is due on <strong>completion of work before Poxit leaves the site</strong>' +
     (d.domestic ? ', less any progress payments made' : '') + '.';
 }
 function parseAUDate(s) {
@@ -1659,6 +1660,7 @@ function invoiceTermsHTML(stage, k, due) {
   else t += 'This job has been paid in full. Thank you.';
   return t;
 }
+function invoiceHasContract(stage) { return stage === 'deposit' || !!(S.accepted && S.accepted.date); }
 const INVOICE_TITLES = { deposit:'Deposit Invoice', progress:'Progress Invoice', final:'Final Invoice', full:'Full Payment Invoice', paid:'Paid Invoice' };
 const INVOICE_TYPES = { deposit:'Deposit', progress:'Progress', final:'Final', full:'Full Payment', paid:'Paid' };
 function invoiceDocHtml(stage, invNo, opts) {
@@ -1679,6 +1681,7 @@ function invoiceDocHtml(stage, invNo, opts) {
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
+  ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
   if (k.variationsInc) ph += hist('Approved variations inc GST', '+' + fmt(k.variationsInc));
   k.history.forEach(function(h) {
     const meta = ' (' + h.invNo + (h.date ? ', ' + h.date : '') + ', ' + (h.paid ? 'paid' : 'unpaid') + ')';
@@ -1722,7 +1725,7 @@ function invoiceDocHtml(stage, invNo, opts) {
     (m.sections.some(function(x){ return x.key === 'spallCem'; }) ? cemWarrantyHTML() : '') +
     (opts.notes ? '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Notes</span></div><div class="notes-box">' + String(opts.notes).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>') + '</div>' : '') +
     '<div class="disclaimer">Payment is due as per the terms above. ' + docEntity().legalName + ' ABN ' + docEntity().abn + '</div>' +
-    '</div>' + docFooter() + '</body></html>';
+    '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c) : '') + '</body></html>';
   return { html: html, calc: k, title: title, type: INVOICE_TYPES[stage] };
 }
 function quoteServiceNames(payload) {
@@ -1904,6 +1907,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'a04eb5d5e944', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '3c1eecd3bf76', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

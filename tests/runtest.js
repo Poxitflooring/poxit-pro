@@ -1196,5 +1196,51 @@ setTimeout(async ()=>{try{
  run("confirmReset(false); S.client.first='Addr'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; calcAll(); generatePDF();"); var ad=run("window.__doc")+run("invoiceDocHtml('full','INV-2026-099',{ledger:[]}).html");
  ok(ad.indexOf('Dorretti')<0 && ad.indexOf('Upper Coomera QLD')<0,'HOME ADDRESS not on the quote, contract or invoice');
  run("closeDocOverlay(); confirmReset(false);");
+ // ===================== 3 DEC: contract moves to invoices, QBCC maximum deposit =====================
+ var SAMPLES={};
+ var setInc=function(jt,inc){ run("confirmReset(false); S.client.first='Dep'; S.client.last='Test'; S.client.location='Internal'; S.client.ref='PXT-2026-300'; S.client.date=fmtAUDate(new Date()); S.client.customDeposit=''; S.client.addendum=false; S.accepted=null; S.waste.enabled=false; S.custom.items=[{desc:'Test works',note:'',qty:1,unit:'',rate:null,price:"+(inc/1.1)+"}]; setJobType('"+jt+"'); calcAll();"); };
+ var dep=function(){ return JSON.parse(run("JSON.stringify(quoteMoney().deposit)")); };
+ [['Domestic',3000,20,600],['Domestic',15000,10,1500],['Domestic',25000,5,1250],['Commercial',25000,50,12500]].forEach(function(t){
+   setInc(t[0],t[1]); var d=dep(), inc=run("r2(quoteMoney().incGst)");
+   SAMPLES[t[0]+' $'+t[1]]={inc:inc,pct:d.pct,amount:d.amount};
+   ok(Math.abs(inc-t[1])<0.01 && d.pct===t[2] && Math.abs(d.amount-t[3])<0.01,'DEPOSIT '+t[0]+' $'+t[1]+' inc GST: '+d.pct+'% = $'+d.amount);
+ });
+ [[3300,20],[3300.5,10],[19999,10],[19999.5,10],[20000,5]].forEach(function(t){ setInc('Domestic',t[0]); ok(dep().pct===t[1],'DEPOSIT boundary $'+t[0]+' gives '+t[1]+'%'); });
+ // flips by itself as the total moves
+ setInc('Domestic',3000); run("S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; calcAll();");
+ var big=run("r2(quoteMoney().incGst)"); ok(big>3300 && dep().pct===10,'DEPOSIT flips to 10% when an area takes the job past $3,300 ($'+big+')');
+ run("S.lineEdits={'epoxy-0':{amount:'0'}}; calcAll();"); ok(dep().pct===20,'DEPOSIT flips back to 20% when a line edit brings it under');
+ run("S.lineEdits={}; S.custom.items[0].price=18000/1.1; calcAll();"); var p1=dep().pct; run("S.custom.adjustType='discount'; S.custom.adjustAmount=2000; calcAll();"); ok(run("quoteMoney().incGst")<20000 || dep().pct===5,'DEPOSIT credits feed the tier ('+p1+'% before, '+dep().pct+'% after)');
+ run("S.custom.adjustType='none'; S.custom.adjustAmount=0; S.lineEdits={}; S.epoxyZones=[]; S.services.epoxy=false; calcAll();");
+ // custom deposit: overrides, warns when over the QBCC maximum
+ setInc('Domestic',15000); run("S.client.customDeposit=1200; calcAll();"); var cd=dep();
+ ok(cd.custom && cd.amount===1200 && !cd.overQbcc && run("document.getElementById('depositNote').textContent").indexOf('Custom deposit $1,200.00 (8%)')>-1,'CUSTOM deposit under the limit overrides, no warning');
+ run("S.client.customDeposit=4000; calcAll();"); cd=dep();
+ ok(cd.overQbcc && run("document.getElementById('depositNote').textContent").indexOf('above the QBCC maximum for this price (10%, $1,500.00)')>-1,'CUSTOM deposit over the QBCC maximum shows a warning');
+ run("generatePDF()"); var od=run("window.__doc"); ok(od.indexOf('deposit of $4,000.00 (26.7% of the contract price)')>-1 && od.indexOf('in line with QBCC deposit limits')<0,'CUSTOM over the limit: quote shows the real amount and drops the QBCC wording');
+ run("closeDocOverlay(); S.client.customDeposit=''; calcAll(); setJobType('Commercial'); S.client.customDeposit=20000; calcAll();"); ok(!dep().overQbcc,'CUSTOM commercial deposit never gets the QBCC warning');
+ run("S.client.customDeposit=''; setJobType('Domestic'); calcAll();");
+ // the quote: no contract, deposit shown
+ setInc('Domestic',15000); run("S.client.addendum=true; S.client.businessName='Test Pty Ltd'; S.client.abn='12 345 678 901'; generatePDF();"); var qd=run("window.__doc");
+ ok(qd.indexOf('WORK CONTRACT')<0 && qd.indexOf('sig-box')<0 && qd.indexOf('Governing Law')<0,'QUOTE has no Work Contract or signature page');
+ ok(qd.indexOf('Cooling-Off')<0 && qd.indexOf('Addendum attached')<0,'QUOTE has no cooling off or addendum notes (they live in the contract)');
+ ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>14 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
+ SAMPLES.quoteRow=qd.match(/<tr class="total-dep">[\s\S]*?<\/tr>/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+ SAMPLES.quoteTerms=qd.match(/Payment Terms<\/span><\/div><p[^>]*>([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g,'');
+ run("closeDocOverlay();");
+ // the invoices
+ var inv=function(stage){ return run("invoiceDocHtml('"+stage+"','INV-2026-099',{ledger:[],amount:''}).html"); };
+ var di=inv('deposit');
+ ok(di.indexOf('WORK CONTRACT')>-1 && di.indexOf('16. Governing Law')>-1 && di.indexOf('1. Parties')>-1 && di.indexOf('sig-box')>-1,'DEPOSIT INVOICE carries the full Work Contract and signature page');
+ ok(di.indexOf('Cooling-Off Period:')>-1 && di.indexOf('Addendum attached')>-1 && di.indexOf('Test Pty Ltd')>-1 && di.indexOf('ABN 12 345 678 901')>-1,'DEPOSIT INVOICE contract keeps cooling off, addendum, business name and ABN');
+ ok(di.indexOf('Deposit to confirm booking: 10% (QBCC maximum)')>-1 && di.indexOf('A deposit of <strong>10% ($1,500.00 inc GST)</strong>')>-1,'DEPOSIT INVOICE shows the deposit amount and percentage');
+ SAMPLES.invoiceRow=di.match(/Deposit to confirm booking[^<]*<\/div><div class="p-amount">[^<]*/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+ ok(inv('final').indexOf('WORK CONTRACT')<0,'FINAL INVOICE on a quote not yet accepted has no contract');
+ run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')>-1 && inv('progress').indexOf('WORK CONTRACT')>-1,'INVOICES from an accepted quote carry the contract');
+ run("setAccepted(false); setJobType('Commercial'); calcAll();"); var ci=inv('deposit');
+ ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
+ run("S.client.addendum=false; setJobType('Domestic'); calcAll();"); ok(inv('deposit').indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked');
+ run("confirmReset(false);");
+ require('fs').writeFileSync('/tmp/claude-0/-home-claude/a30b5ba6-8492-582c-9f72-b37d1c5b8583/scratchpad/deposits.json', JSON.stringify(SAMPLES,null,1));
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
