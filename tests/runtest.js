@@ -1226,8 +1226,7 @@ setTimeout(async ()=>{try{
  run("S.client.customDeposit=''; setJobType('Domestic'); calcAll();");
  // the quote: no contract, deposit shown
  setInc('Domestic',15000); run("S.client.addendum=true; S.client.businessName='Test Pty Ltd'; S.client.abn='12 345 678 901'; generatePDF();"); var qd=run("window.__doc");
- ok(qd.indexOf('WORK CONTRACT')>-1 && qd.indexOf('sig-box')>-1 && qd.indexOf('16. Governing Law')>-1 && qd.indexOf('1. Parties')>-1,'QUOTE carries the full Work Contract and signature page in the one document');
- ok(qd.indexOf('Cooling-Off Period:')>-1 && qd.indexOf('Addendum attached')>-1 && qd.indexOf('Test Pty Ltd')>-1 && qd.indexOf('ABN 12 345 678 901')>-1,'QUOTE contract keeps cooling off (domestic), addendum, business name and ABN');
+ ok(qd.indexOf('WORK CONTRACT')<0 && qd.indexOf('sig-box')<0 && qd.indexOf('Governing Law')<0,'QUOTE has no Work Contract or signature page');
  ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>14 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
  SAMPLES.quoteRow=qd.match(/<tr class="total-dep">[\s\S]*?<\/tr>/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  SAMPLES.quoteTerms=qd.match(/Payment Terms<\/span><\/div><p[^>]*>([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g,'');
@@ -1235,13 +1234,15 @@ setTimeout(async ()=>{try{
  // the invoices
  var inv=function(stage){ return run("invoiceDocHtml('"+stage+"','INV-2026-099',{ledger:[],amount:''}).html"); };
  var di=inv('deposit');
- ok(di.indexOf('WORK CONTRACT')<0 && di.indexOf('sig-box')<0 && di.indexOf('Cooling-Off')<0,'DEPOSIT INVOICE is plain, no contract');
+ ok(di.indexOf('WORK CONTRACT')>-1 && di.indexOf('16. Governing Law')>-1 && di.indexOf('1. Parties')>-1 && di.indexOf('sig-box')>-1,'DEPOSIT INVOICE carries the full Work Contract and signature page');
+ ok(di.indexOf('Cooling-Off Period:')>-1 && di.indexOf('Addendum attached')>-1 && di.indexOf('Test Pty Ltd')>-1 && di.indexOf('ABN 12 345 678 901')>-1,'DEPOSIT INVOICE contract keeps cooling off, addendum, business name and ABN');
  ok(di.indexOf('Deposit to confirm booking: 10% (QBCC maximum)')>-1 && di.indexOf('A <strong>10% deposit of $1,500.00</strong>')>-1,'DEPOSIT INVOICE shows the deposit amount and percentage');
  SAMPLES.invoiceRow=di.match(/Deposit to confirm booking[^<]*<\/div><div class="p-amount">[^<]*/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
- run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')<0 && inv('progress').indexOf('WORK CONTRACT')<0 && inv('full').indexOf('WORK CONTRACT')<0,'INVOICES stay plain even once the quote is accepted');
+ ok(inv('final').indexOf('WORK CONTRACT')<0,'FINAL INVOICE on a quote not yet accepted has no contract');
+ run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')>-1 && inv('progress').indexOf('WORK CONTRACT')>-1 && inv('full').indexOf('WORK CONTRACT')>-1,'INVOICES from an accepted quote carry the contract');
  run("setAccepted(false); setJobType('Commercial'); calcAll();"); var ci=inv('deposit');
- ok(ci.indexOf('WORK CONTRACT')<0 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
- run("S.client.addendum=false; setJobType('Domestic'); calcAll(); generatePDF();"); ok(run("window.__doc").indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked'); run("closeDocOverlay();");
+ ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
+ run("S.client.addendum=false; setJobType('Domestic'); calcAll();"); ok(inv('deposit').indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked');
  run("confirmReset(false);");
  require('fs').writeFileSync('/tmp/claude-0/-home-claude/a30b5ba6-8492-582c-9f72-b37d1c5b8583/scratchpad/deposits.json', JSON.stringify(SAMPLES,null,1));
  // ===================== 4 DEC: Send to Gmail, black header, icons out of the PDF =====================

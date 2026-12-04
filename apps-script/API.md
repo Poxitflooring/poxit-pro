@@ -79,5 +79,5 @@ Flake and quartz epoxy areas take a finish: `"finishTier": "classic" | "gold" | 
 ## Send to Gmail, contract back on the quote, 5 year warranty (4 Dec 2026)
 
 - `toolDraft` (no key, used by the tool's "Send to Gmail" button): `{ "key": "PXT-1796…", "kind": "Quote" | "Invoice", "invNo": "INV-2026-053", "subject": "…", "body": "…" }`. Makes a Gmail draft from Dominic@poxitflooring.com.au, always addressed to the client email saved on that quote, with that quote's (or invoice's) latest Drive PDF attached, plus the signature. It never sends. Returns `gmailLink`, which opens the draft in Dom's Gmail.
-- The Work Contract and signature page are back on the quote PDF (one document to sign). Invoices are plain again.
+- The Work Contract and signature page stay on the invoices (deposit invoice, and every invoice once the quote is accepted). The quote has none.
 - Standard workmanship warranty is 5 years, included. The paid extension only shows if the Price Table's extended term is set longer than the standard one.

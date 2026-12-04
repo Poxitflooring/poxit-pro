@@ -359,7 +359,7 @@ function boot(opts) {
   const d7 = mk7('Dep Domestic', 'Domestic', 120);
   const pdf7 = env7.files[d7.fileId].data;
   const dep7 = d7.totals.incGst < 20000 ? (d7.totals.incGst <= 3300 ? 20 : 10) : 5;
-  ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') > -1 && pdf7.indexOf('sig-box') > -1 && pdf7.indexOf('Cooling-Off Period:') > -1, 'API quote PDF carries the Work Contract and signature page ' + (d7.message || ''));
+  ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') < 0 && pdf7.indexOf('sig-box') < 0, 'API quote PDF has no Work Contract ' + (d7.message || ''));
   ok(pdf7.indexOf('5 year workmanship warranty') > -1 && pdf7.indexOf('Extend to') < 0, 'API quote: 5 year warranty included, no paid extension');
   ok(pdf7.indexOf('Deposit to confirm booking: ' + dep7 + '% (QBCC maximum)') > -1, 'API quote shows the QBCC maximum deposit (' + dep7 + '% on $' + d7.totals.incGst + ')');
   const c7 = mk7('Dep Commercial', 'Commercial', 120);
@@ -372,7 +372,7 @@ function boot(opts) {
   ir7.getRange(2, 1, 1, 3).setValues([[d7.ref, 'Dep Domestic', 'Deposit']]);
   env7.run('PXI_processInvoiceRequests()');
   const inv7 = env7.files[ir7.rows[1][12]].data;
-  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') < 0 && inv7.indexOf('sig-box') < 0, 'Sheet deposit invoice is plain, no contract');
+  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') > -1 && inv7.indexOf('16. Governing Law') > -1 && inv7.indexOf('Cooling-Off Period:') > -1 && inv7.indexOf('sig-box') > -1, 'Sheet deposit invoice carries the Work Contract, cooling off and signature page');
   ok(inv7.indexOf('<table class="doc-header-t"') > -1 && /bgcolor="#0a0a0a"/.test(inv7) && pdf7.indexOf('<table class="doc-header-t"') > -1, 'Sheet quote and invoice PDFs both have the black header bar');
   ok(close(ir7.rows[1][9], Math.round(d7.totals.incGst * dep7) / 100), 'Sheet deposit invoice amount is the QBCC maximum');
 
