@@ -359,7 +359,8 @@ function boot(opts) {
   const d7 = mk7('Dep Domestic', 'Domestic', 120);
   const pdf7 = env7.files[d7.fileId].data;
   const dep7 = d7.totals.incGst < 20000 ? (d7.totals.incGst <= 3300 ? 20 : 10) : 5;
-  ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') < 0 && pdf7.indexOf('sig-box') < 0, 'API quote PDF has no Work Contract ' + (d7.message || ''));
+  ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') > -1 && pdf7.indexOf('sig-box') > -1 && pdf7.indexOf('Cooling-Off Period:') > -1, 'API quote PDF carries the Work Contract and signature page ' + (d7.message || ''));
+  ok(pdf7.indexOf('5 year workmanship warranty') > -1 && pdf7.indexOf('Extend to') < 0, 'API quote: 5 year warranty included, no paid extension');
   ok(pdf7.indexOf('Deposit to confirm booking: ' + dep7 + '% (QBCC maximum)') > -1, 'API quote shows the QBCC maximum deposit (' + dep7 + '% on $' + d7.totals.incGst + ')');
   const c7 = mk7('Dep Commercial', 'Commercial', 120);
   ok(env7.files[c7.fileId].data.indexOf('Deposit to confirm booking: 50%') > -1, 'API commercial quote keeps the 50% deposit');
@@ -371,8 +372,30 @@ function boot(opts) {
   ir7.getRange(2, 1, 1, 3).setValues([[d7.ref, 'Dep Domestic', 'Deposit']]);
   env7.run('PXI_processInvoiceRequests()');
   const inv7 = env7.files[ir7.rows[1][12]].data;
-  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') > -1 && inv7.indexOf('16. Governing Law') > -1 && inv7.indexOf('Cooling-Off Period:') > -1, 'Sheet deposit invoice carries the Work Contract and cooling off (domestic)');
+  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') < 0 && inv7.indexOf('sig-box') < 0, 'Sheet deposit invoice is plain, no contract');
+  ok(inv7.indexOf('<table class="doc-header-t"') > -1 && /bgcolor="#0a0a0a"/.test(inv7) && pdf7.indexOf('<table class="doc-header-t"') > -1, 'Sheet quote and invoice PDFs both have the black header bar');
   ok(close(ir7.rows[1][9], Math.round(d7.totals.incGst * dep7) / 100), 'Sheet deposit invoice amount is the QBCC maximum');
+
+  // ===================== 4 DEC: Send to Gmail from the tool (toolDraft, no key, draft only) =====================
+  const env8 = boot(); env8.run('PXI_setup(); PXA_setup(); PXE_setup();'); const K8 = env8.props.PXA_API_KEY;
+  const q8 = env8.post({ action: 'createQuote', key: K8, client: { first: 'Gina', last: 'Test', email: 'gina@example.com', address: '4 E St', suburb: 'Upper Coomera', location: 'Internal', area: 'Garage' },
+    areas: [{ type: 'epoxy', name: 'Garage', area: 40, system: 'Flake Internal' }] });
+  const sent8 = env8.mail.sent.length;
+  const t8 = env8.post({ action: 'toolDraft', key: q8.key, kind: 'Quote', subject: 'Your quote from Poxit Flooring (' + q8.ref + ')', body: 'Hi Gina, please see attached your quote for the garage at 4 E St, Upper Coomera. Let me know if you have any questions.\n\nKind regards,' });
+  const dd8 = t8.draftId && env8.mail.drafts[t8.draftId];
+  ok(t8.status === 'ok' && dd8 && t8.attachment === env8.files[q8.fileId].name, 'GMAIL toolDraft attaches the quote PDF itself ' + (t8.message || ''));
+  ok(dd8 && dd8.to === 'gina@example.com' && dd8.subject.indexOf(q8.ref) > -1 && dd8.body.indexOf('Kind regards,\n\nDominic Amsteins') > -1 && dd8.body.indexOf('drive.google.com') < 0, 'GMAIL draft to the client, subject and body filled, signature added, no Drive link');
+  ok(env8.mail.sent.length === sent8, 'GMAIL toolDraft never sends');
+  ok(/u\/dominic%40poxitflooring\.com\.au\/#drafts\?compose=/i.test(t8.gmailLink), 'GMAIL returns a link that opens the draft in Dom\'s Gmail (' + t8.gmailLink + ')');
+  const t8b = env8.post({ action: 'toolDraft', key: q8.key, kind: 'Quote', to: 'someone@else.com', subject: 'x', body: 'y' });
+  ok(env8.mail.drafts[t8b.draftId].to === 'gina@example.com', 'GMAIL ignores any other recipient: always the client email on the quote');
+  ok(/Save the quote/.test(env8.post({ action: 'toolDraft', key: 'nope', kind: 'Quote', subject: 'x', body: 'y' }).message), 'GMAIL unsaved quote: clear error');
+  const q8n = env8.post({ action: 'createQuote', key: K8, client: { first: 'No', last: 'Email', address: '5 F St', location: 'Internal' }, areas: [{ type: 'epoxy', area: 30 }] });
+  ok(/client email/.test(env8.post({ action: 'toolDraft', key: q8n.key, kind: 'Quote', subject: 'x', body: 'y' }).message), 'GMAIL no client email: clear error, nothing drafted');
+  const ir8 = env8.sheets['Invoice Requests']; ir8.getRange(2, 1, 1, 3).setValues([[q8.ref, 'Gina', 'Deposit']]); env8.run('PXI_processInvoiceRequests()');
+  const inv8 = ir8.rows[1][6];
+  const t8i = env8.post({ action: 'toolDraft', key: q8.key, kind: 'Invoice', invNo: inv8, subject: 'Invoice ' + inv8 + ' from Poxit Flooring', body: 'Hi Gina, please see attached your invoice.\n\nKind regards,' });
+  ok(t8i.status === 'ok' && t8i.invoiceNo === inv8 && t8i.attachment.indexOf(inv8) > -1, 'GMAIL invoice draft attaches that invoice PDF (' + t8i.attachment + ')');
 
   // ---- no email anywhere except sendDraft
   const allGs = ['PoxitPricing.gs', 'PoxitInvoicing.gs', 'PoxitApi.gs'].map(x => fs.readFileSync(path.join(ROOT, 'apps-script', x), 'utf8')).join('\n');

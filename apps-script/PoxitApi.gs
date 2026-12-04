@@ -666,7 +666,23 @@ function PXE_draftEmail_(b) {
   var msg = draft.getMessage();
   return { status: 'ok', draftId: draft.getId(), messageId: msg.getId(), from: from.address, to: to, cc: cc, subject: subject, body: full,
            attachment: pdf.file.getName(), fileId: pdf.file.getId(), ref: pdf.quote.ref, doc: pdf.doc, invoiceNo: pdf.invNo,
-           gmailLink: 'https://mail.google.com/mail/u/0/#drafts?compose=' + msg.getId() };
+           gmailLink: 'https://mail.google.com/mail/u/' + encodeURIComponent(from.address) + '/#drafts?compose=' + msg.getId() };
+}
+
+// "Send to Gmail" in the quote tool (no API key, like savePdf). It can only ever make a DRAFT, addressed to the
+// client email saved on that quote, with that quote's own latest PDF attached. Nothing is sent.
+function PXE_toolDraft_(b) {
+  var key = String(b.key || '').trim();
+  if (!/^PXT-\d{10,}$/.test(key)) throw new Error('Save the quote first, then press Send to Gmail.');
+  var kind = String(b.kind || '').toLowerCase() === 'invoice' ? 'invoice' : 'quote';
+  var q = PXA_load_({ key: key });
+  var email = String(((q.state || {}).client || {}).email || '').trim();
+  if (!PXE_EMAIL_RE.test(email)) throw new Error('There is no valid client email saved on this quote. Add it, save the quote, and try again.');
+  var subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+  var body = String(b.body || '').trim().slice(0, 5000);
+  var r = PXE_draftEmail_({ key: key, doc: kind, invoiceNo: kind === 'invoice' ? String(b.invNo || '').trim() : '', to: [email], subject: subject, body: body });
+  if (b.fileId && String(b.fileId) !== r.fileId) r.note = 'Attached the latest saved PDF for this ' + kind + '.';
+  return r;
 }
 
 // Sends exactly the draft named, nothing else

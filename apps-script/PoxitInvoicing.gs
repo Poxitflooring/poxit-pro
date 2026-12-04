@@ -90,6 +90,7 @@ function doPost(e) {
     else if (body.action === 'savePdf') out = PXI_savePdf_(body);
     else if (body.action === 'nextInvoice') out = PXI_nextInvoice_(body);
     else if (body.action === 'ledger') out = PXI_ledger_(body);
+    else if (body.action === 'toolDraft') out = PXE_toolDraft_(body);
     else if (body.action === 'setPaid') out = (typeof PXA_checkKey_ === 'function' && PXA_checkKey_(body)) || PXI_setPaid_(body);
     else out = PXA_route_(body);
   } catch (err) {
@@ -97,7 +98,7 @@ function doPost(e) {
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
-var PXI_OWN_ACTIONS = { quoteMeta: 1, savePdf: 1, nextInvoice: 1, ledger: 1, setPaid: 1 };
+var PXI_OWN_ACTIONS = { quoteMeta: 1, savePdf: 1, nextInvoice: 1, ledger: 1, setPaid: 1, toolDraft: 1 };
 function PXI_handles_(action) {
   if (!action) return false;
   if (PXI_OWN_ACTIONS[action]) return true;

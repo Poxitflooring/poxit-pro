@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 3c1eecd3bf76
+//  Pricing version: 3e7ed8f85c6b
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -57,7 +57,7 @@ const PRICE = {
   // Pressure washing, Standard (chlorine) tier: the whole area drops to this rate once a job is over the threshold
   pwBulk: { over:100, rate:6 },
   // Offers, upgrades and deposits (all editable in the Price Table)
-  offers: { warrantyStdYears:1, warrantyExtYears:5, warrantyPct:10, warrantyCap:0,
+  offers: { warrantyStdYears:5, warrantyExtYears:5, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
             bundlePct:10, onsitePct:15, bookNowPct:2, priceLockDays:14, maxOffers:2,
             earlyPct:3, earlyMin:3000, depositCommercialPct:50,
@@ -1181,7 +1181,7 @@ function getAdjustment(base) {
 function fmt(n) { return (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function docCSS() {
   return "@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@400;600;700&display=swap');" +
-  "*{margin:0;padding:0;box-sizing:border-box;}" +
+  "*{margin:0;padding:0;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}" +
   "body{font-family:'Open Sans',sans-serif;font-size:12px;color:#1a1a1a;background:#fff;max-width:800px;margin:0 auto;}" +
   ".doc-header{background:#0a0a0a;padding:32px 40px 24px;text-align:center;}" +
   ".logo-main{font-family:'Montserrat',sans-serif;font-size:38px;font-weight:800;color:#fff;letter-spacing:4px;line-height:1;}" +
@@ -1345,6 +1345,7 @@ function quoteDocHtml() {
     (S.custom.carePromo ? '<div class="payment-box" style="margin-top:16px;"><div class="payment-title">Protect Your New Floor — Poxit Care Plan</div><p style="font-size:11.5px;line-height:1.7;color:#333;">Keep your floor protected and looking brand new with a Poxit Care Plan — scheduled professional maintenance visits, priority booking, and member-only rates. Ask your Poxit specialist for details or reply to this quote to find out more.</p></div>' : '') +
     commSpecDocHTML() +
     '</div>' + docFooter() +
+    workContractHTML(money, c) +
     '<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt></body></html>';
   return html;
 }
@@ -1449,12 +1450,13 @@ function priorityPrice(jobEx) {
   const P = PRICE.offers;
   return r2(Math.min(P.priorityMax, Math.max(P.priorityMin, jobEx * P.priorityPct / 100)));
 }
+function warrantyUpgradeOn() { return PRICE.offers.warrantyExtYears > PRICE.offers.warrantyStdYears; }
 function warrantyYears() {
-  const w = offersState().warranty;
+  const w = warrantyUpgradeOn() ? offersState().warranty : 'standard';
   return (w === 'extended' || w === 'careplan') ? PRICE.offers.warrantyExtYears : PRICE.offers.warrantyStdYears;
 }
 function warrantyText() {
-  const w = offersState().warranty, y = warrantyYears();
+  const w = warrantyUpgradeOn() ? offersState().warranty : 'standard', y = warrantyYears();
   if (w === 'careplan') return y + ' year workmanship warranty, included with your top Care Plan (includes a maintenance topcoat)';
   if (w === 'extended') return y + ' year workmanship warranty (extended)';
   return y + ' year workmanship warranty';
@@ -1491,7 +1493,7 @@ function quoteMoney() {
   const jobEx = base + customItems + adjustment;
   const o = offersState(), P = PRICE.offers;
   const extras = [];
-  if (o.warranty === 'extended') extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
+  if (o.warranty === 'extended' && warrantyUpgradeOn()) extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
   if (o.priority) { const _pmode = (S.client && S.client.priorityMode) || 'commence'; extras.push({ key:'priority', kind:'upgrade', label:'Priority booking: ' + (_pmode === 'complete' ? 'complete' : 'commence') + ' within ' + P.priorityDays + ' days of deposit', ex: priorityPrice(jobEx) }); }
   if (discountApplies('bundle')) bundleLines(sections).forEach(function(b){ extras.push(b); });
   if (discountApplies('careCredit')) {
@@ -1572,11 +1574,11 @@ function upgradesDocHTML(m) {
     return '<tr><td style="padding:6px 0;font-size:11.5px;color:#333;">' + box(on) + text + '</td><td class="price-col" style="font-size:11.5px;white-space:nowrap;">' + (price || '') + '</td></tr>';
   };
   return '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Warranty &amp; Booking</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">Every system on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>. Your warranty: <strong>' + warrantyText() + '</strong>.</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">Every system on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') + '</p>' +
     fitoutTermsHTML() +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
-    row(o.warranty === 'careplan', 'Or get the ' + P.warrantyExtYears + ' year warranty included with our top Care Plan (includes a maintenance topcoat)', '') +
+    (warrantyUpgradeOn() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
+    row(o.warranty === 'careplan', 'Or get the ' + P.warrantyExtYears + ' year warranty included with our top Care Plan (includes a maintenance topcoat)', '') : '') +
     row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
@@ -1660,7 +1662,7 @@ function invoiceTermsHTML(stage, k, due) {
   else t += 'This job has been paid in full. Thank you.';
   return t;
 }
-function invoiceHasContract(stage) { return stage === 'deposit' || !!(S.accepted && S.accepted.date); }
+function invoiceHasContract(stage) { return false; }
 const INVOICE_TITLES = { deposit:'Deposit Invoice', progress:'Progress Invoice', final:'Final Invoice', full:'Full Payment Invoice', paid:'Paid Invoice' };
 const INVOICE_TYPES = { deposit:'Deposit', progress:'Progress', final:'Final', full:'Full Payment', paid:'Paid' };
 function invoiceDocHtml(stage, invNo, opts) {
@@ -1726,7 +1728,7 @@ function invoiceDocHtml(stage, invNo, opts) {
     (opts.notes ? '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Notes</span></div><div class="notes-box">' + String(opts.notes).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>') + '</div>' : '') +
     '<div class="disclaimer">Payment is due as per the terms above. ' + docEntity().legalName + ' ABN ' + docEntity().abn + '</div>' +
     '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c) : '') + '</body></html>';
-  return { html: html, calc: k, title: title, type: INVOICE_TYPES[stage] };
+  return { html: html, calc: k, title: title, type: INVOICE_TYPES[stage], due: fmtAUDate(due) };
 }
 function quoteServiceNames(payload) {
   try {
@@ -1907,6 +1909,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '3c1eecd3bf76', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '3e7ed8f85c6b', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

@@ -993,13 +993,17 @@ setTimeout(async ()=>{try{
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²
  run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");
  ok(Math.abs(total()-4650)<0.001,'OFFERS base job $4,650 ex GST');
- run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001,'WARRANTY 5 years = 10% of job ex GST ($465)');
- run("savePriceTable({'offers|warrantyCap':300})"); ok(Math.abs(total()-4950)<0.001,'WARRANTY cap setting ($300)');
- run("savePriceTable({}); generatePDF();"); var wd=run("window.__doc");
+ run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()")==='5 year workmanship warranty','WARRANTY 5 years standard: an old "extended" choice adds no charge');
+ run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('includes a <strong>5 year workmanship warranty</strong>, included in the price.')>-1 && w5.indexOf('Extend to')<0 && w5.indexOf('Care Plan (includes a maintenance topcoat)')<0,'WARRANTY quote says 5 years included, no paid extension offered');
+ ok(run("offersState().warranty")==='extended' && run("document.getElementById('offersBox')?document.getElementById('offersBox').innerHTML.indexOf('Extend to')<0:true"),'WARRANTY extension hidden in the offers card');
+ run("closeDocOverlay(); savePriceTable({'offers|warrantyStdYears':1}); setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001,'WARRANTY (std set to 1 yr in Price Table) 5 years = 10% of job ex GST ($465)');
+ run("savePriceTable({'offers|warrantyStdYears':1,'offers|warrantyCap':300})"); ok(Math.abs(total()-4950)<0.001,'WARRANTY cap setting ($300)');
+ run("savePriceTable({'offers|warrantyStdYears':1}); generatePDF();"); var wd=run("window.__doc");
  ok((wd.match(/Workmanship warranty: 5 years/g)||[]).length===2,'WARRANTY printed per system (5 years on both systems)');
  ok(wd.indexOf('Extend to 5 year workmanship warranty')>-1 && wd.indexOf('Or get the 5 year warranty included with our top Care Plan (includes a maintenance topcoat)')>-1,'WARRANTY both choices on the quote');
  run("setOffer('warranty','careplan')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()").indexOf('top Care Plan')>-1,'WARRANTY Care Plan option: 5 years, no charge on the job');
- run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===2,'WARRANTY standard 1 year per system');
+ run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===2,'WARRANTY standard 1 year per system (when set to 1)');
+ run("closeDocOverlay(); savePriceTable({}); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 5 years</g)||[]).length===2,'WARRANTY default: 5 years per system');
  run("setOffer('priority',true)"); ok(Math.abs(total()-(4650+250))<0.001,'PRIORITY 5% ($232.50) lifts to the $250 minimum');
  run("generatePDF()"); ok(run("window.__doc").indexOf('Priority booking: commence within 7 days of deposit.')>-1,'PRIORITY quote shows the priority start');
  run("S.epoxyZones[0].area=400; calcAll();"); ok(Math.abs(run("quoteMoney().extras.find(function(x){return x.key==='priority';}).ex")-1500)<0.001,'PRIORITY capped at $1,500');
@@ -1057,7 +1061,7 @@ setTimeout(async ()=>{try{
  ok(/Book today and save \$\d/.test(cb) && (cb.match(/close-offer/g)||[]).length===1,'CLOSE opens on the book today offer in dollars');
  run("nextCloseOffer(); nextCloseOffer(); nextCloseOffer(); nextCloseOffer(); nextCloseOffer();"); var cb2=run("document.getElementById('closeBox').innerHTML");
  run("nextCloseOffer();"); cb2=run("document.getElementById('closeBox').innerHTML");
- ok((cb2.match(/close-offer/g)||[]).length===7 && cb2.indexOf('Next offer')<0,'CLOSE Next offer reveals bundle, price lock, Care Plan credit, Black Label, priority and warranty');
+ ok((cb2.match(/close-offer/g)||[]).length===6 && cb2.indexOf('Next offer')<0 && cb2.indexOf('year workmanship warranty:')<0,'CLOSE Next offer reveals bundle, price lock, Care Plan credit, Black Label and priority (no paid warranty now 5 years is standard)');
  ok(!/\d+% off<\/h3>/.test(cb2.replace('save 10% on it','')) ,'CLOSE every offer headline is a dollar amount');
  run("toggleCloseOffer('bookNow'); toggleCloseOffer('careCredit'); toggleCloseOffer('bundle');"); ok(run("closeChosenDiscounts().length")===2,'CLOSE respects the two offer maximum');
  run("window.__fo18=window.fetch; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:301,ref:'PXT-2026-301'}));}}); if(b.action==='nextInvoice') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:60,ref:'INV-2026-060'}));}}); return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',invoices:[]}));}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[],jobs:[]});}}); };");
@@ -1176,7 +1180,7 @@ setTimeout(async ()=>{try{
  var big=terms('deposit', 99999); ok(!/QBCC/.test(big),'TERMS domestic custom deposit above the QBCC limit leaves the QBCC wording off');
  var dh=run("invoiceDocHtml('deposit','INV-2026-099',{ledger:[],amount:1500}).html"); ok(dh.indexOf('<div>Deposit (due to confirm booking)</div><div class="p-amount">$1,500.00</div>')>-1,'TERMS custom deposit is the amount on the invoice');
  run("S.client.customDeposit=1200; calcAll();"); ok(/A deposit of \$1,200\.00/.test(terms('deposit')),'TERMS Details tab custom deposit still works');
- ok(/Warranty: 1 year workmanship warranty\./.test(run("invoiceDocHtml('full','INV-2026-099',{ledger:[]}).html").replace(/<[^>]+>/g,'')),'TERMS warranty sentence unchanged');
+ ok(/Warranty: 5 year workmanship warranty\./.test(run("invoiceDocHtml('full','INV-2026-099',{ledger:[]}).html").replace(/<[^>]+>/g,'')),'TERMS warranty sentence unchanged');
  run("S.client.customDeposit=''; generatePDF();"); ok(run("window.__doc").indexOf('in line with QBCC deposit limits for domestic building work')>-1,'TERMS quote and contract wording untouched');
  run("closeDocOverlay(); generateInvoice(); pickInvStage('deposit');"); ok(run("document.getElementById('invDepField').style.display")==='' && run("document.getElementById('invDep').placeholder").indexOf('Blank = '+run("depositPct(quoteMoney().incGst)")+'%')>-1,'TERMS invoice modal has the custom deposit field');
  run("pickInvStage('progress')"); ok(run("document.getElementById('invDepField').style.display")==='none','TERMS custom deposit field hides for other types');
@@ -1222,8 +1226,8 @@ setTimeout(async ()=>{try{
  run("S.client.customDeposit=''; setJobType('Domestic'); calcAll();");
  // the quote: no contract, deposit shown
  setInc('Domestic',15000); run("S.client.addendum=true; S.client.businessName='Test Pty Ltd'; S.client.abn='12 345 678 901'; generatePDF();"); var qd=run("window.__doc");
- ok(qd.indexOf('WORK CONTRACT')<0 && qd.indexOf('sig-box')<0 && qd.indexOf('Governing Law')<0,'QUOTE has no Work Contract or signature page');
- ok(qd.indexOf('Cooling-Off')<0 && qd.indexOf('Addendum attached')<0,'QUOTE has no cooling off or addendum notes (they live in the contract)');
+ ok(qd.indexOf('WORK CONTRACT')>-1 && qd.indexOf('sig-box')>-1 && qd.indexOf('16. Governing Law')>-1 && qd.indexOf('1. Parties')>-1,'QUOTE carries the full Work Contract and signature page in the one document');
+ ok(qd.indexOf('Cooling-Off Period:')>-1 && qd.indexOf('Addendum attached')>-1 && qd.indexOf('Test Pty Ltd')>-1 && qd.indexOf('ABN 12 345 678 901')>-1,'QUOTE contract keeps cooling off (domestic), addendum, business name and ABN');
  ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>14 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
  SAMPLES.quoteRow=qd.match(/<tr class="total-dep">[\s\S]*?<\/tr>/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  SAMPLES.quoteTerms=qd.match(/Payment Terms<\/span><\/div><p[^>]*>([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g,'');
@@ -1231,16 +1235,43 @@ setTimeout(async ()=>{try{
  // the invoices
  var inv=function(stage){ return run("invoiceDocHtml('"+stage+"','INV-2026-099',{ledger:[],amount:''}).html"); };
  var di=inv('deposit');
- ok(di.indexOf('WORK CONTRACT')>-1 && di.indexOf('16. Governing Law')>-1 && di.indexOf('1. Parties')>-1 && di.indexOf('sig-box')>-1,'DEPOSIT INVOICE carries the full Work Contract and signature page');
- ok(di.indexOf('Cooling-Off Period:')>-1 && di.indexOf('Addendum attached')>-1 && di.indexOf('Test Pty Ltd')>-1 && di.indexOf('ABN 12 345 678 901')>-1,'DEPOSIT INVOICE contract keeps cooling off, addendum, business name and ABN');
- ok(di.indexOf('Deposit to confirm booking: 10% (QBCC maximum)')>-1 && di.indexOf('A deposit of <strong>10% ($1,500.00 inc GST)</strong>')>-1,'DEPOSIT INVOICE shows the deposit amount and percentage');
+ ok(di.indexOf('WORK CONTRACT')<0 && di.indexOf('sig-box')<0 && di.indexOf('Cooling-Off')<0,'DEPOSIT INVOICE is plain, no contract');
+ ok(di.indexOf('Deposit to confirm booking: 10% (QBCC maximum)')>-1 && di.indexOf('A <strong>10% deposit of $1,500.00</strong>')>-1,'DEPOSIT INVOICE shows the deposit amount and percentage');
  SAMPLES.invoiceRow=di.match(/Deposit to confirm booking[^<]*<\/div><div class="p-amount">[^<]*/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
- ok(inv('final').indexOf('WORK CONTRACT')<0,'FINAL INVOICE on a quote not yet accepted has no contract');
- run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')>-1 && inv('progress').indexOf('WORK CONTRACT')>-1,'INVOICES from an accepted quote carry the contract');
+ run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')<0 && inv('progress').indexOf('WORK CONTRACT')<0 && inv('full').indexOf('WORK CONTRACT')<0,'INVOICES stay plain even once the quote is accepted');
  run("setAccepted(false); setJobType('Commercial'); calcAll();"); var ci=inv('deposit');
- ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
- run("S.client.addendum=false; setJobType('Domestic'); calcAll();"); ok(inv('deposit').indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked');
+ ok(ci.indexOf('WORK CONTRACT')<0 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
+ run("S.client.addendum=false; setJobType('Domestic'); calcAll(); generatePDF();"); ok(run("window.__doc").indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked'); run("closeDocOverlay();");
  run("confirmReset(false);");
  require('fs').writeFileSync('/tmp/claude-0/-home-claude/a30b5ba6-8492-582c-9f72-b37d1c5b8583/scratchpad/deposits.json', JSON.stringify(SAMPLES,null,1));
+ // ===================== 4 DEC: Send to Gmail, black header, icons out of the PDF =====================
+ run("confirmReset(false); S.client.first='Gina'; S.client.last='Test'; S.client.email='gina@example.com'; S.client.address='4 E St'; S.client.suburb='Upper Coomera'; S.client.area='Garage'; S.client.location='Internal'; S.client.ref='PXT-2026-400'; S.saveKey='PXT-1796400000000'; S.client.date=fmtAUDate(new Date()); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; calcAll(); generatePDF(); showDocOverlay(docCtx.html);");
+ ok(!!run("document.getElementById('docGmailBtn')") && run("document.getElementById('docGmailBtn').textContent")==='✉ Send to Gmail','GMAIL button on the quote view');
+ var gt=JSON.parse(run("JSON.stringify(gmailDraftText(docCtx))"));
+ ok(gt.body.indexOf('Hi Gina, please see attached your quote for the garage at 4 E St, Upper Coomera. Let me know if you have any questions.')===0 && gt.subject==='Your quote from Poxit Flooring (PXT-2026-400)','GMAIL quote subject and body ('+gt.body.split('\n')[0]+')');
+ ok(!/[‐-―]/.test(gt.body+gt.subject),'GMAIL text has no hyphens or dashes');
+ // the flow: PDF to Drive, then a draft, then open it
+ run("window.__calls=[]; window.__opened=null; window.open=function(){ return { closed:false, document:{ write:function(){} }, location:{ set href(v){ window.__opened=v; } }, close:function(){} }; }; window.__docPdfReady=Promise.resolve(new Blob(['%PDF'],{type:'application/pdf'})); window.__docPdf=window.__docPdfReady; postToSheet=function(b){ window.__calls.push(b); return Promise.resolve(b.action==='savePdf' ? { status:'ok', fileId:'F1', updated:false } : { status:'ok', draftId:'D1', gmailLink:'https://mail.google.com/mail/u/dominic%40poxitflooring.com.au/#drafts?compose=M1', attachment:'PXT-2026-400 - Gina Test.pdf', to:['gina@example.com'] }); }; window.__docPdfReady.then(function(b){ window.__docPdf=Object.assign(b,{name:'x.pdf'}); });");
+ await new Promise(function(r){ setTimeout(r,50); });
+ run("window.__gp = sendToGmail();"); await new Promise(function(r){ setTimeout(r,300); });
+ var calls=JSON.parse(run("JSON.stringify(window.__calls.map(function(c){ return { a:c.action, fileId:c.fileId, kind:c.kind, subject:c.subject, base64: !!c.base64 }; }))"));
+ ok(calls.length===2 && calls[0].a==='savePdf' && calls[0].base64 && calls[1].a==='toolDraft' && calls[1].fileId==='F1' && calls[1].kind==='Quote','GMAIL saves the PDF to Drive first, then makes the draft from that file');
+ ok(run("window.__opened")==='https://mail.google.com/mail/u/dominic%40poxitflooring.com.au/#drafts?compose=M1','GMAIL opens the draft for editing (nothing sent)');
+ run("S.client.email=''"); run("window.__calls=[]; sendToGmail();"); ok(run("window.__calls.length")===0,'GMAIL no client email: stops before saving anything');
+ run("S.client.email='gina@example.com'; closeDocOverlay();");
+ // invoice view
+ var ih=run("invoiceDocHtml('deposit','INV-2026-077',{ledger:[]}).html"); var idue=run("invoiceDocHtml('deposit','INV-2026-077',{ledger:[]}).due");
+ run("docCtx={ kind:'Invoice', html:"+JSON.stringify(ih)+", stage:'deposit', invNo:'INV-2026-077', amountDue: quoteMoney().deposit.amount, due:"+JSON.stringify(idue)+" }; showDocOverlay(docCtx.html);");
+ ok(!!run("document.getElementById('docGmailBtn')"),'GMAIL button on the invoice view');
+ var gi=JSON.parse(run("JSON.stringify(gmailDraftText(docCtx))"));
+ ok(gi.subject==='Invoice INV-2026-077 from Poxit Flooring' && gi.body.indexOf('Hi Gina, please see attached your invoice INV-2026-077 for the garage at 4 E St, Upper Coomera. The amount due is '+run("fmt(quoteMoney().deposit.amount)")+', payable by '+idue+'. Let me know if you have any questions.')===0,'GMAIL invoice subject and body with the amount due');
+ // phone: draft made the same way, one tap opens it
+ run("isPhoneDevice=function(){ return true; }; window.__calls=[]; var fb=new Blob(['%PDF'],{type:'application/pdf'}); fb.name='x.pdf'; window.__docPdf=fb; window.__docPdfReady=Promise.resolve(fb); sendToGmail();"); await new Promise(function(r){ setTimeout(r,300); });
+ ok(run("!!document.getElementById('gmailReady')") && run("document.getElementById('gmailReady').textContent").indexOf('Nothing is sent until you press Send')>-1,'GMAIL phone: draft made, ready panel with a link to open it');
+ run("var g=document.getElementById('gmailReady'); if(g) g.remove(); closeDocOverlay();");
+ // header and icons
+ ok(run("docCSS()").indexOf('print-color-adjust:exact')>-1,'HEADER printing keeps the black header (backgrounds print)');
+ ok(run("pdfStripIcons('<html><head><style>a{}</style></head><body><span class=\"zone-cat\">🔧 Concrete Crack Repair</span> ➕ Add-Ons 🪨 x ↳ y ✓</body></html>')").indexOf('<span class="zone-cat">Concrete Crack Repair</span> Add-Ons x ↳ y ✓')>-1,'PDF icons come out before layout (row headings start at the text)');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
