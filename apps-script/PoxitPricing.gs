@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 72a7c0fd7ee1
+//  Pricing version: 4724acd62bed
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1638,7 +1638,7 @@ function invoiceCalc(stage, opts) {
   else if (stage === 'final' || stage === 'full') amount = Math.max(0, balanceBefore);
   amount = r2(amount);
   let early = null;
-  if (stage === 'final' && totalInc >= PRICE.offers.earlyMin && amount > 0 && canAddDiscount('earlyPay')) {
+  if (stage === 'final' && !opts.noEarly && totalInc >= PRICE.offers.earlyMin && amount > 0 && canAddDiscount('earlyPay')) {
     const disc = r2(totalInc * PRICE.offers.earlyPct / 100);
     early = { discount: Math.min(disc, amount), payBy: r2(amount - Math.min(disc, amount)), date: opts.completion || fmtAUDate(opts.date || new Date()) };
   }
@@ -1897,7 +1897,7 @@ function stampQuoteDates() {
     applyPriceOverrides(input.prices || {});
     applyRestoredPayload({ state: JSON.parse(JSON.stringify(input.state || {})), measureShapes: input.measureShapes || [] });
     if (input.saveKey) S.saveKey = input.saveKey;
-    var opts = { ledger: input.ledger || [], amount: input.amount, invNo: input.invNo, date: new Date(input.date || Date.now()), completion: input.completion, notes: input.notes };
+    var opts = { ledger: input.ledger || [], amount: input.amount, invNo: input.invNo, date: new Date(input.date || Date.now()), completion: input.completion, notes: input.notes, noEarly: !!input.noEarly };
     var doc = invoiceDocHtml(input.stage || 'deposit', input.invNo || '', opts);
     var k = doc.calc;
     return { html: doc.html, title: doc.title, type: doc.type, amount: k.amount, gst: k.gst, totalInc: k.totalInc, contractInc: k.contractInc,
@@ -1908,6 +1908,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '72a7c0fd7ee1', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '4724acd62bed', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

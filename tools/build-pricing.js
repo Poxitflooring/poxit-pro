@@ -79,7 +79,7 @@ function build() {
     '    applyPriceOverrides(input.prices || {});\n' +
     '    applyRestoredPayload({ state: JSON.parse(JSON.stringify(input.state || {})), measureShapes: input.measureShapes || [] });\n' +
     '    if (input.saveKey) S.saveKey = input.saveKey;\n' +
-    '    var opts = { ledger: input.ledger || [], amount: input.amount, invNo: input.invNo, date: new Date(input.date || Date.now()), completion: input.completion, notes: input.notes };\n' +
+    '    var opts = { ledger: input.ledger || [], amount: input.amount, invNo: input.invNo, date: new Date(input.date || Date.now()), completion: input.completion, notes: input.notes, noEarly: !!input.noEarly };\n' +
     '    var doc = invoiceDocHtml(input.stage || \'deposit\', input.invNo || \'\', opts);\n' +
     '    var k = doc.calc;\n' +
     '    return { html: doc.html, title: doc.title, type: doc.type, amount: k.amount, gst: k.gst, totalInc: k.totalInc, contractInc: k.contractInc,\n' +

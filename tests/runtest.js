@@ -1274,5 +1274,16 @@ setTimeout(async ()=>{try{
  ok(run("docCSS()").indexOf('print-color-adjust:exact')>-1,'HEADER printing keeps the black header (backgrounds print)');
  ok(run("pdfStripIcons('<html><head><style>a{}</style></head><body><span class=\"zone-cat\">🔧 Concrete Crack Repair</span> ➕ Add-Ons 🪨 x ↳ y ✓</body></html>')").indexOf('<span class="zone-cat">Concrete Crack Repair</span> Add-Ons x ↳ y ✓')>-1,'PDF icons come out before layout (row headings start at the text)');
  run("confirmReset(false);");
+ // ===================== 8 DEC: early payment offer can be switched off per invoice =====================
+ run("confirmReset(false); S.client.first='Early'; S.client.location='Internal'; S.client.ref='PXT-2026-500'; S.client.date=fmtAUDate(new Date()); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=60; calcAll();");
+ var fe=run("JSON.stringify(invoiceCalc('final',{ledger:[]}).early)"), fn=run("JSON.stringify(invoiceCalc('final',{ledger:[],noEarly:true}).early)");
+ ok(fe!=='null' && fn==='null','EARLY offer on by default, off when unticked');
+ ok(run("invoiceDocHtml('final','INV-2026-099',{ledger:[],noEarly:true}).html").indexOf('and save')<0 && run("invoiceDocHtml('final','INV-2026-099',{ledger:[]}).html").indexOf('and save')>-1,'EARLY wording only on invoices that keep the offer');
+ ok(Math.abs(run("invoiceCalc('final',{ledger:[],noEarly:true}).amount")-run("invoiceCalc('final',{ledger:[]}).amount"))<0.001,'EARLY switching it off never changes the amount due');
+ run("generateInvoice(); pickInvStage('final');");
+ ok(run("document.getElementById('invEarlyField').style.display")==='' && run("document.getElementById('invEarly').checked")===true && run("document.getElementById('invDoneField').style.display")==='','EARLY checkbox shows on Final, ticked, with the completion date');
+ run("var e=document.getElementById('invEarly'); e.checked=false; e.onchange();"); ok(run("document.getElementById('invDoneField').style.display")==='none','EARLY unticked hides the completion date');
+ run("pickInvStage('deposit')"); ok(run("document.getElementById('invEarlyField').style.display")==='none','EARLY checkbox only on Final invoices');
+ run("document.getElementById('invoiceModal').classList.remove('open'); confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
