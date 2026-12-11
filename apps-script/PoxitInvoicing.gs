@@ -579,7 +579,7 @@ function PXI_invoicesForKey_(key) {
                date: Object.prototype.toString.call(d) === '[object Date]' ? Utilities.formatDate(d, PXI.TZ, 'dd/MM/yyyy') : String(d || ''),
                paid: r[9] === true || String(r[9]).toUpperCase() === 'TRUE',
                progressNo: PXI_num_(r[15]) || 0, onTime: r[16] === true || String(r[16]).toUpperCase() === 'TRUE',
-               earlyDiscount: PXI_num_(r[17]) };
+               earlyDiscount: PXI_num_(r[17]), fileId: String(r[13] || ''), link: String(r[14] || '') };
     });
 }
 

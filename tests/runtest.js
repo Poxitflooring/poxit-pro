@@ -1185,7 +1185,6 @@ setTimeout(async ()=>{try{
  run("closeDocOverlay(); generateInvoice(); pickInvStage('deposit');"); ok(run("document.getElementById('invDepField').style.display")==='' && run("document.getElementById('invDep').placeholder").indexOf('Blank = '+run("depositPct(quoteMoney().incGst)")+'%')>-1,'TERMS invoice modal has the custom deposit field');
  run("pickInvStage('progress')"); ok(run("document.getElementById('invDepField').style.display")==='none','TERMS custom deposit field hides for other types');
  run("document.getElementById('invoiceModal').classList.remove('open'); confirmReset(false);");
- require('fs').writeFileSync('/tmp/claude-0/-home-claude/a30b5ba6-8492-582c-9f72-b37d1c5b8583/scratchpad/terms.json', JSON.stringify(TERMS,null,1));
  // ===================== 27 NOV: client facing Client Details page, internal Job Details page =====================
  run("confirmReset(false); showTab('client');");
  var p1=run("[].map.call(document.querySelectorAll('#clientPage1 input,#clientPage1 select,#clientPage1 textarea'),function(e){return e.getAttribute('data-bind')||e.id;}).join(',')");
@@ -1244,7 +1243,6 @@ setTimeout(async ()=>{try{
  ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
  run("S.client.addendum=false; setJobType('Domestic'); calcAll();"); ok(inv('deposit').indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked');
  run("confirmReset(false);");
- require('fs').writeFileSync('/tmp/claude-0/-home-claude/a30b5ba6-8492-582c-9f72-b37d1c5b8583/scratchpad/deposits.json', JSON.stringify(SAMPLES,null,1));
  // ===================== 4 DEC: Send to Gmail, black header, icons out of the PDF =====================
  run("confirmReset(false); S.client.first='Gina'; S.client.last='Test'; S.client.email='gina@example.com'; S.client.address='4 E St'; S.client.suburb='Upper Coomera'; S.client.area='Garage'; S.client.location='Internal'; S.client.ref='PXT-2026-400'; S.saveKey='PXT-1796400000000'; S.client.date=fmtAUDate(new Date()); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; calcAll(); generatePDF(); showDocOverlay(docCtx.html);");
  ok(!!run("document.getElementById('docGmailBtn')") && run("document.getElementById('docGmailBtn').textContent")==='✉ Send to Gmail','GMAIL button on the quote view');
@@ -1285,5 +1283,18 @@ setTimeout(async ()=>{try{
  run("var e=document.getElementById('invEarly'); e.checked=false; e.onchange();"); ok(run("document.getElementById('invDoneField').style.display")==='none','EARLY unticked hides the completion date');
  run("pickInvStage('deposit')"); ok(run("document.getElementById('invEarlyField').style.display")==='none','EARLY checkbox only on Final invoices');
  run("document.getElementById('invoiceModal').classList.remove('open'); confirmReset(false);");
+ // ===================== 12 DEC: earlier invoices open from the tool =====================
+ run("confirmReset(false); S.client.first='Open'; S.client.location='Internal'; S.client.ref='PXT-2026-501'; S.saveKey='K501'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; calcAll();");
+ ok(run("invoiceOpenUrl({invNo:'INV-2026-059',link:'https://drive.google.com/file/d/abc/view'})")==='https://drive.google.com/file/d/abc/view','OPEN uses the Drive link when the sheet has one');
+ ok(run("invoiceOpenUrl({invNo:'INV-2026-059',link:''})")==='https://drive.google.com/drive/search?q=INV-2026-059','OPEN falls back to a Drive search for the invoice number');
+ ok(run("invoiceOpenUrl({invNo:'INV-2026-059',link:'javascript:alert(1)'})").indexOf('javascript')<0,'OPEN never uses a non Drive link');
+ run("LEDGER={key:'K501',loaded:true,rows:[{invNo:'INV-2026-070',type:'Deposit',amount:500,date:'01/12/2026',paid:true,link:'https://drive.google.com/file/d/dep/view'},{invNo:'INV-2026-071',type:'Final',amount:3000,date:'10/12/2026',paid:false,link:''}]}; loadLedger=function(){ renderLedger(); return Promise.resolve(LEDGER.rows); };");
+ await run("generateInvoice()");
+ var links=run("Array.from(document.querySelectorAll('#invLedgerList a')).map(function(a){return a.getAttribute('href');}).join('|')");
+ ok(links==='https://drive.google.com/file/d/dep/view|https://drive.google.com/drive/search?q=INV-2026-071','NEW INVOICE modal lists each earlier invoice with an Open button');
+ ok(run("document.getElementById('invLedgerNote').textContent").indexOf('2 earlier invoices found')>-1,'NEW INVOICE note still counts earlier invoices');
+ run("document.getElementById('invoiceModal').classList.remove('open'); showTab('save'); renderLedger();");
+ ok(run("document.querySelectorAll('#ledgerBox a[target=_blank]').length")===2,'PAYMENTS view has an Open button on every invoice');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

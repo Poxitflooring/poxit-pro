@@ -4331,6 +4331,24 @@ function loadLedger() {
     return LEDGER.rows;
   });
 }
+function escHtml(v) { return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+// Open an invoice that was already made: its Drive PDF, or a Drive search for its number if the sheet has no link yet
+function invoiceOpenUrl(r) {
+  const link = String((r && r.link) || '');
+  if (/^https:\/\/(drive|docs)\.google\.com\//.test(link)) return link;
+  return 'https://drive.google.com/drive/search?q=' + encodeURIComponent(String((r && r.invNo) || ''));
+}
+function invoiceOpenBtn(r, label) {
+  return '<a class="btn-icon" style="display:inline-block;padding:4px 10px;font-size:11px;text-decoration:none;" target="_blank" rel="noopener" href="' +
+    escHtml(invoiceOpenUrl(r)) + '">' + (label || '📄 Open') + '</a>';
+}
+function invoiceListHtml(rows) {
+  return rows.map(function(r) {
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08);font-size:12px;">' +
+      '<span>' + escHtml(r.invNo) + ' · ' + escHtml(r.type) + (r.progressNo ? ' ' + r.progressNo : '') + ' · ' + escHtml(r.date || '') + ' · ' + fmt(parseFloat(r.amount) || 0) + (r.paid ? ' · ✅ Paid' : '') + '</span>' +
+      invoiceOpenBtn(r) + '</div>';
+  }).join('');
+}
 function generateInvoice() {
   let m = document.getElementById('invoiceModal');
   if (!m) { m = document.createElement('div'); m.id = 'invoiceModal'; m.className = 'modal-overlay'; document.body.appendChild(m); }
@@ -4343,12 +4361,15 @@ function generateInvoice() {
       '<label class="toggle-switch"><input type="checkbox" id="invEarly" checked onchange="document.getElementById(\'invDoneField\').style.display=this.checked?\'\':\'none\'"><span class="toggle-slider"></span></label></div>' +
     '<div class="field" id="invDoneField" style="display:none;"><label>Completion date (early payment deadline)</label><input type="text" id="invDone" placeholder="dd/mm/yyyy" value="' + fmtAUDate(new Date()) + '"></div>' +
     '<div class="text-muted" style="font-size:11px;" id="invLedgerNote">' + (S.saveKey ? 'Loading payment history…' : 'Not saved yet: no payment history. Save the quote first so payments are tracked.') + '</div>' +
+    '<div id="invLedgerList"></div>' +
     '<div class="save-grid" style="margin-top:10px;"><button class="btn-icon gold" onclick="makeInvoice()">Make Invoice</button><button class="btn-icon" onclick="document.getElementById(\'invoiceModal\').classList.remove(\'open\')">Cancel</button></div></div>';
   m.classList.add('open');
   window.__invStage = 'deposit';
   window.__ledgerReady = loadLedger().then(function(rows) {
     const n = document.getElementById('invLedgerNote');
-    if (n && S.saveKey) n.textContent = LEDGER.loaded ? rows.length + ' earlier invoice' + (rows.length === 1 ? '' : 's') + ' found for this quote.' : 'Could not reach the sheet: the invoice will not list earlier payments.';
+    if (n && S.saveKey) n.textContent = LEDGER.loaded ? rows.length + ' earlier invoice' + (rows.length === 1 ? '' : 's') + ' found for this quote.' + (rows.length ? ' Tap Open to view one instead of making a new one.' : '') : 'Could not reach the sheet: the invoice will not list earlier payments.';
+    const l = document.getElementById('invLedgerList');
+    if (l) l.innerHTML = LEDGER.loaded ? invoiceListHtml(rows) : '';
     return rows;
   });
   return window.__ledgerReady;
@@ -4400,7 +4421,7 @@ function renderLedger() {
   (LEDGER.key === S.saveKey ? LEDGER.rows : []).forEach(function(r) {
     const fin = r.type === 'Final';
     h += '<div class="summary-line" style="flex-direction:column;align-items:stretch;"><div style="display:flex;justify-content:space-between;"><span>' + r.invNo + ' · ' + r.type + (r.progressNo ? ' ' + r.progressNo : '') + ' · ' + (r.date || '') + '</span><strong>' + fmt(parseFloat(r.amount) || 0) + '</strong></div>' +
-      '<div style="display:flex;gap:12px;font-size:11px;margin-top:4px;"><label><input type="checkbox" ' + (r.paid ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',this.checked,' + (!!r.onTime) + ')"> Paid</label>' +
+      '<div style="display:flex;gap:12px;font-size:11px;margin-top:4px;align-items:center;">' + invoiceOpenBtn(r) + '<label><input type="checkbox" ' + (r.paid ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',this.checked,' + (!!r.onTime) + ')"> Paid</label>' +
       (fin && parseFloat(r.earlyDiscount) > 0 ? '<label><input type="checkbox" ' + (r.onTime ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',' + (!!r.paid) + ',this.checked)"> Paid on time (saves ' + fmt(parseFloat(r.earlyDiscount)) + ')</label>' : '') + '</div></div>';
   });
   h += '<div class="summary-total-row"><div class="s-label">Balance owing</div><div class="s-value">' + fmt(k.balanceBefore) + '</div></div>' +
