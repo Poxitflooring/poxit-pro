@@ -1416,5 +1416,44 @@ setTimeout(async ()=>{try{
  run("setEZ_coat(0,'Multi-Paint'); renderDetails();");
  ok(run("document.querySelectorAll('#detailsContainer .zone-box')[0].querySelectorAll('.radio-pill.selected').length")>=1,'COAT picks show as selected');
  run("confirmReset(false);");
+
+ // ===================== 13 DEC batch: promotions, kickboards, microcement, benchtops, floorboards, extras-only areas =====================
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=0; S.epoxyZones[0].name='Benchtop edge'; S.epoxyZones[0].addons.turnup=true; S.epoxyZones[0].addons.turnupLm=4.7; calcAll();");
+ var xs=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
+ ok(!!xs && xs.addons.some(function(a){return a.label.indexOf('Turn-ups')===0 && Math.abs(a.price-141)<0.001;}),'EXTRAS area with 0 m² still prices its turn-up ($141)');
+ ok(run("benchtopTopUp(S.epoxyZones[0], 141)")===0,'BENCH no minimum when the area has no m²');
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=2; S.epoxyZones[0].name='Benchtop'; calcAll();");
+ ok(run("isBenchtop(S.epoxyZones[0])")===true,'BENCH named benchtop is picked up');
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-750)<0.001,'BENCH 2 m² benchtop comes to the $750 minimum');
+ var bs=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
+ ok(bs.addons.some(function(a){return a.label.indexOf('Benchtop minimum')===0;}),'BENCH minimum shows as its own line');
+ run("S.epoxyZones[0].benchtop=false; calcAll();"); ok(run("epoxyZoneTotal(S.epoxyZones[0])")<750,'BENCH toggle off removes the minimum');
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=20; S.epoxyZones[0].addons.kickboard=true; S.epoxyZones[0].addons.kickboardLm=17.6; calcAll();");
+ var ks=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
+ ok(ks.addons.some(function(a){return a.label.indexOf('Supply and fit kickboards')===0 && Math.abs(a.price-616)<0.001;}),'KICK 17.6 lm kickboards = $616');
+ run("confirmReset(false); S.services.epoxy=true; S.generalAddons.kickboard=true; S.generalAddons.kickboardLm=10; calcAll();");
+ ok(Math.abs(run("generalAddonsTotal()")-350)<0.001,'KICK job add-on 10 lm = $350');
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=10; S.epoxyZones[0].sys='Microcement'; S.epoxyZones[0].flake='Premium'; calcAll();");
+ ok(run("zoneFloorRate('epoxyZones', S.epoxyZones[0])")===200,'MICRO $200/m² with no flake upcharge');
+ ok(run("noFlakeSys('Microcement')")===true && run("noFlakeSys('Flake Internal')")===false,'MICRO has no flake range');
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=20; setEZ_coat(0,'Floating Floorboards'); setEZ_coat(0,'Multi-Paint'); calcAll();");
+ ok(run("coatRate(S.epoxyZones[0])")===48,'FLOOR floorboard removal $28/m² combines with paint removal');
+ // promotions
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=50; S.epoxyZones[0].sys='Flake Internal'; addZone('epoxy'); S.epoxyZones[1].area=20; S.epoxyZones[1].sys='Metallic Internal'; calcAll();");
+ var m0=run("quoteMoney()");
+ run("setOffer('promo', true);"); var mp=run("quoteMoney()");
+ var pl=mp.extras.filter(function(x){return x.key==='promo';})[0];
+ ok(!!pl && Math.abs(pl.ex + Math.round(m0.jobEx*10)/100)<0.011,'PROMO 10% off the job');
+ run("setOffer('promo', false); setOffer('newService', true);"); var mn=run("quoteMoney()");
+ var nl=mn.extras.filter(function(x){return x.key==='newService';})[0];
+ var metSub=run("effSub(buildSections().filter(function(x){return x.key==='epoxy-1';})[0])");
+ ok(!!nl && Math.abs(nl.ex + Math.round(metSub*10)/100)<0.011,'PROMO new service 10% off the metallic area only');
+ run("setOffer('newService', false); setOffer('showcaseFlake', true);"); var mf=run("quoteMoney()");
+ var fl=mf.extras.filter(function(x){return x.key==='showcaseFlake';})[0];
+ ok(!!fl && Math.abs(fl.ex+500)<0.001,'PROMO showcase flake $10/m² on 50 m² of flake = $500 off');
+ run("setOffer('promo', true); setOffer('newService', true);");
+ ok(run("activeDiscounts()").length===2,'PROMO counts toward the 2 offer limit');
+ run("showTab('close');"); ok(run("document.getElementById('offersBox').innerHTML").indexOf('Showcase flake promotion')>-1,'PROMO shows on the Close tab');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

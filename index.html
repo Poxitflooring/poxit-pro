@@ -558,12 +558,13 @@
 </div>
 <script>
 const PRICE = {
-  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
+  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Microcement':200, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
   flakeUp: { 'Standard':0, 'Marble Tone':5, 'Stone Grip':5, 'Natural Stone':10, 'Classic XL':8, 'Special Blend':12 },
   conc: { 'Hard':0, 'Medium':0, 'Soft':20 },
-  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Poxit Overlay':0 },
+  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Floating Floorboards':28, 'Poxit Overlay':0 },
   tileOverlayMin: 300,  // Over Existing Tiles: grind the glaze, fill grout lines, prime; minimum per area
-  addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35 },
+  addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35, kickboard:35 },
+  benchtopMin: 750,
   // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
   qbcc: { licensed:0, domesticLimit:3300 },
   regrout: {
@@ -624,7 +625,7 @@ const PRICE = {
   // Offers, upgrades and deposits (all editable in the Price Table)
   offers: { warrantyStdYears:5, warrantyExtYears:5, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
-            bundlePct:10, onsitePct:15, bookNowPct:2, priceLockDays:14, maxOffers:2,
+            bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
             earlyPct:3, earlyMin:3000, depositCommercialPct:50,
             domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
@@ -719,7 +720,8 @@ function priceTableSpec() {
     { path:['addons','nonslip'], label:'Non-slip aggregate', unit:'$/m²' }, { path:['addons','mvb'], label:'Moisture vapour barrier', unit:'$/m²' },
     { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','glitter'], label:'Glitter in the topcoat (provisional)', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
     { path:['addons','silicone'], label:'Silicone bead', unit:'$/lm' }, { path:['addons','coving'], label:'Coving (standard)', unit:'$/lm' },
-    { path:['addons','border'], label:'Border / banding', unit:'$/lm' } ] });
+    { path:['addons','border'], label:'Border / banding', unit:'$/lm' }, { path:['addons','kickboard'], label:'Kickboards, supply and fit (coating priced as coving)', unit:'$/lm' },
+    { path:['benchtopMin'], label:'Benchtop minimum charge', unit:'$' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
     { path:['sandtop','UV Topcoat'], label:'Sand + UV topcoat', unit:'$/m²' }, { path:['sandtop','Polyaspartic Topcoat'], label:'Sand + polyaspartic topcoat', unit:'$/m²' },
     { path:['sandtopSecond','UV Topcoat'], label:'Second UV topcoat', unit:'$/m²' }, { path:['sandtopSecond','Polyaspartic Topcoat'], label:'Second polyaspartic topcoat', unit:'$/m²' },
@@ -767,6 +769,7 @@ function priceTableSpec() {
     O('priorityDays','Priority start within','days') ] });
   g.push({ title:'Discounts & credits', note:'At most this many discounts or credits per job (paid upgrades never count).', rows: [ O('maxOffers','Offer limit per job','#'),
     O('bundlePct','Bundle discount on each area after the first','%'), O('onsitePct','On site add-on discount','%'), O('bookNowPct','Book today, % of total inc GST','%'),
+    O('promoPct','Promotion: % off the job','%'), O('newServicePct','New service promotion: % off metallic and microcement','%'), O('showcaseFlakeM2','Showcase flake promotion: off per m² of flake','$/m²'),
     O('priceLockDays','Price lock (0 = off)','days'), O('earlyPct','Early payment discount, % of contract inc GST','%'), O('earlyMin','Early payment only on contracts from','$') ]
     .concat((PRICE.careBasic || []).map(function(t, i){ return { path:['careBasic', i, 'price'], label:'Care Plan credit (Basic price) up to ' + t.max + 'm²', unit:'$' }; })) });
   g.push({ title:'Deposits', note:'Domestic deposits follow the QBCC limits by contract price inc GST.', rows: [ O('depositCommercialPct','Commercial deposit','%'),
@@ -917,7 +920,7 @@ function freshState() {
     coatingMinOn: true,
     saveKey: '',
     custom: { adjustType:'none', adjustAmount:0, items: [], travelKm:0, travelDays:1, carePromo:false },
-    generalAddons: { nonslip:false, nonslipM2:0, mvb:false, mvbM2:0, xtopcoat:false, xtopcoatM2:0, fastcure:false, fastcureCoats:'2', fastcureM2:0, turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' },
+    generalAddons: { nonslip:false, nonslipM2:0, mvb:false, mvbM2:0, xtopcoat:false, xtopcoatM2:0, fastcure:false, fastcureCoats:'2', fastcureM2:0, turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, kickboard:false, kickboardLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' },
     overrides: {},
     // Site step: what is filled in automatically (any manual change switches that one off)
     auto: { days:true, travel:true, waste:true },
@@ -1088,6 +1091,7 @@ function finishField(list, i) {
 function setZoneVal(list, i, key, v) { S[list][i][key] = v; renderDetails(); calcAll(); }
 function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : ''; }
 // ---- Finish tiers (flake and quartz epoxy): Classic, Gold, Platinum, Black Label
+function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
 function tierApplies(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
 // Old quotes and API input: no tier means Classic; the old fast cure add-on on a flake or quartz zone becomes Platinum
 function normalizeEpoxyZone(z) {
@@ -1148,7 +1152,7 @@ function tierField(i) {
 }
 // Walls on every coating. The rate starts at the system's floor rate and can be changed per zone.
 function zoneFloorRate(list, z) {
-  if (list === 'epoxyZones') { let r = PRICE.epoxy[z.sys] || 85; if (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0) r += PRICE.flakeUp[z.flake] || 0; return r; }
+  if (list === 'epoxyZones') { let r = PRICE.epoxy[z.sys] || 85; if (!noFlakeSys(z.sys)) r += PRICE.flakeUp[z.flake] || 0; return r; }
   if (list === 'tintedZones') return PRICE.tintedPrep[z.prep] || 40;
   if (list === 'sealZones') return PRICE.seal[z.type] || 20;
   if (list === 'gsZones') return PRICE.gs[z.type] || 75;
@@ -1218,7 +1222,7 @@ function epoxySection() {
     h += '<div class="zone-box"><div class="zone-box-head"><div class="zone-box-title">Zone ' + (i+1) + '</div><button class="btn-remove" onclick="rmZone(\'epoxyZones\',' + i + ')">✕</button></div>' +
       '<div class="field"><label>Zone Name</label><input type="text" data-bind="epoxyZones.' + i + '.name" placeholder="e.g. Garage Floor"></div>' +
       '<div class="field"><label>System Type</label>' + pills(Object.keys(PRICE.epoxy), z.sys, 'setEZ_sys', i) + '</div>' +
-      (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0 ? '<div class="field"><label>Flake Range</label>' + pills(Object.keys(PRICE.flakeUp), z.flake, 'setEZ_flake', i) + '</div>' : '') +
+      (!noFlakeSys(z.sys) ? '<div class="field"><label>Flake Range</label>' + pills(Object.keys(PRICE.flakeUp), z.flake, 'setEZ_flake', i) + '</div>' : '') +
       '<div class="field"><label>Concrete Condition</label>' + pills(Object.keys(PRICE.conc), z.conc, 'setEZ_conc', i) + '</div>' +
       '<div class="field"><label>Existing Coating / Surface <span style="font-weight:400;opacity:.7;">(pick all that apply)</span></label><div class="radio-group">' + Object.keys(PRICE.coat).map(function(o) {
         const on = o === 'None' ? !coatList(z).length : hasCoat(z, o);
@@ -1485,7 +1489,7 @@ function careSection() {
 // New zone defaults, used by the tool and the sheet API
 function zoneDefaults(type) {
   if (type === 'epoxy') return { name:'', sys:'Flake Internal', flake:'Standard', conc:'Hard', coat:'None', area:0, finish:'Gloss', tier:'classic', platCoats:'1', walls:false, wallM2:0, wallRate:'',
-    addons:{ nonslip:false, mvb:false, xtopcoat:false, fastcure:false, fastcureCoats:'2', turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' } };
+    addons:{ nonslip:false, mvb:false, xtopcoat:false, fastcure:false, fastcureCoats:'2', turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, kickboard:false, kickboardLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' } };
   if (type === 'tinted') return { name:'', prep:'Pressure Wash', colour:'', coats:'2', area:0, finish:'Gloss', walls:false, wallM2:0, wallRate:'' };
   if (type === 'seal') return { name:'', type:'Premium Next-Day Sealer', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'', regrout:false, regroutSurface:'porcelain', regroutOption:'overtop', regroutM2:0 };
   if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
@@ -1550,6 +1554,10 @@ function epoxyAddonsHTML(i) {
       '<div class="toggle-row"><div class="toggle-label">Decorative Border/Banding</div><div class="toggle-price">$' + PRICE.addons.border + '/lm</div>' +
       '<label class="toggle-switch"><input type="checkbox" ' + (a.border?'checked':'') + ' onchange="setA(' + i + ',\'border\',this.checked)"><span class="toggle-slider"></span></label></div>' +
       (a.border ? '<div class="field" style="padding-left:8px;"><label>Border Length (lm)</label><input type="number" value="' + a.borderLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.borderLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
+      tgl(i,'kickboard','Supply and Fit Kickboards (coved over)','+$' + PRICE.addons.kickboard + '/lm',a.kickboard) +
+      (a.kickboard ? '<div class="field" style="padding-left:8px;"><label>Kickboard Length (lm)</label><input type="number" value="' + (a.kickboardLm||0) + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.kickboardLm=parseFloat(this.value)||0;calcAll()"></div><div class="info-box" style="font-size:10px;margin:-4px 0 10px 8px;">Add the same length as Coving so the coating up the kickboards is priced.</div>' : '') +
+      '<div class="toggle-row"><div class="toggle-label">Benchtop</div><div class="toggle-price">$' + PRICE.benchtopMin + ' minimum</div>' +
+      '<label class="toggle-switch"><input type="checkbox" ' + (isBenchtop(z)?'checked':'') + ' onchange="S.epoxyZones[' + i + '].benchtop=this.checked;calcAll()"><span class="toggle-slider"></span></label></div>' +
       '<div class="toggle-row"><div class="toggle-label">Vinyl Logo</div><div class="toggle-price">from $150</div>' +
       '<label class="toggle-switch"><input type="checkbox" ' + (a.logo?'checked':'') + ' onchange="setA(' + i + ',\'logo\',this.checked)"><span class="toggle-slider"></span></label></div>' +
       (a.logo ? '<div class="field" style="padding-left:8px;"><label>Logo Type</label><select onchange="S.epoxyZones[' + i + '].addons.logoType=this.value;calcAll()">' +
@@ -1589,6 +1597,7 @@ function generalAddonsCard() {
     gaTgl('silicone','Silicone Bead','+$' + PRICE.addons.silicone + '/lm',g.silicone) + (g.silicone ? gaNum('silicLm','Silicone Length (lm)') : '') +
     gaTgl('coving','Coving (Epoxy/Sand Cove, standard)','+$' + PRICE.addons.coving + '/lm',g.coving) + (g.coving ? gaNum('covingLm','Coving Length (lm)') : '') +
     gaTgl('border','Decorative Border/Banding','+$' + PRICE.addons.border + '/lm',g.border) + (g.border ? gaNum('borderLm','Border Length (lm)') : '') +
+    gaTgl('kickboard','Supply and Fit Kickboards (coved over)','+$' + PRICE.addons.kickboard + '/lm',g.kickboard) + (g.kickboard ? gaNum('kickboardLm','Kickboard Length (lm)') : '') +
     '<div class="toggle-row"><div class="toggle-label">Vinyl Logo</div><div class="toggle-price">from $150</div>' +
     '<label class="toggle-switch"><input type="checkbox" ' + (g.logo?'checked':'') + ' onchange="S.generalAddons.logo=this.checked;renderJobAddons();calcAll()"><span class="toggle-slider"></span></label></div>' +
     (g.logo ? '<div class="field" style="padding-left:8px;"><label>Logo Type</label><select onchange="S.generalAddons.logoType=this.value;calcAll()">' +
@@ -1644,6 +1653,7 @@ function generalAddonsList() {
   if (g.silicone && g.silicLm > 0) list.push({ label:'Silicone Bead (' + g.silicLm + 'lm)', price: g.silicLm*PRICE.addons.silicone });
   if (g.coving && g.covingLm > 0) list.push({ label:'Coving (' + g.covingLm + 'lm)', price: g.covingLm*PRICE.addons.coving });
   if (g.border && g.borderLm > 0) list.push({ label:'Border/Banding (' + g.borderLm + 'lm)', price: g.borderLm*PRICE.addons.border });
+  if (g.kickboard && g.kickboardLm > 0) list.push({ label:'Supply and fit kickboards, coved over (' + g.kickboardLm + 'lm)', price: g.kickboardLm*(PRICE.addons.kickboard||0) });
   if (g.logo) list.push({ label:'Vinyl Logo — ' + (PRICE.logo[g.logoType]||'').split('—')[0].trim(), price: parseFloat(g.logoType)||0 });
   if (g.stencil && g.stencilM2 > 0) list.push({ label:'Stencil (' + g.stencilM2 + 'm²)', price: g.stencilM2*(parseFloat(g.stencilDiff)||25) });
   return list;
@@ -2121,9 +2131,9 @@ function sumArea(list, filter) {
 function estimateDays() {
   const parts = [];
   function add(label, rule, m2) { const d = daysFor(rule, m2); if (d > 0) parts.push({ label:label, m2:m2, days:d }); }
-  add('Metallic epoxy', 'metallic', sumArea('epoxyZones', function(z){ return z.sys === 'Metallic Internal'; }));
+  add('Metallic epoxy', 'metallic', sumArea('epoxyZones', function(z){ return z.sys === 'Metallic Internal' || z.sys === 'Microcement'; }));
   add('Solid colour, no topcoat', 'solidNoTop', sumArea('epoxyZones', function(z){ return z.sys === 'Solid Colour — No Topcoat'; }));
-  add('Epoxy', 'epoxy', sumArea('epoxyZones', function(z){ return z.sys !== 'Metallic Internal' && z.sys !== 'Solid Colour — No Topcoat'; }));
+  add('Epoxy', 'epoxy', sumArea('epoxyZones', function(z){ return z.sys !== 'Metallic Internal' && z.sys !== 'Microcement' && z.sys !== 'Solid Colour — No Topcoat'; }));
   add('Tinted seal', 'tinted', sumArea('tintedZones'));
   add('Same-day seal', 'sealSame', sumArea('sealZones', function(z){ return z.type !== 'Premium Next-Day Sealer'; }));
   add('Premium next-day seal', 'sealNext', sumArea('sealZones', function(z){ return z.type === 'Premium Next-Day Sealer'; }));
@@ -2395,12 +2405,13 @@ function sendMeasureTo() {
   alert('✅ ' + total.toFixed(2) + ' m² sent!');
 }
 // ===== CALC =====
-function epoxyZoneTotal(z) {
+function epoxyZoneTotal(z) { const b = epoxyZoneBase(z); return b + benchtopTopUp(z, b); }
+function epoxyZoneBase(z) {
   normalizeEpoxyZone(z);
   const area = z.area || 0;
   const a = z.addons;
   let rate = PRICE.epoxy[z.sys] || 85;
-  if (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0) rate += PRICE.flakeUp[z.flake] || 0;
+  if (!noFlakeSys(z.sys)) rate += PRICE.flakeUp[z.flake] || 0;
   rate += PRICE.conc[z.conc] || 0;
   rate += coatRate(z);
   let total = area * rate + tileOverlayTopUp(z);
@@ -2416,11 +2427,24 @@ function epoxyZoneTotal(z) {
     if (a.coving) total += (a.covingLm||0) * PRICE.addons.coving;
   }
   if (a.border) total += (a.borderLm||0) * PRICE.addons.border;
+  if (a.kickboard) total += (a.kickboardLm||0) * (PRICE.addons.kickboard||0);
   if (a.logo) total += parseFloat(a.logoType) || 0;
   if (a.stencil) total += (a.stencilM2||0) * (parseFloat(a.stencilDiff)||25);
   const wa = wallAddon('epoxyZones', z); if (wa) total += wa.price;
   const ma = matteAddon(z); if (ma) total += ma.price;
   return total;
+}
+// Benchtops: small areas but nearly a floor's worth of work, so they carry their own minimum
+function isBenchtop(z) { return !!z && (z.benchtop === true || (z.benchtop === undefined && /bench/i.test(z.name || '') && (parseFloat(z.area) || 0) > 0)); }
+function benchtopTopUp(z, total) {
+  if (!isBenchtop(z) || !((parseFloat(z.area) || 0) > 0)) return 0;
+  return Math.max(0, (PRICE.benchtopMin || 0) - total);
+}
+// Lineal and one-off extras on an epoxy area (priced even when the area has no m², e.g. a benchtop turn-up)
+function epoxyHasExtras(z) {
+  const a = (z && z.addons) || {};
+  return (a.turnup && (a.turnupLm > 0 || (a.coving && a.covingLm > 0) || (a.silicone && a.silicLm > 0))) || (a.border && a.borderLm > 0) ||
+    (a.kickboard && a.kickboardLm > 0) || !!a.logo || (a.stencil && a.stencilM2 > 0);
 }
 // Existing coating / surface can hold several picks (e.g. paint removal + over existing tiles), stored as 'A + B'
 const COAT_REMOVAL_TIERS = ['Single Paint', 'Multi-Paint', 'Epoxy Removal'];
@@ -2466,10 +2490,12 @@ function epoxyAddonsList(z) {
   if (a.turnup && a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
   if (a.turnup && a.coving && a.covingLm > 0) list.push({ label:'Coving (' + a.covingLm + 'lm)', price: a.covingLm*PRICE.addons.coving });
   if (a.border && a.borderLm > 0) list.push({ label:'Border/Banding (' + a.borderLm + 'lm)', price: a.borderLm*PRICE.addons.border });
+  if (a.kickboard && a.kickboardLm > 0) list.push({ label:'Supply and fit kickboards, coved over (' + a.kickboardLm + 'lm)', price: a.kickboardLm*(PRICE.addons.kickboard||0) });
   if (a.logo) list.push({ label:'Vinyl Logo — ' + (PRICE.logo[a.logoType]||'').split('—')[0].trim(), price: parseFloat(a.logoType)||0 });
   if (a.stencil && a.stencilM2 > 0) list.push({ label:'Stencil (' + a.stencilM2 + 'm²)', price: a.stencilM2*(parseFloat(a.stencilDiff)||25) });
   const wa = wallAddon('epoxyZones', z); if (wa) list.push(wa);
   const ma = matteAddon(z); if (ma) list.push(ma);
+  const bt = benchtopTopUp(z, epoxyZoneBase(z)); if (bt > 0) list.push({ label:'Benchtop minimum charge ($' + PRICE.benchtopMin + ')', price: bt });
   return list;
 }
 // Every quote line goes through the summary's manual edits before anything uses it
@@ -2485,10 +2511,11 @@ function buildSectionsRaw() {
   applyAutoSite();
   const sections = [];
   S.epoxyZones.forEach(function(z,i) {
-    if (!z.area && !wallM2(z)) return;
+    if (!z.area && !wallM2(z) && !epoxyHasExtras(z)) return;
     let desc = z.sys;
-    if (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0 && z.flake !== 'Standard') desc += ' — ' + z.flake;
-    desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + ' · Diamond Grind Included';
+    if (!noFlakeSys(z.sys) && z.flake !== 'Standard') desc += ' — ' + z.flake;
+    if (!z.area && !wallM2(z)) desc = 'Edges and add ons';
+    else desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + (z.sys === 'Microcement' ? '' : ' · Diamond Grind Included');
     const t = zoneTier(z);
     sections.push({ key:'epoxy-'+i, category:'🪨 Epoxy Floor System', zoneName:z.name||('Zone '+(i+1)), desc:desc, addons:epoxyAddonsList(z), subtotal:epoxyZoneTotal(z),
       finish: t ? { tier:t, name:tierName(t), desc:PRICE.finishDesc[t] || '' } : null });
@@ -3940,7 +3967,7 @@ function workContractHTML(money, c, sig) {
 //  Pure money logic first (the sheet API uses the same code), screen bits after.
 // ===================================================================
 function freshOffers() {
-  return { warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, carePlan:'Basic' };
+  return { warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, promo:false, newService:false, showcaseFlake:false, carePlan:'Basic' };
 }
 function offersState() {
   if (!S.offers || typeof S.offers !== 'object') S.offers = freshOffers();
@@ -3948,9 +3975,9 @@ function offersState() {
   Object.keys(f).forEach(function(k){ if (S.offers[k] === undefined) S.offers[k] = f[k]; });
   return S.offers;
 }
-const OFFER_NAMES = { bundle:'Bundle discount', careCredit:'Care Plan sign up credit', bookNow:'Book today', onsite:'On site add-on', earlyPay:'Early payment' };
+const OFFER_NAMES = { bundle:'Bundle discount', careCredit:'Care Plan sign up credit', promo:'Promotion', newService:'New service promotion', showcaseFlake:'Showcase flake promotion', bookNow:'Book today', onsite:'On site add-on', earlyPay:'Early payment' };
 // Discounts and credits that count toward the two-offer limit, in the order they get a slot
-const OFFER_ORDER = ['bundle','careCredit','bookNow','onsite','earlyPay'];
+const OFFER_ORDER = ['bundle','careCredit','promo','newService','showcaseFlake','bookNow','onsite','earlyPay'];
 const ONSITE_LISTS = ['epoxyZones','tintedZones','sealZones','gsZones','polishedZones','grindZones','aquaZones','sandtopZones'];
 const ONSITE_TYPES = { epoxyZones:'epoxy', tintedZones:'tinted', sealZones:'seal', gsZones:'gs', polishedZones:'polished', grindZones:'grind', aquaZones:'aqua', sandtopZones:'sandtop' };
 function isOnsiteZone(z) { return !!(z && z.onsite && z.onsite.vid); }
@@ -3964,6 +3991,9 @@ function requestedDiscounts() {
   const o = offersState(), a = [];
   if (o.bundle) a.push('bundle');
   if (o.careCredit) a.push('careCredit');
+  if (o.promo) a.push('promo');
+  if (o.newService) a.push('newService');
+  if (o.showcaseFlake) a.push('showcaseFlake');
   if (o.bookNow) a.push('bookNow');
   if (onsiteZones().length) a.push('onsite');
   return a;
@@ -4037,6 +4067,14 @@ function bundleLines(sections) {
     return { key:'bundle-' + x.key, kind:'discount', offer:'bundle', label:'Bundle discount: ' + PRICE.offers.bundlePct + '% off ' + lineName(x), ex: -r2(effSub(x) * PRICE.offers.bundlePct / 100) };
   });
 }
+// Promotions
+function newServiceZones() { return (S.epoxyZones || []).map(function(z, i){ return { z:z, key:'epoxy-' + i }; }).filter(function(x){ return !isOnsiteZone(x.z) && (x.z.sys === 'Metallic Internal' || x.z.sys === 'Microcement'); }); }
+function newServiceSave(sections) {
+  const keys = newServiceZones().map(function(x){ return x.key; });
+  return r2(sections.filter(function(x){ return keys.indexOf(x.key) > -1; }).reduce(function(t, x){ return t + effSub(x); }, 0) * PRICE.offers.newServicePct / 100);
+}
+function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && tierApplies(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
+function showcaseFlakeSave() { return r2(showcaseFlakeM2() * PRICE.offers.showcaseFlakeM2); }
 function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 * PRICE.offers.bookNowPct / 100); }
 
 // The whole quote's money, offers included. Everything that shows a total uses this.
@@ -4055,6 +4093,9 @@ function quoteMoney() {
     const cc = careCreditAmount();
     if (cc > 0) extras.push({ key:'careCredit', kind:'discount', offer:'careCredit', label:'Care Plan sign up credit', ex: -cc });
   }
+  if (discountApplies('promo') && jobEx > 0) extras.push({ key:'promo', kind:'discount', offer:'promo', label:'Promotion: ' + P.promoPct + '% off', ex: -r2(jobEx * P.promoPct / 100) });
+  if (discountApplies('newService')) { const ns = newServiceSave(sections); if (ns > 0) extras.push({ key:'newService', kind:'discount', offer:'newService', label:'New service promotion: ' + P.newServicePct + '% off metallic and microcement', ex: -ns }); }
+  if (discountApplies('showcaseFlake')) { const sf = showcaseFlakeSave(); if (sf > 0) extras.push({ key:'showcaseFlake', kind:'discount', offer:'showcaseFlake', label:'Showcase flake promotion: $' + P.showcaseFlakeM2 + '/m² off for choosing one of our showcase flakes (' + r2(showcaseFlakeM2()) + 'm²)', ex: -sf }); }
   if (discountApplies('bookNow')) {
     let run = jobEx; extras.forEach(function(x){ run += x.ex; });
     const inc = bookNowInc(run);
@@ -4346,7 +4387,7 @@ function variationDocHtml(vid) {
 // ===== Screen: offers card on the Review step =====
 function setOffer(key, val) {
   const o = offersState();
-  if (['bundle','careCredit','bookNow'].indexOf(key) > -1 && val && !canAddDiscount(key)) {
+  if (['bundle','careCredit','promo','newService','showcaseFlake','bookNow'].indexOf(key) > -1 && val && !canAddDiscount(key)) {
     alert(offerLimitText() || 'Only two discounts or credits per job.');
     renderOffers();
     return;
@@ -4408,6 +4449,11 @@ function renderOffers() {
       tick('bundle', 'Bundle discount: ' + P.bundlePct + '% off every area after the first', bundleSave > 0 ? '-' + fmt(bundleSave) : '$0', !canAddDiscount('bundle')) +
       (o.bundle ? '<div style="padding:2px 0 8px 26px;">' + ['Driveway seal','Patio seal','Porch seal'].map(function(n){ return '<button class="btn-icon" style="font-size:11px;padding:5px 9px;margin:2px;" onclick="quickBundleArea(\'' + n + '\')">＋ ' + n + '</button>'; }).join('') + '</div>' : '') +
       tick('careCredit', 'Care Plan sign up credit (client adds any Care Plan)', '-' + fmt(careCreditAmount()), !canAddDiscount('careCredit')) +
+      '</div><div class="pt-group"><h4>Promotions (count toward the ' + P.maxOffers + ' offer limit)</h4>' +
+      tick('promo', 'Promotion: ' + P.promoPct + '% off the job', '-' + fmt(r2(m.jobEx * P.promoPct / 100)), !canAddDiscount('promo')) +
+      tick('newService', 'New service promotion: ' + P.newServicePct + '% off metallic and microcement', newServiceZones().length ? '-' + fmt(newServiceSave(m.sections)) : 'no metallic or microcement', !canAddDiscount('newService')) +
+      tick('showcaseFlake', 'Showcase flake promotion: $' + P.showcaseFlakeM2 + '/m² off when they choose a showcase flake (glitter, glow in the dark or a new colour)', showcaseFlakeM2() > 0 ? '-' + fmt(showcaseFlakeSave()) : 'no flake areas', !canAddDiscount('showcaseFlake')) +
+      '</div><div class="pt-group"><h4>Book today</h4>' +
       tick('bookNow', 'Book today: ' + fmt(bookNowInc(run)).replace('.00', '') + ' off (accepted on the quote date)', '', !canAddDiscount('bookNow')) + '</div>' +
     '<div class="text-muted" style="font-size:11px;line-height:1.6;">Deposit: <strong>' + m.deposit.pct + '% (' + fmt(m.deposit.amount) + ')</strong> · ' + (m.deposit.domestic ? 'Domestic, QBCC capped' : 'Commercial') +
       (lock ? '<br>Price lock: ' + (lock.locked ? 'until ' + lock.lockDate : 'ended, quote expires ' + lock.expiry) : '') + '</div>' +
