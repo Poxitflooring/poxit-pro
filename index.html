@@ -103,6 +103,32 @@
   .zone-total-line { display:flex; justify-content:space-between; align-items:center; padding-top:8px; border-top:1px solid var(--border); margin-top:8px; }
   .zone-total-line .zt-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; }
   .zone-total-line .zt-value { font-family:'DM Mono',monospace; font-size:16px; color:var(--gold); }
+  #signScreen { display:none; position:fixed; inset:0; z-index:10001; overflow-y:auto; background:#f4f6f6; color:#1d2424; font-family:Arial,sans-serif; -webkit-overflow-scrolling:touch; }
+  body.sign-only > *:not(#signScreen):not(#driveNote) { display:none !important; }
+  .sign-wrap { max-width:560px; margin:0 auto; padding:18px 16px calc(32px + env(safe-area-inset-bottom,0px)); }
+  .sign-head { background:#111; color:#fff; border-radius:12px; padding:16px; margin-bottom:12px; }
+  .sign-head h2 { margin:4px 0 0; font-size:20px; }
+  .sign-brand { color:#0ABAB5; font-weight:700; letter-spacing:1px; text-transform:uppercase; font-size:12px; }
+  .sign-card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,.08); font-size:14px; line-height:1.5; }
+  .sign-row { display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid #eee; font-size:14px; }
+  .sign-row span { color:#667; } .sign-row strong { text-align:right; }
+  .sign-label { display:block; font-weight:700; font-size:13px; margin:10px 0 6px; }
+  .sign-input { width:100%; box-sizing:border-box; font-size:16px; padding:10px; border:1px solid #bbb; border-radius:8px; }
+  .sign-pad { display:block; width:100%; height:170px; border:2px dashed #0ABAB5; border-radius:10px; background:#fff; touch-action:none; }
+  #signScreen label { text-transform:none; letter-spacing:0; }
+  .sign-check { display:flex; gap:10px; align-items:flex-start; font-size:13.5px; margin:14px 0; color:#1d2424; font-weight:400; }
+  .sign-check input { width:22px; height:22px; flex:0 0 auto; }
+  .sign-btn { display:block; width:100%; box-sizing:border-box; text-align:center; text-decoration:none; padding:14px; margin-top:10px; border:0; border-radius:10px; background:#0ABAB5; color:#fff; font-size:16px; font-weight:700; cursor:pointer; }
+  .sign-btn[disabled] { background:#9bcfcd; cursor:not-allowed; }
+  .sign-btn.ghost { background:#fff; color:#0a7f7b; border:1px solid #0ABAB5; }
+  .sign-btn.small { padding:8px; font-size:13px; }
+  #signDoc { width:100%; height:60vh; border:1px solid #ddd; border-radius:8px; margin-top:10px; background:#fff; }
+  .sign-warn { background:#fdecea; border:2px solid #c0392b; color:#7d1f14; border-radius:12px; padding:12px; margin-bottom:12px; font-size:14px; }
+  .sign-note { background:#fff8e1; border:1px solid #f0c040; border-radius:12px; padding:12px; margin-bottom:12px; font-size:13.5px; }
+  .sign-msg { font-size:13px; margin-top:10px; color:#0a7f7b; } .sign-msg.bad { color:#c0392b; }
+  .pay-box { border:1px solid #0ABAB5; border-radius:10px; padding:12px; margin:10px 0; font-size:14px; line-height:1.7; }
+  .pay-title { font-weight:700; color:#0a7f7b; text-transform:uppercase; font-size:12px; letter-spacing:.5px; }
+  .sign-small { font-size:12.5px; color:#555; }
   .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:999; display:none; align-items:flex-end; justify-content:center; }
   .modal-overlay.open { display:flex; }
   .modal-sheet { background:var(--dark); border:1px solid var(--border); border-radius:16px 16px 0 0; padding:20px 16px; width:100%; max-height:75vh; overflow-y:auto; }
@@ -532,11 +558,14 @@
 </div>
 <script>
 const PRICE = {
-  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':140, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
+  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
   flakeUp: { 'Standard':0, 'Marble Tone':5, 'Stone Grip':5, 'Natural Stone':10, 'Classic XL':8, 'Special Blend':12 },
   conc: { 'Hard':0, 'Medium':0, 'Soft':20 },
-  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Poxit Overlay':0 },
-  addons: { nonslip:10, mvb:20, xtopcoat:15, turnup:30, silicone:18, coving:50, border:35 },
+  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Poxit Overlay':0 },
+  tileOverlayMin: 300,  // Over Existing Tiles: grind the glaze, fill grout lines, prime; minimum per area
+  addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35 },
+  // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
+  qbcc: { licensed:0, domesticLimit:3300 },
   regrout: {
     porcelain: { overtop:20, grindout:65 },
     stone: { overtop:25, grindout:85 }
@@ -571,8 +600,23 @@ const PRICE = {
     'Reedy Creek':27.4, 'Bonogin':27.7, 'Burleigh Waters':28, 'Burleigh Heads':28.5,
     'Tallebudgera':30.5, 'Elanora':31.1, 'Palm Beach':31.8, 'Tallebudgera Valley':32.2,
     'Currumbin Waters':33.8, 'Currumbin':34.2, 'Tugun':36.4, 'Currumbin Valley':37.6,
-    'Bilinga':38.3, 'Kirra':39.5, 'Coolangatta':40.4, 'Tweed Heads':41.3
+    'Bilinga':38.3, 'Kirra':39.5, 'Coolangatta':40.4, 'Tweed Heads':41.3,
+    // Northern Gold Coast, Logan, Redlands, hinterland and Scenic Rim (added Dec 2026)
+    'Sanctuary Cove':6.2, 'Kingsholme':9.7, 'Luscombe':12.8, 'Steiglitz':14.9, 'Woongoolba':15.1, 'Wolffdene':15.2,
+    'Bannockburn':16.6, 'Tamborine':16.7, 'Mount Warren Park':18.3, 'Alberton':18.9, 'Beenleigh':20, 'Lower Beechmont':20.3,
+    'Yarrabilba':20.7, 'Eagleby':20.9, 'Holmview':21.6, 'Logan Village':22.2, 'Carbrook':22.6, 'Edens Landing':22.7,
+    'Loganholme':24.1, 'Bethania':24.6, 'Cornubia':24.8, 'Waterford':25.5, 'Tanah Merah':26.1, 'Jimboomba':27.2,
+    'Shailer Park':27.5, 'Loganlea':27.6, 'Meadowbrook':27.9, 'Mount Cotton':29, 'Redland Bay':29.1, 'Marsden':29.7,
+    'Kingston':29.9, 'Daisy Hill':30.3, 'Beechmont':30.5, 'Slacks Creek':30.8, 'Logan Central':32.1, 'Park Ridge':32.1,
+    'Beaudesert':32.3, 'Victoria Point':32.3, 'Springwood':33.4, 'Browns Plains':34.2, 'Underwood':34.7, 'Rochedale':35.2,
+    'Springbrook':35.4, 'Numinbah Valley':37.2, 'Cleveland':38.7, 'Capalaba':40.3, 'Kooralbyn':50.9,
+    // Tweed (NSW)
+    'Tweed Heads West':40.9, 'Bilambil':42.4, 'Tweed Heads South':43.1, 'Banora Point':44.4, 'Fingal Head':45.3,
+    'Terranora':45.3, 'Chinderah':47.3, 'Tumbulgum':47.8, 'Cudgen':50.3, 'Kingscliff':50.7, 'Murwillumbah':51.3,
+    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9
   },
+  nswSuburbs: ['Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
+               'Tumbulgum','Cudgen','Kingscliff','Murwillumbah','Casuarina','Bogangar','Cabarita Beach','Pottsville'],
   travelFreeKm: 25, travelRate: 1.75,
   gs: { 'Premium Grind & Seal':85, 'Elite Grind & Seal':90 },
   // Pressure washing, Standard (chlorine) tier: the whole area drops to this rate once a job is over the threshold
@@ -669,10 +713,11 @@ function priceTableSpec() {
   keys('Epoxy systems', 'epoxy', '$/m²');
   keys('Flake range upgrade', 'flakeUp', '$/m²');
   g.push({ title:'Surface prep (added to epoxy)', rows: [{ path:['conc','Soft'], label:'Soft concrete + densifier', unit:'$/m²' }]
-    .concat(Object.keys(PRICE.coat).filter(function(k){ return k !== 'None' && k !== 'Poxit Overlay'; }).map(function(k){ return { path:['coat',k], label:k, unit:'$/m²' }; })) });
+    .concat(Object.keys(PRICE.coat).filter(function(k){ return k !== 'None' && k !== 'Poxit Overlay'; }).map(function(k){ return { path:['coat',k], label:k, unit:'$/m²' }; }))
+    .concat([{ path:['tileOverlayMin'], label:'Over Existing Tiles minimum (per area)', unit:'$' }]) });
   g.push({ title:'Epoxy add-ons', rows: [
     { path:['addons','nonslip'], label:'Non-slip aggregate', unit:'$/m²' }, { path:['addons','mvb'], label:'Moisture vapour barrier', unit:'$/m²' },
-    { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
+    { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','glitter'], label:'Glitter in the topcoat (provisional)', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
     { path:['addons','silicone'], label:'Silicone bead', unit:'$/lm' }, { path:['addons','coving'], label:'Coving (standard)', unit:'$/lm' },
     { path:['addons','border'], label:'Border / banding', unit:'$/lm' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
@@ -727,6 +772,8 @@ function priceTableSpec() {
   g.push({ title:'Deposits', note:'Domestic deposits follow the QBCC limits by contract price inc GST.', rows: [ O('depositCommercialPct','Commercial deposit','%'),
     O('domTier1Max','Domestic tier 1: contracts up to','$'), O('domTier1Pct','Domestic tier 1 maximum deposit','%'),
     O('domTier2Max','Domestic tier 2: contracts up to','$'), O('domTier2Pct','Domestic tier 2 maximum deposit','%'), O('domTier3Pct','Domestic above tier 2 maximum deposit','%') ] });
+  g.push({ title:'Licensing', note:'Until the QBCC licence is issued, signing a domestic job over the limit shows a warning first.', rows: [
+    { path:['qbcc','licensed'], label:'QBCC licence issued (1 = yes, 0 = not yet)', unit:'#' }, { path:['qbcc','domesticLimit'], label:'Domestic jobs need a QBCC licence over (inc GST)', unit:'$' } ] });
   g.push({ title:'Joints & cuts', rows: [
     { path:['joint'], label:'Control joint', unit:'$/lm' }, { path:['routing'], label:'Routing', unit:'$/lm' }, { path:['softcut'], label:'Soft cut', unit:'$/lm' },
     { path:['silJoint'], label:'Silicone joint filling', unit:'$/lm' }, { path:['polyJoint'], label:'Polyurethane joint filling', unit:'$/lm' } ] });
@@ -1148,7 +1195,7 @@ function renderDetails() {
     c.innerHTML = '<div class="info-box">No services selected yet — go to the <strong>Services</strong> tab and tick what this job needs.</div>';
     return;
   }
-  let html = '';
+  let html = isNswJob() ? '<div class="info-box" style="border-color:#f0c040;color:#f0c040;font-size:12px;margin-bottom:10px;">⚠ ' + NSW_NOTE + ' (' + S.client.suburb + ').</div>' : '';
   active.forEach(function(s) {
     if (s.key === 'epoxy') html += epoxySection();
     if (s.key === 'tinted') html += tintedSection();
@@ -1173,7 +1220,8 @@ function epoxySection() {
       '<div class="field"><label>System Type</label>' + pills(Object.keys(PRICE.epoxy), z.sys, 'setEZ_sys', i) + '</div>' +
       (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0 ? '<div class="field"><label>Flake Range</label>' + pills(Object.keys(PRICE.flakeUp), z.flake, 'setEZ_flake', i) + '</div>' : '') +
       '<div class="field"><label>Concrete Condition</label>' + pills(Object.keys(PRICE.conc), z.conc, 'setEZ_conc', i) + '</div>' +
-      '<div class="field"><label>Existing Coating</label>' + pills(Object.keys(PRICE.coat), z.coat, 'setEZ_coat', i) + '</div>' +
+      '<div class="field"><label>Existing Coating / Surface</label>' + pills(Object.keys(PRICE.coat), z.coat, 'setEZ_coat', i) + '</div>' +
+      (z.coat === 'Over Existing Tiles' ? '<div class="info-box" style="font-size:10px;margin-top:-4px;margin-bottom:10px;">Grind the tile glaze, fill the grout lines and prime: +$' + PRICE.coat['Over Existing Tiles'] + '/m² on top of the coating rate, $' + PRICE.tileOverlayMin + ' minimum.</div>' : '') +
       areaField('epoxyZones', i) +
       tierField(i) +
       finishField('epoxyZones', i) +
@@ -1184,6 +1232,9 @@ function epoxySection() {
   return h;
 }
 function setEZ_sys(i,v){ S.epoxyZones[i].sys=v; renderDetails(); calcAll(); }
+// Tweed suburbs are in NSW: a QBCC licence doesn't cover them
+const NSW_NOTE = 'NSW job: check licensing before quoting';
+function isNswJob() { return !!S.client && (PRICE.nswSuburbs || []).indexOf(S.client.suburb) > -1; }
 function suburbBillableKm(name){
   const d = PRICE.suburbKm[name];
   if (d === undefined) return 0;
@@ -1208,6 +1259,7 @@ function populateSuburbs(){
     else {
       const b = suburbBillableKm(S.client.suburb);
       note.textContent = b > 0 ? S.client.suburb + ' — ' + PRICE.suburbKm[S.client.suburb] + 'km out, ' + b + 'km billable each way.' : S.client.suburb + ' — within the ' + PRICE.travelFreeKm + 'km free zone, no travel fee.';
+      if (isNswJob()) note.innerHTML += '<div style="color:#f0c040;font-weight:700;margin-top:4px;">⚠ ' + NSW_NOTE + '</div>';
     }
   }
 }
@@ -1477,6 +1529,7 @@ function epoxyAddonsHTML(i) {
         : tgl(i,'nonslip','Non-slip Aggregate','+$' + PRICE.addons.nonslip + '/m²',a.nonslip)) +
       tgl(i,'mvb','Moisture Vapour Barrier (MVB)','+$' + PRICE.addons.mvb + '/m²',a.mvb) +
       tgl(i,'xtopcoat','Extra Topcoat (Smoothness)','+$' + PRICE.addons.xtopcoat + '/m²',a.xtopcoat) +
+      tgl(i,'glitter','Glitter in the Topcoat','+$' + PRICE.addons.glitter + '/m²',a.glitter) +
       (tierApplies(z) ? '' : '<div class="toggle-row"><div class="toggle-label">Fast-Cure Polyaspartic Topcoat</div><div class="toggle-price">$20–40/m²</div>' +
       '<label class="toggle-switch"><input type="checkbox" ' + (a.fastcure?'checked':'') + ' onchange="setA(' + i + ',\'fastcure\',this.checked)"><span class="toggle-slider"></span></label></div>' +
       (a.fastcure ? '<div class="field" style="padding-left:8px;"><label>Coats</label><select onchange="S.epoxyZones[' + i + '].addons.fastcureCoats=this.value;calcAll()">' +
@@ -2347,11 +2400,12 @@ function epoxyZoneTotal(z) {
   if (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0) rate += PRICE.flakeUp[z.flake] || 0;
   rate += PRICE.conc[z.conc] || 0;
   rate += PRICE.coat[z.coat] || 0;
-  let total = area * rate;
+  let total = area * rate + tileOverlayTopUp(z);
   const tl = tierLine(z); if (tl) total += tl.price;
   if (a.nonslip && zoneTier(z) !== 'blackLabel') total += area * PRICE.addons.nonslip;
   if (a.mvb) total += area * PRICE.addons.mvb;
   if (a.xtopcoat) total += area * PRICE.addons.xtopcoat;
+  if (a.glitter) total += area * PRICE.addons.glitter;
   if (a.fastcure) total += area * (PRICE.fastcure[a.fastcureCoats] || 40);
   if (a.turnup) {
     total += (a.turnupLm||0) * PRICE.addons.turnup;
@@ -2365,15 +2419,24 @@ function epoxyZoneTotal(z) {
   const ma = matteAddon(z); if (ma) total += ma.price;
   return total;
 }
+// Over Existing Tiles has a minimum per area; this is what lifts a small area up to it
+function tileOverlayTopUp(z) {
+  if (!z || z.coat !== 'Over Existing Tiles') return 0;
+  const area = parseFloat(z.area) || 0;
+  if (!(area > 0)) return 0;
+  return Math.max(0, (PRICE.tileOverlayMin || 0) - area * (PRICE.coat['Over Existing Tiles'] || 0));
+}
 function epoxyAddonsList(z) {
   normalizeEpoxyZone(z);
   const area = z.area || 0; const a = z.addons; const list = [];
   const tl = tierLine(z); if (tl) list.push(tl);
   if (PRICE.conc[z.conc] > 0) list.push({ label:'Soft Concrete + Densifier', price: area*PRICE.conc[z.conc] });
-  if (PRICE.coat[z.coat] > 0) list.push({ label: z.coat + ' (Coating Removal)', price: area*PRICE.coat[z.coat] });
+  if (z.coat === 'Over Existing Tiles' && area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[z.coat] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[z.coat] + tileOverlayTopUp(z) });
+  else if (PRICE.coat[z.coat] > 0) list.push({ label: z.coat + ' (Coating Removal)', price: area*PRICE.coat[z.coat] });
   if (a.nonslip && zoneTier(z) !== 'blackLabel') list.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
   if (a.mvb) list.push({ label:'Moisture Vapour Barrier', price: area*PRICE.addons.mvb });
   if (a.xtopcoat) list.push({ label:'Extra Topcoat (Smoothness)', price: area*PRICE.addons.xtopcoat });
+  if (a.glitter) list.push({ label:'Glitter in the Topcoat', price: area*PRICE.addons.glitter });
   if (a.fastcure) list.push({ label:'Fast-Cure Polyaspartic (' + a.fastcureCoats + ' Coat' + (a.fastcureCoats==='2'?'s':'') + ')', price: area*(PRICE.fastcure[a.fastcureCoats]||40) });
   if (a.turnup && a.turnupLm > 0) list.push({ label:'Turn-ups 100mm (' + a.turnupLm + 'lm)', price: a.turnupLm*PRICE.addons.turnup });
   if (a.turnup && a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
@@ -3284,8 +3347,16 @@ const COMPANY = {
   web:         'www.poxitflooring.com.au',
   bankAccountName: 'Poxit Flooring Pty Ltd',
   bankBSB:     '067 873',
-  bankAccount: '26553862'
+  bankAccount: '26553862',
+  payId:       ''   // PayID for deposits (phone, email or ABN). Waiting on Dom.
 };
+// ===== DOM'S SIGNATURE (contractor side of the work contract) =====
+// Paste a PNG data URL here (data:image/png;base64,...): cropped, transparent background, dark ink.
+// Until it is filled in, the contractor signature line stays blank; his name, title and the date still fill in.
+const DOM_SIGNATURE = '';
+// How clients can pay the deposit, in the order shown on the signing screen.
+// Card payments (Stripe or Square) slot in later as { type:'card', label:'Pay by card', url:'...' }.
+const PAYMENT_METHODS = [ { type:'bank' }, { type:'payid' } ];
 // Jobs first saved before the company changeover stay on the sole trader details
 const SOLE_TRADER = {
   legalName:   'Poxit Flooring',
@@ -3301,7 +3372,8 @@ const SOLE_TRADER = {
   web:         'www.poxitflooring.com.au',
   bankAccountName: 'Poxit Flooring',
   bankBSB:     '067 873',
-  bankAccount: '17789072'
+  bankAccount: '17789072',
+  payId:       ''
 };
 const ENTITIES = { 'Company': COMPANY, 'Sole Trader': SOLE_TRADER };
 const ENTITY_CHANGEOVER_MS = Date.UTC(2026, 9, 14, 14, 0, 0); // 15 Oct 2026, 00:00 Brisbane
@@ -3630,6 +3702,12 @@ function emailJobText() {
 }
 function gmailDraftText(x) {
   const first = String(S.client.first || '').trim() || 'there';
+  if (x.kind === 'Invoice' && x.stage === 'deposit') {
+    return { subject: 'Deposit invoice ' + x.invNo + ' and work contract from Poxit Flooring',
+      body: 'Hi ' + first + ', please see attached your deposit invoice ' + x.invNo + ' for ' + emailJobText() + ', with our work contract on the last pages of the same PDF.\n\n' +
+        'Your booking is confirmed once the contract is signed and returned and the deposit of ' + fmt(x.amountDue || 0) + ' is paid' + (x.due ? ' (due ' + x.due + ')' : '') + '. ' +
+        'Payment details are on the invoice.\n\nLet me know if you have any questions.\n\nKind regards,' };
+  }
   if (x.kind === 'Invoice') {
     return { subject: 'Invoice ' + x.invNo + ' from Poxit Flooring',
       body: 'Hi ' + first + ', please see attached your invoice ' + x.invNo + ' for ' + emailJobText() + '. The amount due is ' + fmt(x.amountDue || 0) +
@@ -3747,15 +3825,48 @@ function quoteDocHtml() {
   return html;
 }
 
-function workContractHTML(money, c) {
+// Signature page. Contractor side: Dom's signature, name and title, dated today. Client side: blank to sign by hand,
+// the signature drawn on screen (signed contract PDF), or a note that it was signed electronically (later invoices).
+function contractSigBox(E, client, c, sig) {
+  const esc = function(v){ return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function(ch){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]; }); };
+  const cDate = sig.contractorDate || fmtAUDate(new Date());
+  const cs = sig.client || null;
+  const acc = S.accepted && S.accepted.signedBy ? S.accepted : null;
+  const imgOk = function(u){ return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(String(u || '')); };
+  let clientSide;
+  if (cs && imgOk(cs.img)) {
+    clientSide = '<div class="sig-imgwrap"><img class="sig-img" src="' + cs.img + '" alt="Client signature"></div><div class="sig-label">Signature</div>' +
+      '<div class="sig-filled">' + esc(cs.name) + (c.businessName ? ', ' + esc(c.businessName) : '') + '</div><div class="sig-label">Name</div>' +
+      (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + esc(c.abn) + '</div>' : '') +
+      '<div class="sig-filled">' + esc(cs.at) + '</div><div class="sig-label">Date and time signed</div>';
+  } else if (acc) {
+    clientSide = '<div class="sig-e">Signed electronically by ' + esc(acc.signedBy) + '</div><div class="sig-label">Signature (signed copy held on file)</div>' +
+      '<div class="sig-filled">' + esc(acc.signedBy) + (c.businessName ? ', ' + esc(c.businessName) : '') + '</div><div class="sig-label">Name</div>' +
+      '<div class="sig-filled">' + esc(acc.signedAt || acc.date) + '</div><div class="sig-label">Date and time signed</div>';
+  } else {
+    clientSide = '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
+      '<div class="sig-line"></div><div class="sig-label">' + client + (c.businessName ? ', ' + c.businessName : '') + '</div>' +
+      (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + c.abn + '</div>' : '') +
+      '<div class="sig-line"></div><div class="sig-label">Date</div>';
+  }
+  return '<div class="sig-box">' +
+    '<div class="sig-party"><div class="sig-title">Contractor: ' + E.legalName + '</div>' +
+    (imgOk(DOM_SIGNATURE) ? '<div class="sig-imgwrap"><img class="sig-img" src="' + DOM_SIGNATURE + '" alt="Contractor signature"></div>' : '<div class="sig-imgwrap"></div>') + '<div class="sig-label">Signature</div>' +
+    '<div class="sig-filled">' + E.director + ', ' + E.directorTitle + '</div><div class="sig-label">Name and title</div>' +
+    '<div class="sig-filled">' + esc(cDate) + '</div><div class="sig-label">Date</div></div>' +
+    '<div class="sig-party"><div class="sig-title">Client</div>' + clientSide + '</div>' +
+    '</div>';
+}
+function workContractHTML(money, c, sig) {
   const E = docEntity();
+  sig = sig || {};
   const client = (c.first + ' ' + c.last).trim() || '—';
   const incGst = money.incGst;
   const dep = money.deposit;
   const depLine = dep.custom
     ? 'A deposit of <strong>' + fmt(dep.amount) + ' (inc GST)</strong> is required to confirm booking.'
     : 'A deposit of <strong>' + dep.pct + '% (' + fmt(dep.amount) + ' inc GST)</strong> is required to confirm booking' + (dep.domestic ? ', in line with QBCC deposit limits for domestic building work' : ', non-refundable') + '.';
-  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
+  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .sig-imgwrap{border-bottom:1px solid #333;height:56px;margin-bottom:6px;} .sig-img{display:block;height:54px;max-width:240px;object-fit:contain;object-position:left bottom;} .sig-filled{border-bottom:1px solid #333;min-height:22px;padding:6px 0 2px;font-size:11.5px;margin-bottom:6px;color:#111;} .sig-e{font-size:10.5px;color:#333;border-bottom:1px solid #333;padding:8px 0 4px;margin-bottom:6px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
   const terms = [
     ['1. Parties', 'This contract is between <strong>' + E.legalName + '</strong> (ABN ' + E.abn + ') ("Contractor") and <strong>' + client + '</strong>' + (c.businessName ? ' of <strong>' + c.businessName + '</strong>' : '') + (c.abn ? ' (ABN ' + c.abn + ')' : '') + ' ("Client").'],
     ['2. Works', 'The Contractor agrees to carry out the works described in the attached Quote / Scope of Works (reference ' + (c.ref||'—') + ', dated ' + (c.date||'—') + ') at the site address stated in the Quote ("the Works").'],
@@ -3775,17 +3886,7 @@ function workContractHTML(money, c) {
     ['16. Governing Law', 'This contract is governed by the laws of Queensland, Australia.'],
   ].map(function(t){ return '<h2>' + t[0] + '</h2><p>' + t[1] + '</p>'; }).join('');
 
-  const sigBox = '<div class="sig-box">' +
-    '<div class="sig-party"><div class="sig-title">Contractor: ' + E.legalName + '</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
-    '<div class="sig-line"></div><div class="sig-label">' + E.director + ' &mdash; ' + E.directorTitle + '</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Date</div></div>' +
-    '<div class="sig-party"><div class="sig-title">Client</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
-    '<div class="sig-line"></div><div class="sig-label">' + client + (c.businessName ? ' &mdash; ' + c.businessName : '') + '</div>' +
-    (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + c.abn + '</div>' : '') +
-    '<div class="sig-line"></div><div class="sig-label">Date</div></div>' +
-    '</div>';
+  const sigBox = contractSigBox(E, client, c, sig);
 
   const coolingOff = isDomestic()
     ? '<p style="margin-top:16px;padding:10px;background:#fff8e1;border:1px solid #f0c040;border-radius:4px;font-size:10.5px;line-height:1.65;"><strong>Cooling-Off Period:</strong> You have a 5-business-day cooling-off period after signing. Cancel in writing within this period and no work will commence. A cancellation fee of up to $100 or 0.2% of the contract price (whichever is greater) may apply.</p>'
@@ -4049,6 +4150,8 @@ function approvedVariationsInc() { return r2(variationList().filter(function(v){
 
 // ---- payment history and invoice amounts
 const BILL_TYPES = { 'Deposit':1, 'Progress':1, 'Final':1, 'Full Payment':1 };
+// A voided invoice stays on record but never counts as owing or paid
+function isVoidRow(r) { return !!r && (r.void === true || String(r.void).toUpperCase() === 'TRUE' || String(r.type) === 'Void'); }
 // ledger rows: { invNo, type, date, amount (inc GST), paid, onTime, earlyDiscount, progressNo }
 function invoiceCalc(stage, opts) {
   opts = opts || {};
@@ -4056,7 +4159,7 @@ function invoiceCalc(stage, opts) {
   const contractInc = r2(m.incGst);
   const varInc = approvedVariationsInc();
   const totalInc = r2(contractInc + varInc);
-  const ledger = (opts.ledger || []).filter(function(r){ return BILL_TYPES[r.type] && r.invNo !== opts.invNo; });
+  const ledger = (opts.ledger || []).filter(function(r){ return BILL_TYPES[r.type] && r.invNo !== opts.invNo && !isVoidRow(r); });
   let pn = 0;
   const history = ledger.map(function(r) {
     const progressNo = r.type === 'Progress' ? (r.progressNo || ++pn) : 0;
@@ -4064,7 +4167,7 @@ function invoiceCalc(stage, opts) {
     const early = r.type === 'Final' && r.paid && r.onTime ? r2(parseFloat(r.earlyDiscount) || 0) : 0;
     const amt = r2(parseFloat(r.amount) || 0);
     return { invNo: r.invNo, type: r.type, date: r.date || '', amount: amt, received: r2(amt - early), paid: !!r.paid, early: early,
-             label: r.type === 'Deposit' ? 'Less deposit' : r.type === 'Progress' ? 'Less progress payment ' + progressNo : r.type === 'Final' ? 'Less final payment' : 'Less payment' };
+             label: r.type === 'Deposit' ? (r.paid ? 'Less deposit' : 'Deposit') + (contractInc > 0 ? ', ' + (Math.round(amt / contractInc * 1000) / 10) + '% of contract' : '') : r.type === 'Progress' ? 'Less progress payment ' + progressNo : r.type === 'Final' ? 'Less final payment' : 'Less payment' };
   });
   // a paid invoice clears its whole amount; paid on time means part of it was the early payment discount
   const paidToDate = r2(history.filter(function(h){ return h.paid; }).reduce(function(t, h){ return t + h.amount; }, 0));
@@ -4127,7 +4230,9 @@ function invoiceDocHtml(stage, invNo, opts) {
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
-  ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
+  // The deposit rule only shows until a deposit invoice exists; after that the history shows what was actually invoiced and paid
+  if (!k.history.some(function(h){ return h.type === 'Deposit'; }) && (stage === 'deposit' || !k.history.length))
+    ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
   if (k.variationsInc) ph += hist('Approved variations inc GST', '+' + fmt(k.variationsInc));
   k.history.forEach(function(h) {
     const meta = ' (' + h.invNo + (h.date ? ', ' + h.date : '') + ', ' + (h.paid ? 'paid' : 'unpaid') + ')';
@@ -4167,11 +4272,11 @@ function invoiceDocHtml(stage, invNo, opts) {
     '<div class="section-heading"><span class="section-num">3.</span><span class="section-title">Terms &amp; Warranty</span></div>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;">' + invoiceTermsHTML(stage, k, due) + ' Warranty: <strong>' + warrantyText() + '</strong>.</p>' +
     pwPlanDocHTML(S.pwPlan && S.pwPlan.showInvoice) +
-    '<div class="bank-box"><strong>Bank Transfer:</strong><br>Account Name: <strong>' + docEntity().bankAccountName + '</strong><br>BSB: <strong>' + (docEntity().bankBSB || '[FILL IN]') + '</strong>&nbsp;&nbsp;&nbsp;Account: <strong>' + (docEntity().bankAccount || '[FILL IN]') + '</strong><br>Reference: <strong>' + invNo + '</strong></div>' +
+    '<div class="bank-box"><strong>Bank Transfer:</strong><br>Account Name: <strong>' + docEntity().bankAccountName + '</strong><br>BSB: <strong>' + (docEntity().bankBSB || '[FILL IN]') + '</strong>&nbsp;&nbsp;&nbsp;Account: <strong>' + (docEntity().bankAccount || '[FILL IN]') + '</strong>' + (docEntity().payId ? '<br>PayID: <strong>' + docEntity().payId + '</strong>' : '') + '<br>Reference: <strong>' + invNo + '</strong></div>' +
     (m.sections.some(function(x){ return x.key === 'spallCem'; }) ? cemWarrantyHTML() : '') +
     (opts.notes ? '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Notes</span></div><div class="notes-box">' + String(opts.notes).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>') + '</div>' : '') +
     '<div class="disclaimer">Payment is due as per the terms above. ' + docEntity().legalName + ' ABN ' + docEntity().abn + '</div>' +
-    '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c) : '') + '</body></html>';
+    '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c, { contractorDate: fmtAUDate(date) }) : '') + '</body></html>';
   return { html: html, calc: k, title: title, type: INVOICE_TYPES[stage], due: fmtAUDate(due) };
 }
 // Variation document for client approval
@@ -4283,6 +4388,7 @@ function renderAcceptBox() {
   let h = '<div class="toggle-row"><div class="toggle-label">Job accepted' + (a ? ' <span class="auto-tag">' + a.date + '</span>' : '') + '</div>' +
     '<label class="toggle-switch"><input type="checkbox" ' + (a ? 'checked' : '') + ' onchange="setAccepted(this.checked)"><span class="toggle-slider"></span></label></div>';
   if (a) {
+    if (a.signedBy) h += '<div class="text-muted" style="font-size:11px;margin-bottom:4px;">✍ Signed by ' + escHtml(a.signedBy) + ' (' + escHtml(a.signedAt || a.date) + ', ' + escHtml(a.how || '') + ')' + (a.contractLink ? ' · <a href="' + escHtml(a.contractLink) + '" target="_blank" rel="noopener" style="color:var(--teal);">signed contract</a>' : '') + '</div>';
     h += '<div class="text-muted" style="font-size:11px;margin-bottom:8px;">Warranty: ' + a.warranty + (a.offers && a.offers.length ? ' · Offers: ' + a.offers.join(', ') : '') + (a.priority ? ' · PRIORITY' : '') + '</div>' +
       '<div class="field"><label>Add area on site (' + PRICE.offers.onsitePct + '% off' + (canAddDiscount('onsite') ? '' : ', blocked by the two offer limit') + ')</label><select onchange="addOnsiteArea(this.value);this.value=\'\'"><option value="">＋ Add area on site…</option>' +
       ONSITE_LISTS.map(function(l){ const t = ONSITE_TYPES[l]; const svc = SERVICES.find(function(x){ return x.key === t; }); return svc ? '<option value="' + t + '">' + svc.name.replace(/&amp;/g, '&') + '</option>' : ''; }).join('') + '</select></div>';
@@ -4345,8 +4451,8 @@ function invoiceOpenBtn(r, label) {
 function invoiceListHtml(rows) {
   return rows.map(function(r) {
     return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08);font-size:12px;">' +
-      '<span>' + escHtml(r.invNo) + ' · ' + escHtml(r.type) + (r.progressNo ? ' ' + r.progressNo : '') + ' · ' + escHtml(r.date || '') + ' · ' + fmt(parseFloat(r.amount) || 0) + (r.paid ? ' · ✅ Paid' : '') + '</span>' +
-      invoiceOpenBtn(r) + '</div>';
+      '<span' + (isVoidRow(r) ? ' style="opacity:.55;text-decoration:line-through;"' : '') + '>' + escHtml(r.invNo) + ' · ' + escHtml(r.type) + (r.progressNo ? ' ' + r.progressNo : '') + ' · ' + escHtml(r.date || '') + ' · ' + fmt(parseFloat(r.amount) || 0) + (r.paid ? ' · ✅ Paid' : '') + '</span>' +
+      (isVoidRow(r) ? '<span style="color:#c0392b;font-weight:700;font-size:11px;">VOID</span>' : '') + invoiceOpenBtn(r) + '</div>';
   }).join('');
 }
 function generateInvoice() {
@@ -4400,9 +4506,29 @@ function makeInvoice(stage, amount, completion, noEarly) {
     docCtx = { kind:'Invoice', html: doc.html, stage: stage, invNo: r.ref, invType: doc.type, amountDue: doc.calc.amount, jobTotal: doc.calc.totalInc,
                progressNo: doc.calc.progressNo, earlyDiscount: doc.calc.early ? doc.calc.early.discount : 0, deposit: doc.calc.amount, incGst: doc.calc.totalInc, due: doc.due };
     openDoc(doc.html);
+    autoSaveInvoice(r.ref);
     return r.ref;
   });
   return window.__invoiceDone;
+}
+// Void: the invoice stays in the sheet and Drive, marked Void, and stops counting as outstanding or paid
+function voidInvoice(invNo) {
+  let key = ''; try { key = localStorage.getItem('poxit_api_key') || ''; } catch(e) {}
+  if (!key) { alert('Add the sheet key in ⚙ Price Table first.'); return Promise.resolve(false); }
+  if (!confirm('Void ' + invNo + '? It stays on record marked Void, and stops showing as outstanding or being deducted on later invoices. The number is not reused.')) return Promise.resolve(false);
+  return postToSheet({ action:'setVoid', key: key, invNo: invNo, void: true }, 10000)
+    .then(function(){ return loadLedger(); })
+    .catch(function(e){ alert('Sheet said: ' + e.message); return false; });
+}
+// Save the invoice PDF to Drive (and the Invoices tab) as soon as it is made, so closing it never loses it
+function autoSaveInvoice(invNo) {
+  if (!S.saveKey) { driveNote('⚠️ ' + invNo + ' is not in Drive yet: save the quote, then Export this invoice.', true); return Promise.resolve(null); }
+  window.__invoiceSaved = Promise.resolve(window.__docPdfReady).then(function(file) {
+    file = file || window.__docPdf;
+    if (!file || !docCtx || docCtx.invNo !== invNo) return null;
+    return saveDocToDrive(file);
+  }).catch(function(e) { driveNote('⚠️ ' + invNo + ' did not save to Drive: ' + (e && e.message ? e.message : e), true); return null; });
+  return window.__invoiceSaved;
 }
 function setInvoicePaid(invNo, paid, onTime) {
   let key = ''; try { key = localStorage.getItem('poxit_api_key') || ''; } catch(e) {}
@@ -4419,9 +4545,10 @@ function renderLedger() {
   let h = '<div class="summary-line"><div class="s-label">Contract total inc GST</div><div class="s-value">' + fmt(k.contractInc) + '</div></div>';
   if (k.variationsInc) h += '<div class="summary-line"><div class="s-label">Approved variations</div><div class="s-value">+' + fmt(k.variationsInc) + '</div></div>';
   (LEDGER.key === S.saveKey ? LEDGER.rows : []).forEach(function(r) {
-    const fin = r.type === 'Final';
+    const fin = r.type === 'Final' && !isVoidRow(r);
     h += '<div class="summary-line" style="flex-direction:column;align-items:stretch;"><div style="display:flex;justify-content:space-between;"><span>' + r.invNo + ' · ' + r.type + (r.progressNo ? ' ' + r.progressNo : '') + ' · ' + (r.date || '') + '</span><strong>' + fmt(parseFloat(r.amount) || 0) + '</strong></div>' +
-      '<div style="display:flex;gap:12px;font-size:11px;margin-top:4px;align-items:center;">' + invoiceOpenBtn(r) + '<label><input type="checkbox" ' + (r.paid ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',this.checked,' + (!!r.onTime) + ')"> Paid</label>' +
+      '<div style="display:flex;gap:12px;font-size:11px;margin-top:4px;align-items:center;">' + invoiceOpenBtn(r) +
+      (isVoidRow(r) ? '<span style="color:#c0392b;font-weight:700;">VOID</span>' : (r.paid ? '' : '<button class="btn-icon" style="font-size:11px;padding:4px 9px;color:var(--red);" onclick="voidInvoice(\'' + r.invNo + '\')">Void</button>')) + '<label><input type="checkbox" ' + (r.paid ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',this.checked,' + (!!r.onTime) + ')"> Paid</label>' +
       (fin && parseFloat(r.earlyDiscount) > 0 ? '<label><input type="checkbox" ' + (r.onTime ? 'checked' : '') + ' onchange="setInvoicePaid(\'' + r.invNo + '\',' + (!!r.paid) + ',this.checked)"> Paid on time (saves ' + fmt(parseFloat(r.earlyDiscount)) + ')</label>' : '') + '</div></div>';
   });
   h += '<div class="summary-total-row"><div class="s-label">Balance owing</div><div class="s-value">' + fmt(k.balanceBefore) + '</div></div>' +
@@ -4512,7 +4639,8 @@ function renderClose() {
     return '<div class="close-card close-offer' + (on ? ' on' : '') + '"><h3>' + x.title + '</h3><div class="text-muted">' + x.sub + '</div>' + btn + '</div>';
   }).join('');
   const more = CLOSE.step + 1 < closeOfferList().length;
-  h += '<div class="save-grid">' + (more ? '<button class="btn-icon" onclick="nextCloseOffer()">Next offer ➤</button>' : '<span></span>') + '<button class="btn-icon gold" onclick="bookIt()">✅ Book it</button></div>';
+  h += '<div class="save-grid">' + (more ? '<button class="btn-icon" onclick="nextCloseOffer()">Next offer ➤</button>' : '<span></span>') + '<button class="btn-icon gold" onclick="bookIt()">✍ Sign and book</button></div>' +
+    '<div class="save-grid" style="margin-top:8px;"><button class="btn-icon" onclick="makeSignLink()">🔗 Send a signing link</button><button class="btn-icon" onclick="bookIt({ skipSign:true })">Book without signing</button></div>';
   el.innerHTML = h;
 }
 function applyCloseChoices() {
@@ -4524,14 +4652,204 @@ function applyCloseChoices() {
   });
   requestedDiscounts().slice(PRICE.offers.maxOffers).forEach(function(k){ if (k in o) o[k] = false; });
 }
-async function bookIt() {
+async function bookIt(opts) {
+  opts = opts || {};
   applyCloseChoices();
+  if (!opts.skipSign) {
+    if (qbccWarningNeeded() && !confirm(qbccText() + '\n\nOpen the signing screen anyway?')) return null;
+    calcAll();
+    await saveQuote(S.saveKey ? 'update' : 'new');
+    if (!S.saveKey) return null;
+    openSignScreen('onsite');
+    return 'signing';
+  }
   setAccepted(true, 'in person');
   await saveQuote(S.saveKey ? 'update' : 'new');
   if (!S.saveKey) return null;
   syncJobTrack();
   await Promise.resolve(loadLedger());
   return makeInvoice('deposit');
+}
+
+// ===================================================================
+//  ACCEPT AND SIGN: on Dom's phone on the spot, or from a link the client opens
+// ===================================================================
+function qbccText() { return 'QBCC licence not issued yet. Domestic building work over ' + fmt(PRICE.qbcc.domesticLimit).replace('.00', '') + ' inc GST needs a QBCC licence before the contract is signed.'; }
+function qbccWarningNeeded() { return isDomestic() && !(parseFloat(PRICE.qbcc.licensed) > 0) && r2(quoteMoney().incGst) > (parseFloat(PRICE.qbcc.domesticLimit) || 3300); }
+function fmtAUTime(d) { let h = d.getHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap; }
+function signedAtText(d) { return fmtAUDate(d) + ' ' + fmtAUTime(d); }
+// The quote with the signed work contract behind it: the PDF that goes to Drive when the client signs
+function signedContractHtml(sig) {
+  const html = quoteDocHtml().replace('<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt>', '');
+  return html.replace('</body>', workContractHTML(quoteMoney(), S.client, { contractorDate: sig.date, client: sig }) + '</body>');
+}
+let SIGN = null; // { mode:'onsite'|'link', token, drawn, done }
+function openSignScreen(mode, token) {
+  SIGN = { mode: mode, token: token || '', drawn: false, busy: false };
+  let el = document.getElementById('signScreen');
+  if (!el) { el = document.createElement('div'); el.id = 'signScreen'; document.body.appendChild(el); }
+  const c = S.client, m = quoteMoney(), E = docEntity();
+  const name = (c.first + ' ' + c.last).replace(/\s+/g, ' ').trim();
+  const job = [docJobLabel(), [c.address, c.suburb].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+  el.innerHTML = '<div class="sign-wrap">' +
+    '<div class="sign-head"><div class="sign-brand">' + escHtml(E.tradingName || 'Poxit Flooring') + '</div><h2>Accept quote and sign</h2></div>' +
+    '<div class="sign-card">' +
+      '<div class="sign-row"><span>Client</span><strong>' + escHtml(name || 'Client') + (c.businessName ? ', ' + escHtml(c.businessName) : '') + '</strong></div>' +
+      '<div class="sign-row"><span>Quote</span><strong>' + escHtml(c.ref || '') + (c.date ? ' (' + escHtml(c.date) + ')' : '') + '</strong></div>' +
+      (job ? '<div class="sign-row"><span>Job</span><strong>' + escHtml(job) + '</strong></div>' : '') +
+      '<div class="sign-row"><span>Contract price</span><strong>' + fmt(m.incGst) + ' inc GST</strong></div>' +
+      '<div class="sign-row"><span>Deposit to confirm booking</span><strong>' + fmt(m.deposit.amount) + '</strong></div>' +
+      '<button class="sign-btn ghost" onclick="toggleSignDoc()">📄 Read the quote and work contract</button>' +
+      '<iframe id="signDoc" title="Quote and work contract" style="display:none;"></iframe>' +
+    '</div>' +
+    (qbccWarningNeeded() ? '<div class="sign-warn" id="signQbcc"><strong>⚠ ' + escHtml(qbccText()) + '</strong></div>' : '') +
+    (isDomestic() ? '<div class="sign-note" id="signCooling"><strong>Cooling off period.</strong> This is a domestic building contract. You can end it by giving written notice within 5 business days after you sign it.</div>' : '') +
+    '<div class="sign-card">' +
+      '<label class="sign-label" for="signName">Full name</label><input id="signName" class="sign-input" autocomplete="name" value="' + escHtml(name) + '" oninput="signReady()">' +
+      '<label class="sign-label">Sign with your finger</label>' +
+      '<canvas id="signPad" class="sign-pad"></canvas>' +
+      '<button class="sign-btn ghost small" onclick="clearSignPad()">Clear signature</button>' +
+      '<label class="sign-check"><input type="checkbox" id="signAgree" onchange="signReady()"> I accept quote ' + escHtml(c.ref || '') + ' and the work contract terms, and confirm the deposit of ' + fmt(m.deposit.amount) + ' confirms the booking.</label>' +
+      '<button class="sign-btn" id="signGo" disabled onclick="submitSignature()">Sign and accept</button>' +
+      (mode === 'onsite' ? '<button class="sign-btn ghost" onclick="closeSignScreen()">Cancel</button>' : '') +
+      '<div id="signMsg" class="sign-msg"></div>' +
+    '</div></div>';
+  el.style.display = 'block';
+  setupSignPad();
+}
+function toggleSignDoc() {
+  const f = document.getElementById('signDoc'); if (!f) return;
+  if (f.style.display === 'none') {
+    if (!f.srcdoc) f.srcdoc = quoteDocHtml().replace('<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt>', '').replace('</body>', workContractHTML(quoteMoney(), S.client, { contractorDate: fmtAUDate(new Date()) }) + '</body>');
+    f.style.display = 'block';
+  } else f.style.display = 'none';
+}
+function closeSignScreen() { const el = document.getElementById('signScreen'); if (el) el.style.display = 'none'; SIGN = null; }
+function setupSignPad() {
+  const cv = document.getElementById('signPad'); if (!cv) return;
+  const ratio = Math.max(1, window.devicePixelRatio || 1);
+  const w = cv.clientWidth || 320, h = cv.clientHeight || 160;
+  cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio);
+  const ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+  ctx.scale(ratio, ratio); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  let down = false, last = null;
+  const pt = function(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.onpointerdown = function(e) { down = true; last = pt(e); try { cv.setPointerCapture(e.pointerId); } catch(x) {} e.preventDefault(); };
+  cv.onpointermove = function(e) {
+    if (!down) return; const p = pt(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p;
+    if (SIGN && !SIGN.drawn) { SIGN.drawn = true; signReady(); }
+    e.preventDefault();
+  };
+  cv.onpointerup = cv.onpointercancel = function() { down = false; };
+  cv.style.touchAction = 'none';
+}
+function clearSignPad() { const cv = document.getElementById('signPad'); const cx = cv && cv.getContext && cv.getContext('2d'); if (cx) { cx.clearRect(0, 0, cv.width, cv.height); } if (SIGN) SIGN.drawn = false; signReady(); }
+function signReady() {
+  const go = document.getElementById('signGo'); if (!go || !SIGN) return false;
+  const ok = !SIGN.busy && SIGN.drawn && String((document.getElementById('signName') || {}).value || '').trim().length > 1 && !!(document.getElementById('signAgree') || {}).checked;
+  go.disabled = !ok; return ok;
+}
+function signMsg(t, bad) { const el = document.getElementById('signMsg'); if (el) { el.textContent = t; el.className = 'sign-msg' + (bad ? ' bad' : ''); } }
+async function submitSignature() {
+  if (!SIGN || !signReady()) return null;
+  SIGN.busy = true; signReady(); signMsg('Saving the signed contract…');
+  const now = new Date();
+  const sig = { name: String(document.getElementById('signName').value).replace(/\s+/g, ' ').trim(), img: document.getElementById('signPad').toDataURL('image/png'),
+                at: signedAtText(now), date: fmtAUDate(now) };
+  const how = SIGN.mode === 'link' ? 'signed online' : 'signed on site';
+  const accepted = { date: fmtAUDate(now), how: how, warranty: warrantyText(), offers: activeDiscounts().map(function(k){ return OFFER_NAMES[k]; }),
+                     priority: !!offersState().priority, signedBy: sig.name, signedAt: sig.at };
+  try {
+    const blob = await renderPdfBlob(signedContractHtml(sig));
+    const b64 = await blobToBase64(blob);
+    const body = { action:'signSubmit', base64: b64, signer: sig.name, signedAt: sig.at, accepted: accepted };
+    if (SIGN.mode === 'link') body.token = SIGN.token; else { body.key = S.saveKey; body.ref = S.client.ref; }
+    if (SIGN.mode === 'onsite') {
+      S.accepted = accepted; S.quoteStatus = 'Accepted';
+      await saveQuote('update');
+    }
+    const j = await postToSheet(body, 90000);
+    if (SIGN.mode === 'onsite') {
+      if (j.contractLink) S.accepted.contractLink = j.contractLink;
+      closeSignScreen(); renderAcceptBox(); calcAll();
+      driveNote('☁️ Signed contract saved to Drive. Quote marked Accepted.');
+      syncJobTrack();
+      await Promise.resolve(loadLedger());
+      return makeInvoice('deposit');
+    }
+    S.accepted = accepted;
+    showSignThanks(j);
+    return j;
+  } catch(e) {
+    if (SIGN) { SIGN.busy = false; signReady(); }
+    signMsg('Not saved: ' + (e && e.message ? e.message : e) + '. Check the connection and press Sign and accept again.', true);
+    return null;
+  }
+}
+// Payment details for the deposit. Card (Stripe or Square) is added in PAYMENT_METHODS when it is set up.
+function paymentMethodsHtml(ref, amount) {
+  const E = docEntity();
+  return PAYMENT_METHODS.map(function(pm) {
+    if (pm.type === 'bank') return '<div class="pay-box"><div class="pay-title">Bank transfer</div>Account name: <strong>' + escHtml(E.bankAccountName || E.legalName) + '</strong><br>BSB: <strong>' + escHtml(E.bankBSB) + '</strong><br>Account: <strong>' + escHtml(E.bankAccount) + '</strong><br>Reference: <strong>' + escHtml(ref) + '</strong></div>';
+    if (pm.type === 'payid') return E.payId ? '<div class="pay-box"><div class="pay-title">PayID</div>PayID: <strong>' + escHtml(E.payId) + '</strong><br>Name: <strong>' + escHtml(E.bankAccountName || E.legalName) + '</strong><br>Reference: <strong>' + escHtml(ref) + '</strong></div>' : '';
+    if (pm.type === 'card' && pm.url) return '<a class="sign-btn" href="' + escHtml(pm.url) + '" target="_blank" rel="noopener">' + escHtml(pm.label || 'Pay by card') + ' (' + fmt(amount) + ')</a>';
+    return '';
+  }).join('');
+}
+function showSignThanks(j) {
+  const el = document.getElementById('signScreen'); if (!el) return;
+  const m = quoteMoney(), E = docEntity();
+  const amt = j && j.depositAmount > 0 ? j.depositAmount : m.deposit.amount;
+  const ref = (j && j.depositInvoice) || S.client.ref;
+  el.innerHTML = '<div class="sign-wrap"><div class="sign-head"><div class="sign-brand">' + escHtml(E.tradingName || 'Poxit Flooring') + '</div><h2>Thank you, ' + escHtml(String(S.accepted && S.accepted.signedBy || '').split(' ')[0]) + '</h2></div>' +
+    '<div class="sign-card"><p>Quote ' + escHtml(S.client.ref) + ' is accepted and the work contract is signed (' + escHtml(S.accepted ? S.accepted.signedAt : '') + ').</p>' +
+    '<p><strong>Your booking is confirmed once the deposit of ' + fmt(amt) + ' is paid.</strong>' + (j && j.depositInvoice ? ' Deposit invoice: ' + escHtml(j.depositInvoice) + '.' : '') + '</p>' +
+    paymentMethodsHtml(ref, amt) +
+    (isDomestic() ? '<div class="sign-note">You have a 5 business day cooling off period from the time you signed.</div>' : '') +
+    '<p class="sign-small">' + escHtml(E.tradingName || 'Poxit Flooring') + ' will email you a copy of the signed contract and the deposit invoice. Questions: ' + escHtml(E.phone) + ' or ' + escHtml(E.email) + '.</p></div></div>';
+}
+// Dom's side: make a link the client opens to sign on their own phone
+async function makeSignLink() {
+  applyCloseChoices();
+  calcAll();
+  if (qbccWarningNeeded() && !confirm(qbccText() + '\n\nThe client will see this warning on the signing page. Make the link anyway?')) return null;
+  await saveQuote(S.saveKey ? 'update' : 'new');
+  if (!S.saveKey) return null;
+  try {
+    const j = await postToSheet({ action:'signLink', key: S.saveKey, ref: S.client.ref }, 15000);
+    const url = location.origin + location.pathname + '?sign=' + encodeURIComponent(j.token);
+    window.__signUrl = url;
+    const msg = 'Hi ' + (S.client.first || '') + ', here is your quote ' + S.client.ref + ' from Poxit Flooring to accept and sign: ' + url;
+    if (navigator.share) { try { await navigator.share({ title: 'Quote ' + S.client.ref, text: msg }); return url; } catch(e) {} }
+    try { await navigator.clipboard.writeText(url); driveNote('🔗 Signing link copied'); } catch(e) {}
+    prompt('Signing link (copied). Send it to the client:', url);
+    return url;
+  } catch(e) { alert('Signing link not made: ' + e.message); return null; }
+}
+// Client side: the tool opened from a signing link shows only the signing screen
+async function startClientSigning(token) {
+  document.body.classList.add('sign-only');
+  let el = document.getElementById('signScreen');
+  if (!el) { el = document.createElement('div'); el.id = 'signScreen'; document.body.appendChild(el); }
+  el.style.display = 'block';
+  el.innerHTML = '<div class="sign-wrap"><div class="sign-head"><div class="sign-brand">Poxit Flooring</div><h2>Loading your quote…</h2></div></div>';
+  try {
+    const j = await postToSheet({ action:'signInfo', token: token }, 20000);
+    if (j.prices) applyPriceOverrides(j.prices);
+    applyRestoredPayload(j.payload);
+    calcAll();
+    if (j.signed) { showSignThanks({ depositInvoice: j.depositInvoice, depositAmount: j.depositAmount }); return 'signed'; }
+    if (j.incGst > 0 && Math.abs(r2(quoteMoney().incGst) - j.incGst) > 0.02) {
+      el.innerHTML = '<div class="sign-wrap"><div class="sign-head"><div class="sign-brand">Poxit Flooring</div><h2>This quote needs updating</h2></div><div class="sign-card"><p>Quote ' + escHtml(S.client.ref) + ' has changed since it was sent and cannot be signed from this link. Please contact Poxit Flooring for an updated quote.</p></div></div>';
+      return 'changed';
+    }
+    openSignScreen('link', token);
+    return 'ready';
+  } catch(e) {
+    el.innerHTML = '<div class="sign-wrap"><div class="sign-head"><div class="sign-brand">Poxit Flooring</div><h2>This link could not be opened</h2></div><div class="sign-card"><p>' + escHtml(e && e.message ? e.message : e) + '</p><p>Please contact Poxit Flooring on 0478 495 995.</p></div></div>';
+    return 'error';
+  }
 }
 
 // ===== Job Track: PRIORITY flag and extra days on the linked job =====
@@ -5106,6 +5424,8 @@ function copyViz() {
 
 // ===== INIT =====
 window.addEventListener('load', function() {
+  const signTok = (function(){ try { return new URLSearchParams(location.search).get('sign'); } catch(e) { return ''; } })();
+  if (signTok) { startClientSigning(signTok); return; }
   loadLocalPrices();
   initDates();
   renderEverything();

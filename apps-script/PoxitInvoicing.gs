@@ -59,7 +59,7 @@ var PXI = {
                 'GST In Amount Due', 'Balance After This Invoice', 'File ID', 'Link', 'Message', 'Processed At'],
   INV_HEADERS: ['Invoice No', 'Quote Ref', 'Quote Key', 'Client', 'Type', 'Invoice Date',
                 'Job Total (inc GST)', 'Amount Due (inc GST)', 'GST In Amount Due', 'Paid', 'Paid Date',
-                'Source', 'Entity', 'File ID', 'Link', 'Progress No', 'Paid On Time', 'Early Payment Discount'],
+                'Source', 'Entity', 'File ID', 'Link', 'Progress No', 'Paid On Time', 'Early Payment Discount', 'Void'],
 
   ENTITIES: {
     'Company': {
@@ -92,13 +92,17 @@ function doPost(e) {
     else if (body.action === 'ledger') out = PXI_ledger_(body);
     else if (body.action === 'toolDraft') out = PXE_toolDraft_(body);
     else if (body.action === 'setPaid') out = (typeof PXA_checkKey_ === 'function' && PXA_checkKey_(body)) || PXI_setPaid_(body);
+    else if (body.action === 'signLink') out = PXI_signLink_(body);
+    else if (body.action === 'signInfo') out = PXI_signInfo_(body);
+    else if (body.action === 'signSubmit') out = PXI_signSubmit_(body);
+    else if (body.action === 'setVoid') out = (typeof PXA_checkKey_ === 'function' && PXA_checkKey_(body)) || PXI_setVoid_(body);
     else out = PXA_route_(body);
   } catch (err) {
     out = { status: 'error', message: String(err && err.message || err) };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
-var PXI_OWN_ACTIONS = { quoteMeta: 1, savePdf: 1, nextInvoice: 1, ledger: 1, setPaid: 1, toolDraft: 1 };
+var PXI_OWN_ACTIONS = { quoteMeta: 1, savePdf: 1, nextInvoice: 1, ledger: 1, setPaid: 1, setVoid: 1, toolDraft: 1, signLink: 1, signInfo: 1, signSubmit: 1 };
 function PXI_handles_(action) {
   if (!action) return false;
   if (PXI_OWN_ACTIONS[action]) return true;
@@ -125,6 +129,137 @@ function PXI_setPaid_(b) {
   return { status: 'ok', invNo: b.invNo, paid: paid, onTime: paid && b.onTime === true };
 }
 
+// ---------------------------------------------------------------------
+//  Accept and sign. The client signs on Dom's phone (signSubmit with the quote key) or from a
+//  link (signLink makes a token, signInfo loads the quote for it, signSubmit with the token).
+//  On signing: the signed contract PDF goes to the Quotes folder, Sheet1 gets Accepted (column R),
+//  the date and time (column T) and the contract link (column U). A link signing also makes the
+//  deposit invoice straight away.
+// ---------------------------------------------------------------------
+var PXI_SIGN = { TAB: 'Sign Links', ACCEPTED_AT_COL: 20, CONTRACT_COL: 21,
+  HEADERS: ['Token', 'Quote Key', 'Quote Ref', 'Client', 'Created', 'Status', 'Signed At', 'Signed By', 'Contract File ID', 'Contract Link', 'Deposit Invoice'] };
+function PXI_signTab_() {
+  var ss = PXI_ss_(), sh = ss.getSheetByName(PXI_SIGN.TAB);
+  if (!sh) {
+    sh = ss.insertSheet(PXI_SIGN.TAB);
+    sh.getRange(1, 1, 1, PXI_SIGN.HEADERS.length).setValues([PXI_SIGN.HEADERS]).setFontWeight('bold').setBackground('#0ABAB5').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function PXI_findSignRow_(sh, col, val) {
+  if (!val || sh.getLastRow() < 2) return 0;
+  var v = sh.getRange(2, col, sh.getLastRow() - 1, 1).getValues();
+  for (var i = v.length - 1; i >= 0; i--) if (String(v[i][0]) === String(val)) return i + 2;
+  return 0;
+}
+function PXI_quoteBasics_(key) {
+  var qs = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
+  var row = PXI_findQuoteRowByKey_(qs, key);
+  if (!row) return null;
+  var r = qs.getRange(row, 1, 1, PXI.Q.TOTAL_INC).getValues()[0];
+  return { sheet: qs, row: row, key: String(key), client: String(r[PXI.Q.NAME - 1]).replace(/\s+/g, ' ').trim(), ref: String(r[PXI.Q.REF - 1]).trim(), incGst: PXI_num_(r[PXI.Q.TOTAL_INC - 1]) };
+}
+function PXI_signLink_(b) {
+  var q = PXI_quoteBasics_(PXI_clean_(b.key));
+  if (!q) return { status: 'error', message: 'Save the quote first: no saved quote with key ' + b.key };
+  var sh = PXI_signTab_();
+  // one open link per quote: hand back the open one
+  if (sh.getLastRow() > 1) {
+    var v = sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues();
+    for (var i = v.length - 1; i >= 0; i--) if (String(v[i][1]) === q.key && v[i][5] === 'Open') return { status: 'ok', token: String(v[i][0]), reused: true };
+  }
+  var token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
+  sh.getRange(sh.getLastRow() + 1, 1, 1, 6).setValues([[token, q.key, q.ref, q.client, PXI_now_(), 'Open']]);
+  return { status: 'ok', token: token };
+}
+function PXI_signInfo_(b) {
+  var sh = PXI_signTab_();
+  var r = PXI_findSignRow_(sh, 1, PXI_clean_(b.token));
+  if (!r) return { status: 'error', message: 'This signing link is not valid. Ask Poxit Flooring for a new one.' };
+  var lr = sh.getRange(r, 1, 1, PXI_SIGN.HEADERS.length).getValues()[0];
+  if (lr[5] === 'Cancelled') return { status: 'error', message: 'This signing link has been cancelled. Ask Poxit Flooring for a new one.' };
+  var q = PXI_quoteBasics_(lr[1]);
+  if (!q) return { status: 'error', message: 'This quote is no longer available. Ask Poxit Flooring for a new one.' };
+  var p;
+  try { p = JSON.parse(q.sheet.getRange(q.row, PXI.Q.PAYLOAD).getValue()); } catch (e) { p = null; }
+  if (!p || !p.state) return { status: 'error', message: 'This quote cannot be opened online. Ask Poxit Flooring for a new one.' };
+  if (p.state.client) p.state.client.internalNotes = '';   // internal notes never leave the sheet
+  var out = { status: 'ok', payload: { state: p.state, measureShapes: p.measureShapes || [] }, incGst: q.incGst,
+              prices: typeof PXA_prices_ === 'function' ? PXA_prices_() : {}, signed: lr[5] === 'Signed' };
+  if (out.signed) { out.depositInvoice = String(lr[10] || ''); out.depositAmount = 0;
+    if (out.depositInvoice) { var hit = PXI_invoicesForKey_(q.key).filter(function (x) { return x.invNo === out.depositInvoice; })[0]; if (hit) out.depositAmount = hit.amount; } }
+  return out;
+}
+function PXI_signSubmit_(b) {
+  var links = null, tokRow = 0, key = PXI_clean_(b.key), how = 'signed on site';
+  if (b.token) {
+    links = PXI_signTab_();
+    tokRow = PXI_findSignRow_(links, 1, PXI_clean_(b.token));
+    if (!tokRow) return { status: 'error', message: 'This signing link is not valid.' };
+    var lr = links.getRange(tokRow, 1, 1, 6).getValues()[0];
+    if (lr[5] === 'Signed') return { status: 'error', message: 'This quote has already been signed.' };
+    if (lr[5] === 'Cancelled') return { status: 'error', message: 'This signing link has been cancelled.' };
+    key = String(lr[1]); how = 'signed online';
+  }
+  var q = PXI_quoteBasics_(key);
+  if (!q) return { status: 'error', message: 'No saved quote for this signing.' };
+  if (!b.base64) return { status: 'error', message: 'The signed contract PDF is missing.' };
+  var signer = PXI_clean_(b.signer).slice(0, 120), stamp = PXI_clean_(b.signedAt).slice(0, 40) || PXI_now_();
+  if (!signer) return { status: 'error', message: 'The name of the person signing is missing.' };
+  var number = 'Signed Contract - ' + q.ref;
+  var name = PXI_fileName_([q.client, 'Signed Contract', q.ref]);
+  var blob = Utilities.newBlob(Utilities.base64Decode(String(b.base64)), 'application/pdf', name);
+  var file = PXI_storePdf_({ kind: 'Contract', key: q.key, number: number, client: q.client, name: name, blob: blob }).file;
+  var acc = (b.accepted && typeof b.accepted === 'object') ? b.accepted : {};
+  acc.signedBy = signer; acc.signedAt = stamp; acc.how = how; acc.contractLink = file.getUrl();
+  if (!acc.date) acc.date = Utilities.formatDate(new Date(), PXI.TZ, 'dd/MM/yyyy');
+  try {
+    var p = JSON.parse(q.sheet.getRange(q.row, PXI.Q.PAYLOAD).getValue());
+    if (p && p.state) { p.state.accepted = acc; p.state.quoteStatus = 'Accepted'; q.sheet.getRange(q.row, PXI.Q.PAYLOAD).setValue(JSON.stringify(p)); }
+  } catch (e) {}
+  PXI_markSigned_(q.sheet, q.row, stamp, file.getUrl());
+  var out = { status: 'ok', fileId: file.getId(), contractLink: file.getUrl(), acceptedAt: stamp, depositInvoice: '', depositAmount: 0 };
+  if (tokRow) {
+    links.getRange(tokRow, 6, 1, 5).setValues([['Signed', stamp, signer, file.getId(), file.getUrl()]]);
+    try {
+      var dep = PXI_invoiceFromState_({ type: 'Deposit', amount: '', notes: '' }, 'Deposit', PXI_findQuoteForRequest_(q.key, ''), PXI_quoteState_(q.row));
+      links.getRange(tokRow, 11).setValue(dep.invNo);
+      out.depositInvoice = dep.invNo; out.depositAmount = dep.amountDue;
+    } catch (e) { out.depositMessage = 'Deposit invoice not made: ' + String(e && e.message || e); }
+  }
+  return out;
+}
+function PXI_markSigned_(sh, row, stamp, link) {
+  var sc = (typeof PXA !== 'undefined' && PXA.STATUS_COL) || 18;
+  sh.getRange(row, sc).setValue('Accepted');
+  sh.getRange(row, PXI_SIGN.ACCEPTED_AT_COL, 1, 2).setValues([[stamp, link]]);
+}
+// The tool's Update re-adds the quote row: put Accepted, the signing time and the contract link back
+function PXI_restoreSigned_(sh, row) {
+  try {
+    var st = JSON.parse(sh.getRange(row, PXI.Q.PAYLOAD).getValue()).state;
+    var a = st && st.accepted;
+    if (a && a.signedAt) PXI_markSigned_(sh, row, a.signedAt, a.contractLink || '');
+  } catch (e) {}
+}
+
+// Void an invoice: it stays in the Invoices tab and in Drive, ticked Void, and stops counting as
+// outstanding or as a payment. A paid invoice cannot be voided (untick Paid first). The number is never reused.
+function PXI_setVoid_(b) {
+  var inv = PXI_ss_().getSheetByName(PXI.INV_TAB);
+  var r = PXI_findInvoiceRow_(inv, b.invNo);
+  if (!r) return { status: 'error', message: 'No invoice ' + b.invNo };
+  var on = b.void !== false;
+  var paid = inv.getRange(r, 10).getValue();
+  if (on && (paid === true || String(paid).toUpperCase() === 'TRUE')) return { status: 'error', message: b.invNo + ' is ticked Paid. Untick Paid before voiding it.' };
+  if (inv.getRange(1, 19).getValue() !== 'Void') inv.getRange(1, 19).setValue('Void').setFontWeight('bold').setBackground('#0ABAB5').setFontColor('#ffffff');
+  inv.getRange(r, 19).setValue(on);
+  inv.getRange(r, 19).insertCheckboxes();
+  return { status: 'ok', invNo: b.invNo, void: on };
+}
+function PXI_isVoid_(r) { return r[18] === true || String(r[18]).toUpperCase() === 'TRUE' || String(r[4]) === 'Void' || String(r[2]) === 'VOID'; }
+
 // Quote tool, after each Save/Update: store entity, location, totals snapshot
 function PXI_quoteMeta_(b) {
   var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
@@ -133,6 +268,7 @@ function PXI_quoteMeta_(b) {
   PXI_writeQuoteTotals_(sh, row, b.key, b.entity, b.location, b.snapshot || {});
   PXI_mirrorFiles_(sh, row, b.key); // an Update re-adds the row, so put the PDF links back on it
   if (typeof PXA_restoreStatus_ === 'function') PXA_restoreStatus_(sh, row);
+  PXI_restoreSigned_(sh, row);
   return { status: 'ok', row: row };
 }
 
@@ -472,7 +608,7 @@ function PXI_buildInvoiceFromRequest_(q) {
 // The tool's own invoice (payment history, deposit limits, early payment), built from the saved quote
 function PXI_invoiceFromState_(q, type, quote, state) {
   var stage = { 'Deposit': 'deposit', 'Progress': 'progress', 'Final': 'final' }[type];
-  var ledger = PXI_invoicesForKey_(quote.key);
+  var ledger = PXI_invoicesForKey_(quote.key).filter(function (p) { return !p.void; });
   var prices = typeof PXA_prices_ === 'function' ? PXA_prices_() : {};
   var notes = [];
   var probe = PXP.invoice({ state: state.state, measureShapes: state.measureShapes, prices: prices, saveKey: quote.key,
@@ -506,7 +642,7 @@ function PXI_invoiceFromState_(q, type, quote, state) {
   var r = inv.getLastRow() + 1;
   inv.getRange(r, 1, 1, PXI.INV_HEADERS.length).setValues([[invNo, quote.ref, quote.key, quote.client, type, PXI_today_(),
     res.totalInc, res.amount, res.gst, false, '', 'Invoice Request', quote.entity, file.getId(), file.getUrl(),
-    res.progressNo || '', false, res.earlyDiscount || '']]);
+    res.progressNo || '', false, res.earlyDiscount || '', false]]);
   inv.getRange(r, 10).insertCheckboxes();
   inv.getRange(r, 17).insertCheckboxes();
   var qs = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
@@ -579,7 +715,7 @@ function PXI_invoicesForKey_(key) {
                date: Object.prototype.toString.call(d) === '[object Date]' ? Utilities.formatDate(d, PXI.TZ, 'dd/MM/yyyy') : String(d || ''),
                paid: r[9] === true || String(r[9]).toUpperCase() === 'TRUE',
                progressNo: PXI_num_(r[15]) || 0, onTime: r[16] === true || String(r[16]).toUpperCase() === 'TRUE',
-               earlyDiscount: PXI_num_(r[17]), fileId: String(r[13] || ''), link: String(r[14] || '') };
+               earlyDiscount: PXI_num_(r[17]), fileId: String(r[13] || ''), link: String(r[14] || ''), void: PXI_isVoid_(r) };
     });
 }
 
@@ -597,6 +733,7 @@ function PXI_setup() {
     sh.getRange(1, 1, 1, t[1].length).setValues([t[1]]).setFontWeight('bold').setBackground('#0ABAB5').setFontColor('#ffffff');
     sh.setFrozenRows(1);
   });
+  PXI_signTab_();
   var req = ss.getSheetByName(PXI.REQ_TAB);
   var rule = SpreadsheetApp.newDataValidation().requireValueInList(['Deposit', 'Progress', 'Final'], true).setAllowInvalid(false).build();
   req.getRange(2, 3, 999, 1).setDataValidation(rule);

@@ -636,13 +636,16 @@ setTimeout(async ()=>{try{
  ok(run("localStorage.getItem('poxit_inv_num')")===String(srvN),'device counter moved up to the shared number');
  var nx=JSON.parse(run("JSON.stringify(window.__posts.filter(function(p){return p.action==='nextInvoice';}))"));
  ok(nx.length===1 && nx[0].localLast===7,'device sends its last number so the sheet never goes backwards');
- ok(run("window.__posts.filter(function(p){return p.action==='savePdf';}).length")===0,'opening an invoice saves nothing to Drive until Export');
+ await run("window.__invoiceSaved");
+ var asv=JSON.parse(run("JSON.stringify(window.__posts.filter(function(p){return p.action==='savePdf';}))"));
+ ok(asv.length===1 && asv[0].invNo===srvRef && asv[0].kind==='Invoice','AUTOSAVE the invoice goes to Drive the moment it is made, before Export');
+ run("window.__posts=[];");
  await run("exportDoc()");
  var inc=qtot*1.1;
  var isv=JSON.parse(run("JSON.stringify(window.__posts.filter(function(p){return p.action==='savePdf';}))"));
  ok(isv.length===1 && isv[0].kind==='Invoice' && isv[0].invNo===srvRef && isv[0].invType==='Deposit' && Math.abs(isv[0].amountDue-inc/2)<0.01 && Math.abs(isv[0].jobTotal-inc)<0.01 && /Deposit Invoice - INV-/.test(isv[0].fileName),'Export saves the invoice as the Deposit stage, named by stage and number');
  run("window.__posts=[]; closeDocOverlay();");
- await run("makeInvoice('final')"); await run("window.__docPdfReady");
+ await run("makeInvoice('final')"); await run("window.__docPdfReady"); await run("window.__invoiceSaved"); run("window.__posts=[];");
  await run("exportDoc()");
  var st=JSON.parse(run("JSON.stringify(window.__posts.filter(function(p){return p.action==='savePdf';}))"));
  ok(st.length===1 && st[0].invType==='Final' && Math.abs(st[0].amountDue-inc)<0.01 && /Final Invoice - INV-/.test(st[0].fileName),'Final invoice exports as Final for the full balance (no payments recorded)');
@@ -1030,8 +1033,8 @@ setTimeout(async ()=>{try{
  run("S.client.date=fmtAUDate(new Date(Date.now()-16*86400000));"); ok(run("priceLockText()")==='This quote expires on 01/01/2099.','PRICE LOCK after 14 days shows just the expiry');
  // 8. invoices with payment history
  run("S.saveKey='PXT-1790000000001'; S.client.ref='PXT-2026-300'; LEDGER={key:S.saveKey,loaded:true,rows:[{invNo:'INV-2026-050',type:'Deposit',date:'01/12/2026',amount:494.8,paid:true},{invNo:'INV-2026-051',type:'Progress',date:'05/12/2026',amount:1000,paid:false,progressNo:1}]};");
- await run("makeInvoice('final')"); var fi=run("window.__doc"); var tot=run("quoteMoney().incGst");
- ok(fi.indexOf('Contract total inc GST')>-1 && fi.indexOf('Less deposit (INV-2026-050, 01/12/2026, paid)')>-1,'INVOICE lists the paid deposit with number and date');
+ await run("makeInvoice('final')"); await run("window.__invoiceSaved"); var fi=run("window.__doc"); var tot=run("quoteMoney().incGst");
+ ok(fi.indexOf('Contract total inc GST')>-1 && fi.indexOf('Less deposit, '+(Math.round(494.8/tot*1000)/10)+'% of contract (INV-2026-050, 01/12/2026, paid)')>-1 && fi.indexOf('Deposit to confirm booking')<0,'INVOICE lists the paid deposit with number and date');
  ok(fi.indexOf('Less progress payment 1 (INV-2026-051, 05/12/2026, unpaid)')>-1 && fi.indexOf('OUTSTANDING')>-1,'INVOICE lists the unpaid progress invoice as outstanding');
  ok(Math.abs(run("docCtx.amountDue")-r2(tot-494.8))<0.001,'INVOICE only paid invoices are deducted');
  ok(fi.indexOf('Pay ')<0,'EARLY PAY not offered while two offers are already used');
@@ -1065,7 +1068,7 @@ setTimeout(async ()=>{try{
  ok(!/\d+% off<\/h3>/.test(cb2.replace('save 10% on it','')) ,'CLOSE every offer headline is a dollar amount');
  run("toggleCloseOffer('bookNow'); toggleCloseOffer('careCredit'); toggleCloseOffer('bundle');"); ok(run("closeChosenDiscounts().length")===2,'CLOSE respects the two offer maximum');
  run("window.__fo18=window.fetch; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:301,ref:'PXT-2026-301'}));}}); if(b.action==='nextInvoice') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:60,ref:'INV-2026-060'}));}}); return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',invoices:[]}));}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[],jobs:[]});}}); };");
- run("S.saveKey=''; S.client.ref='';"); await run("bookIt()");
+ run("S.saveKey=''; S.client.ref='';"); await run("bookIt({ skipSign:true })");
  ok(run("S.accepted && S.accepted.how")==='in person' && run("S.offers.bookNow")===true && run("S.offers.careCredit")===true && run("docCtx.kind")==='Invoice' && run("docCtx.invType")==='Deposit','CLOSE Book it applies the offers, records acceptance and opens the deposit invoice');
  ok(run("window.__doc").indexOf('Care Plan sign up credit')>-1 && run("window.__doc").indexOf('Book today discount')>-1,'deposit invoice carries the chosen offers');
  run("window.fetch=window.__fo18; closeDocOverlay(); confirmReset(false);");
@@ -1250,6 +1253,7 @@ setTimeout(async ()=>{try{
  ok(gt.body.indexOf('Hi Gina, please see attached your quote for the garage at 4 E St, Upper Coomera. Let me know if you have any questions.')===0 && gt.subject==='Your quote from Poxit Flooring (PXT-2026-400)','GMAIL quote subject and body ('+gt.body.split('\n')[0]+')');
  ok(!/[‐-―]/.test(gt.body+gt.subject),'GMAIL text has no hyphens or dashes');
  // the flow: PDF to Drive, then a draft, then open it
+ await run("window.__invoiceSaved");
  run("window.__calls=[]; window.__opened=null; window.open=function(){ return { closed:false, document:{ write:function(){} }, location:{ set href(v){ window.__opened=v; } }, close:function(){} }; }; window.__docPdfReady=Promise.resolve(new Blob(['%PDF'],{type:'application/pdf'})); window.__docPdf=window.__docPdfReady; postToSheet=function(b){ window.__calls.push(b); return Promise.resolve(b.action==='savePdf' ? { status:'ok', fileId:'F1', updated:false } : { status:'ok', draftId:'D1', gmailLink:'https://mail.google.com/mail/u/dominic%40poxitflooring.com.au/#drafts?compose=M1', attachment:'PXT-2026-400 - Gina Test.pdf', to:['gina@example.com'] }); }; window.__docPdfReady.then(function(b){ window.__docPdf=Object.assign(b,{name:'x.pdf'}); });");
  await new Promise(function(r){ setTimeout(r,50); });
  run("window.__gp = sendToGmail();"); await new Promise(function(r){ setTimeout(r,300); });
@@ -1263,7 +1267,10 @@ setTimeout(async ()=>{try{
  run("docCtx={ kind:'Invoice', html:"+JSON.stringify(ih)+", stage:'deposit', invNo:'INV-2026-077', amountDue: quoteMoney().deposit.amount, due:"+JSON.stringify(idue)+" }; showDocOverlay(docCtx.html);");
  ok(!!run("document.getElementById('docGmailBtn')"),'GMAIL button on the invoice view');
  var gi=JSON.parse(run("JSON.stringify(gmailDraftText(docCtx))"));
- ok(gi.subject==='Invoice INV-2026-077 from Poxit Flooring' && gi.body.indexOf('Hi Gina, please see attached your invoice INV-2026-077 for the garage at 4 E St, Upper Coomera. The amount due is '+run("fmt(quoteMoney().deposit.amount)")+', payable by '+idue+'. Let me know if you have any questions.')===0,'GMAIL invoice subject and body with the amount due');
+ ok(gi.subject==='Deposit invoice INV-2026-077 and work contract from Poxit Flooring' && gi.body.indexOf('Hi Gina, please see attached your deposit invoice INV-2026-077 for the garage at 4 E St, Upper Coomera, with our work contract on the last pages of the same PDF.')===0 && gi.body.indexOf('Your booking is confirmed once the contract is signed and returned and the deposit of '+run("fmt(quoteMoney().deposit.amount)")+' is paid (due '+idue+').')>0,'GMAIL deposit invoice email carries the contract and says booking is confirmed only once signed and paid');
+ ok(!/[‐-―]/.test(gi.body+gi.subject) && !/sorry|apolog|best price/i.test(gi.body),'GMAIL deposit email: no dashes, no apologising');
+ var gf=JSON.parse(run("JSON.stringify(gmailDraftText(Object.assign({},docCtx,{stage:'final',invNo:'INV-2026-078'})))"));
+ ok(gf.subject==='Invoice INV-2026-078 from Poxit Flooring' && gf.body.indexOf('Hi Gina, please see attached your invoice INV-2026-078 for the garage at 4 E St, Upper Coomera. The amount due is ')===0,'GMAIL other invoices keep the plain invoice wording');
  // phone: draft made the same way, one tap opens it
  run("isPhoneDevice=function(){ return true; }; window.__calls=[]; var fb=new Blob(['%PDF'],{type:'application/pdf'}); fb.name='x.pdf'; window.__docPdf=fb; window.__docPdfReady=Promise.resolve(fb); sendToGmail();"); await new Promise(function(r){ setTimeout(r,300); });
  ok(run("!!document.getElementById('gmailReady')") && run("document.getElementById('gmailReady').textContent").indexOf('Nothing is sent until you press Send')>-1,'GMAIL phone: draft made, ready panel with a link to open it');
@@ -1296,5 +1303,88 @@ setTimeout(async ()=>{try{
  run("document.getElementById('invoiceModal').classList.remove('open'); showTab('save'); renderLedger();");
  ok(run("document.querySelectorAll('#ledgerBox a[target=_blank]').length")===2,'PAYMENTS view has an Open button on every invoice');
  run("confirmReset(false);");
+ // ===================== 12 DEC BUILD =====================
+ run("confirmReset(false); S.client.first='Tess'; S.client.last='Tile'; S.client.location='Internal'; S.client.ref='PXT-2026-600'; S.client.date=fmtAUDate(new Date()); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=20; calcAll();");
+ ok(run("PRICE.epoxy['Metallic Internal']")===150,'METALLIC $150/m²');
+ var base20=run("epoxyZoneTotal(S.epoxyZones[0])");
+ run("S.epoxyZones[0].coat='Over Existing Tiles'; calcAll();");
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-base20-600)<0.01,'TILES 20m² adds $30/m² on top of the coating rate');
+ var tl=JSON.parse(run("JSON.stringify(epoxyAddonsList(S.epoxyZones[0]).filter(function(a){return /tiles/i.test(a.label);}))"));
+ ok(tl.length===1 && /grind the tile glaze, fill the grout lines and prime/.test(tl[0].label) && !/[‐-―]/.test(tl[0].label),'TILES wording covers glaze, grout lines and priming');
+ run("S.epoxyZones[0].area=5; S.epoxyZones[0].coat='None'; calcAll();"); var b5=run("epoxyZoneTotal(S.epoxyZones[0])"); run("S.epoxyZones[0].coat='Over Existing Tiles'; calcAll();");
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-b5-300)<0.01 && run("JSON.stringify(epoxyAddonsList(S.epoxyZones[0]))").indexOf('$300 minimum')>-1,'TILES $300 minimum per area');
+ ok(run("priceTableSpec().some(function(g){return g.rows.some(function(r){return r.path.join()==='tileOverlayMin';});})"),'TILES minimum editable in the Price Table');
+ run("S.epoxyZones[0].coat='None'; S.epoxyZones[0].area=20; calcAll();"); var g0=run("epoxyZoneTotal(S.epoxyZones[0])"); run("S.epoxyZones[0].addons.glitter=true; calcAll();");
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-g0-200)<0.01 && run("JSON.stringify(epoxyAddonsList(S.epoxyZones[0]))").indexOf('Glitter')>-1,'GLITTER +$10/m²');
+ ok(run("priceTableSpec().some(function(g){return g.rows.some(function(r){return r.path.join()==='addons,glitter';});})"),'GLITTER editable in the Price Table');
+ ok(run("PRICE.crackRate")===40,'CRACK repair rate is $40/lm');
+ ok(run("PRICE.suburbKm['Bogangar']")>0 && run("isNswJob()")===false,'BOGANGAR in the suburb list');
+ run("S.client.suburb='Bogangar'"); ok(run("isNswJob()")===true && run("quoteDocHtml()").indexOf('Bonogar')<0 && run("quoteDocHtml()").indexOf('Bogangar')>-1,'BOGANGAR prints correctly and is flagged as an NSW job');
+ // payment history and void
+ run("S.client.suburb='Upper Coomera'; S.epoxyZones[0].addons.glitter=false; setJobType('Commercial'); S.saveKey='K600'; calcAll();");
+ var tot6=run("r2(quoteMoney().incGst)"); var half=Math.round(tot6*50)/100;
+ run("LEDGER={key:'K600',loaded:true,rows:[{invNo:'INV-2026-090',type:'Deposit',date:'02/12/2026',amount:"+half+",paid:true},{invNo:'INV-2026-091',type:'Progress',date:'03/12/2026',amount:300,paid:false,progressNo:1,void:true},{invNo:'INV-2026-089',type:'Progress',date:'01/12/2026',amount:100,paid:false,progressNo:1}]};");
+ var fh=run("invoiceDocHtml('final','INV-2026-092',{ledger:LEDGER.rows}).html");
+ ok(fh.indexOf('Less deposit, 50% of contract (INV-2026-090')>-1 && fh.indexOf('Deposit to confirm booking')<0,'COMMERCIAL final shows the 50% deposit actually paid, not the 20% rule');
+ ok(fh.indexOf('INV-2026-091')<0 && Math.abs(run("invoiceCalc('final',{ledger:LEDGER.rows}).amount")-(tot6-half))<0.02,'VOID invoice left out of the history and the deductions');
+ var dh=run("invoiceDocHtml('deposit','INV-2026-093',{ledger:[]}).html"); ok(dh.indexOf('Deposit to confirm booking: '+run("quoteMoney().deposit.pct")+'%')>-1,'DEPOSIT invoice still shows the deposit rule');
+ run("showTab('save'); renderLedger();"); var lb=run("document.getElementById('ledgerBox').innerHTML");
+ ok(lb.indexOf('VOID')>-1 && lb.indexOf("voidInvoice('INV-2026-089')")>-1 && lb.indexOf("voidInvoice('INV-2026-090')")<0,'VOID marked in the Payments view; Void button only on unpaid invoices');
+ run("window.__vp=[]; window.__pts=postToSheet; postToSheet=function(b){ window.__vp.push(b); return Promise.resolve({status:'ok'}); }; window.__cf=window.confirm; window.confirm=function(){return true;}; localStorage.setItem('poxit_api_key','KEYX');");
+ await run("voidInvoice('INV-2026-089')");
+ ok(run("JSON.stringify(window.__vp[0])")===JSON.stringify({action:'setVoid',key:'KEYX',invNo:'INV-2026-089',void:true}),'VOID button sends setVoid with the key');
+ // contract signature page
+ run("setJobType('Domestic'); S.accepted=null; S.epoxyZones[0].area=60; calcAll();");
+ var wc=run("workContractHTML(quoteMoney(), S.client, {contractorDate:'12/12/2026'})");
+ var wcClient=wc.split('<div class="sig-title">Client</div>')[1]||'';
+ ok(wc.indexOf('Dominic Amsteins, Director')>-1 && wc.indexOf('>12/12/2026<')>-1 && wc.indexOf('&mdash; Director')<0,'CONTRACT contractor side: name, title and date filled in');
+ ok((wcClient.match(/sig-line/g)||[]).length===3 && wcClient.indexOf('<img')<0,'CONTRACT client side left blank');
+ ok(run("DOM_SIGNATURE")==='' && wc.split('<div class="sig-title">Client</div>')[0].indexOf('<div class="sig-imgwrap"></div>')>-1,'CONTRACT signature spot left blank until the signature is added');
+ ok(run("invoiceDocHtml('deposit','INV-2026-094',{ledger:[]}).html").indexOf('<div class="sig-filled">'+run("fmtAUDate(new Date())")+'</div>')>-1,'CONTRACT on the deposit invoice dated today');
+ ok(run("workContractHTML(quoteMoney(), S.client, {client:{name:'X',img:'javascript:alert(1)',at:'1'}})").indexOf('javascript:')<0,'CONTRACT only takes a real image as a signature');
+ // QBCC
+ ok(run("quoteMoney().incGst")>3300 && run("qbccWarningNeeded()")===true,'QBCC warning on a domestic job over $3,300 while the licence is not issued');
+ run("PRICE.qbcc.licensed=1"); ok(run("qbccWarningNeeded()")===false,'QBCC setting switches the warning off'); run("PRICE.qbcc.licensed=0");
+ run("setJobType('Commercial'); calcAll();"); ok(!run("qbccWarningNeeded()"),'QBCC warning only on domestic jobs'); run("setJobType('Domestic'); calcAll();");
+ ok(run("priceTableSpec().some(function(g){return g.rows.some(function(r){return r.path.join()==='qbcc,licensed';});})"),'QBCC setting in the Price Table');
+ // sign on site
+ run("window.__sp=[]; postToSheet=function(b){ window.__sp.push(b); if(b.action==='signSubmit') return Promise.resolve({status:'ok',contractLink:'https://drive.google.com/file/d/C1/view'}); if(b.action==='nextInvoice') return Promise.resolve({status:'ok',number:95,ref:'INV-2026-095'}); return Promise.resolve({status:'ok',invoices:[]}); }; window.__sq=saveQuote; saveQuote=function(){ return Promise.resolve(true); }; window.__rpb=renderPdfBlob; renderPdfBlob=function(h){ window.__signedHtml=h; return Promise.resolve(new Blob(['%PDF'],{type:'application/pdf'})); }; S.saveKey='K600'; HTMLCanvasElement.prototype.toDataURL=function(){return 'data:image/png;base64,iVBORw0KGgo=';};");
+ ok(await run("bookIt()")==='signing' && run("document.getElementById('signScreen').style.display")==='block','SIGN Book it on the Close screen opens the signing screen');
+ var ssh=run("document.getElementById('signScreen').innerHTML");
+ ok(ssh.indexOf('Accept quote and sign')>-1 && ssh.indexOf('id="signQbcc"')>-1 && ssh.indexOf('within 5 business days after you sign')>-1,'SIGN screen shows the QBCC warning and the domestic cooling off notice');
+ ok(!/[‐-―]/.test(ssh.replace(/<[^>]+>/g,'').replace(/m²/g,'')) && !/sorry|apolog|best price/i.test(ssh),'SIGN screen wording: no dashes, no apologising');
+ ok(run("document.getElementById('signGo').disabled")===true,'SIGN button waits for the name, signature and tick');
+ run("SIGN.drawn=true; document.getElementById('signAgree').checked=true; signReady();");
+ ok(run("document.getElementById('signGo').disabled")===false,'SIGN enabled once signed and ticked');
+ await run("submitSignature()");
+ var sub=JSON.parse(run("JSON.stringify(window.__sp.filter(function(b){return b.action==='signSubmit';}).map(function(b){return {key:b.key,token:b.token,signer:b.signer,at:b.signedAt,b64:!!b.base64,how:b.accepted.how};}))"));
+ ok(sub.length===1 && sub[0].key==='K600' && !sub[0].token && sub[0].signer==='Tess Tile' && sub[0].b64 && sub[0].how==='signed on site' && /^\d\d\/\d\d\/\d{4} \d{1,2}:\d\d (am|pm)$/.test(sub[0].at),'SIGN on site saves the signed contract PDF with the name, date and time');
+ var shtml=run("window.__signedHtml");
+ ok(shtml.indexOf('QUOTE / SCOPE OF WORKS')>-1 && shtml.indexOf('WORK CONTRACT')>-1 && shtml.indexOf('data:image/png;base64,iVBORw0KGgo=')>-1 && shtml.indexOf('Dominic Amsteins, Director')>-1 && shtml.indexOf('Tess Tile')>-1,'SIGNED PDF: quote, contract, client signature, name, and the contractor side');
+ ok(run("S.accepted.signedBy")==='Tess Tile' && run("S.accepted.contractLink")==='https://drive.google.com/file/d/C1/view' && run("S.quoteStatus")==='Accepted' && run("docCtx.kind")==='Invoice' && run("docCtx.invType")==='Deposit','SIGN on site marks the quote Accepted and brings up the deposit invoice');
+ ok(run("docCtx.html").indexOf('Signed electronically by Tess Tile')>-1,'SIGN deposit invoice contract shows it was signed');
+ ok(run("document.getElementById('signScreen').style.display")==='none','SIGN screen closes after signing');
+ // signing link
+ run("window.__sp=[]; window.__paysave=COMPANY.payId; COMPANY.payId='0478 495 995'; var st=JSON.parse(JSON.stringify(S)); st.accepted=null; window.__payload={state:st,measureShapes:[]}; window.__inc=r2(quoteMoney().incGst); postToSheet=function(b){ window.__sp.push(b); if(b.action==='signInfo') return Promise.resolve({status:'ok',payload:window.__payload,incGst:window.__inc,prices:PRICE_OVERRIDES,signed:false}); if(b.action==='signSubmit') return Promise.resolve({status:'ok',depositInvoice:'INV-2026-096',depositAmount:500}); return Promise.resolve({status:'ok'}); };");
+ var csg=await run("startClientSigning('TOK1')");
+ ok(csg==='ready' && run("document.body.classList.contains('sign-only')") && run("document.getElementById('signScreen').innerHTML").indexOf('Accept quote and sign')>-1 && run("window.__sp[0].action")==='signInfo','LINK opens straight onto the signing screen');
+ run("SIGN.drawn=true; document.getElementById('signAgree').checked=true; signReady();"); await run("submitSignature()");
+ var ls=JSON.parse(run("JSON.stringify(window.__sp.filter(function(b){return b.action==='signSubmit';})[0])"));
+ ok(ls.token==='TOK1' && !ls.key && ls.accepted.how==='signed online','LINK signing sends the token, not the quote key');
+ var th=run("document.getElementById('signScreen').innerHTML");
+ ok(th.indexOf('Your booking is confirmed once the deposit of $500.00 is paid')>-1 && th.indexOf('067 873')>-1 && th.indexOf('PayID')>-1 && th.indexOf('INV-2026-096')>-1,'LINK thank you screen shows the deposit, bank transfer and PayID');
+ ok(!/[‐-―]/.test(th.replace(/<[^>]+>/g,'')) && !/sorry|apolog|best price/i.test(th),'LINK thank you wording: no dashes, no apologising');
+ run("COMPANY.payId=''"); ok(run("paymentMethodsHtml('X',1)").indexOf('PayID')<0,'PayID only shows once it is set');
+ run("postToSheet=function(b){ return Promise.resolve({status:'ok',payload:window.__payload,incGst:1,prices:PRICE_OVERRIDES,signed:false}); };");
+ ok(await run("startClientSigning('TOK2')")==='changed','LINK refuses to sign a quote whose price changed since it was saved');
+ run("postToSheet=function(b){ return Promise.reject(new Error('This signing link is not valid. Ask Poxit Flooring for a new one.')); };");
+ ok(await run("startClientSigning('BAD')")==='error' && run("document.getElementById('signScreen').innerHTML").indexOf('not valid')>-1,'LINK bad token shows a clear message');
+ run("document.body.classList.remove('sign-only'); closeSignScreen(); COMPANY.payId=window.__paysave;");
+ // making a link
+ run("window.__sp=[]; postToSheet=function(b){ window.__sp.push(b); return Promise.resolve({status:'ok',token:'TOK9'}); }; window.prompt=function(){}; S.saveKey='K600'; PRICE.qbcc.licensed=1;");
+ var su=await run("makeSignLink()");
+ ok(/\?sign=TOK9$/.test(su) && run("window.__sp[0].action")==='signLink' && run("window.__sp[0].key")==='K600','SIGN LINK made from the saved quote');
+ run("PRICE.qbcc.licensed=0; window.confirm=function(){return false;};"); ok(await run("makeSignLink()")===null,'SIGN LINK asks first on an unlicensed domestic job over the limit');
+ run("window.confirm=window.__cf; postToSheet=window.__pts; saveQuote=window.__sq; renderPdfBlob=window.__rpb; confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

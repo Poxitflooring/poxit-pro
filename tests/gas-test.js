@@ -208,13 +208,54 @@ function boot(opts) {
   ok(env.files[pRows[1][13]].data.indexOf('Less progress payment 1') > -1 && env.files[pRows[1][13]].data.indexOf('OUTSTANDING') > -1, 'progress 2 lists progress 1 as outstanding (not paid yet)');
   const led = env.post({ action: 'ledger', quoteKey: r.key });
   ok(led.status === 'ok' && led.invoices.length === 3 && led.invoices[0].paid === true && led.invoices[1].progressNo === 1, 'ledger returns every invoice with paid status');
+  // void: progress 2 drops out, stays on record ticked Void; a paid invoice cannot be voided
+  ok(/key/i.test(env.post({ action: 'setVoid', invNo: pRows[1][0], void: true }).message), 'VOID needs the key');
+  ok(/Untick Paid/.test(env.post({ action: 'setVoid', key: KEY, invNo: inv.rows[1][6], void: true }).message), 'VOID refuses a paid invoice');
+  ok(env.post({ action: 'setVoid', key: KEY, invNo: pRows[1][0], void: true }).status === 'ok' && invTab.rows.find(x => x[0] === pRows[1][0])[18] === true && invTab.rows[0][18] === 'Void', 'VOID ticks the Void column and the invoice row stays');
+  const led2 = env.post({ action: 'ledger', quoteKey: r.key });
+  ok(led2.invoices.length === 3 && led2.invoices[2].void === true && led2.invoices[1].void === false, 'VOID ledger still lists the voided invoice, marked void');
+  invTab.rows.push(['INV-2026-058', 'VOID', 'VOID', 'x', 'Void', '', 0, 0, 0, false, '', '', '', '', '', '', false, '']);
+  ok(env.post({ action: 'ledger', quoteKey: 'VOID' }).invoices[0].void === true, 'VOID older hand-voided rows (Type Void) count as void');
+  invTab.rows.pop();
   inv.getRange(5, 1, 1, 3).setValues([[r.ref, 'Jane', 'Final']]);
   env.run('PXI_processInvoiceRequests()');
   const fRow = invTab.rows.find(x => x[2] === r.key && x[4] === 'Final');
   const depAmt = invTab.rows.find(x => x[0] === inv.rows[1][6])[7];
   ok(fRow && close(fRow[7], fRow[6] - depAmt) && close(fRow[6], rowInc), 'final = contract total minus only the paid deposit ' + (fRow && fRow[7]));
+  ok(fRow && env.files[fRow[13]].data.indexOf('Less progress payment 2') < 0 && env.files[fRow[13]].data.indexOf('Less progress payment 1') > -1 && fRow[18] === false, 'VOID final from the sheet leaves the voided progress 2 out of the history');
   ok(fRow && fRow[17] > 0 && env.files[fRow[13]].data.indexOf('and save') > -1, 'final from the sheet carries the early payment offer (' + (fRow && fRow[17]) + ')');
   ok(env.post({ action: 'setPaid', key: KEY, invNo: fRow[0], paid: true, onTime: true }).onTime === true && invTab.rows.find(x => x[0] === fRow[0])[16] === true, 'final ticked paid on time');
+
+  // ---- accept and sign
+  const sh1s = env.sheets.Sheet1, qRow = sh1s.rows.findIndex(x => x[0] === r.key);
+  const pl = JSON.parse(sh1s.rows[qRow][6]); pl.state.client.internalNotes = 'gate code 1234'; sh1s.rows[qRow][6] = JSON.stringify(pl);
+  const sl = env.post({ action: 'signLink', key: r.key });
+  ok(sl.status === 'ok' && /^[0-9a-f]{40}$/.test(sl.token) && env.sheets['Sign Links'].rows[1][5] === 'Open' && env.sheets['Sign Links'].rows[0][0] === 'Token', 'SIGN link token stored in the Sign Links tab');
+  ok(env.post({ action: 'signLink', key: r.key }).token === sl.token, 'SIGN one open link per quote');
+  ok(/Save the quote first/.test(env.post({ action: 'signLink', key: 'PXT-0' }).message), 'SIGN link needs a saved quote');
+  ok(/not valid/.test(env.post({ action: 'signInfo', token: 'nope' }).message), 'SIGN bad token refused');
+  const si = env.post({ action: 'signInfo', token: sl.token });
+  ok(si.status === 'ok' && si.payload.state.client.internalNotes === '' && JSON.stringify(si).indexOf('gate code') < 0 && si.signed === false && si.incGst > 0 && !!si.prices, 'SIGN info returns the quote without the internal notes');
+  const invBefore = env.sheets.Invoices.getLastRow();
+  const ssub = env.post({ action: 'signSubmit', token: sl.token, signer: 'Jane Citizen', signedAt: '12/12/2026 3:05 pm', base64: Buffer.from('%PDF signed').toString('base64'), accepted: { date: '12/12/2026', how: 'x', warranty: '5 year workmanship warranty' } });
+  ok(ssub.status === 'ok' && env.files[ssub.fileId].folderId === QF && /Signed Contract/.test(env.files[ssub.fileId].name) && ssub.fileId !== r.fileId, 'SIGN signed contract PDF saved in the Quotes folder, quote PDF untouched');
+  const qr = sh1s.rows[qRow];
+  ok(qr[17] === 'Accepted' && qr[19] === '12/12/2026 3:05 pm' && qr[20] === ssub.contractLink, 'SIGN quote row: Accepted, date and time, contract link');
+  const st2 = JSON.parse(qr[6]).state;
+  ok(st2.accepted.signedBy === 'Jane Citizen' && st2.accepted.how === 'signed online' && st2.quoteStatus === 'Accepted' && st2.client.internalNotes === 'gate code 1234', 'SIGN saved quote data records who signed (internal notes kept in the sheet)');
+  const depRow = env.sheets.Invoices.rows.find(x => x[0] === ssub.depositInvoice);
+  ok(ssub.depositInvoice && ssub.depositAmount > 0 && env.sheets.Invoices.getLastRow() === invBefore + 1 && depRow && depRow[4] === 'Deposit', 'SIGN link signing makes the deposit invoice straight away ' + (ssub.depositMessage || ''));
+  const depPdf = depRow ? env.files[depRow[13]].data : '';
+  ok(depPdf.indexOf('WORK CONTRACT') > -1 && depPdf.indexOf('Signed electronically by Jane Citizen') > -1 && depPdf.indexOf('Dominic Amsteins, Director') > -1, 'SIGN deposit invoice carries the signed contract page');
+  ok(/already been signed/.test(env.post({ action: 'signSubmit', token: sl.token, signer: 'X', base64: 'AA==' }).message), 'SIGN a link can only be signed once');
+  const si2 = env.post({ action: 'signInfo', token: sl.token });
+  ok(si2.signed === true && si2.depositInvoice === ssub.depositInvoice && si2.depositAmount > 0, 'SIGN reopening a signed link shows it is signed, with the deposit');
+  sh1s.rows[qRow][17] = ''; sh1s.rows[qRow][19] = ''; sh1s.rows[qRow][20] = '';
+  env.post({ action: 'quoteMeta', key: r.key, ref: r.ref, entity: 'Company', location: 'Internal', snapshot: JSON.parse(sh1s.rows[qRow][11]) });
+  ok(sh1s.rows[qRow][19] === '12/12/2026 3:05 pm' && sh1s.rows[qRow][20] === ssub.contractLink && sh1s.rows[qRow][17] === 'Accepted', 'SIGN status, signing time and contract link survive a tool Update');
+  const os = env.post({ action: 'signSubmit', key: r.key, signer: 'Jane Citizen', signedAt: '12/12/2026 4:00 pm', base64: Buffer.from('%PDF onsite').toString('base64') });
+  ok(os.status === 'ok' && os.depositInvoice === '' && JSON.parse(sh1s.rows[qRow][6]).state.accepted.how === 'signed on site' && os.fileId === ssub.fileId, 'SIGN on site: same contract file updated, the tool makes the invoice itself');
+  ok(/name of the person signing/.test(env.post({ action: 'signSubmit', key: r.key, signer: '', base64: 'AA==' }).message), 'SIGN needs a name');
 
   // ---- doPost passes anything it does not handle to doGet
   env.ctx.doGet = function (e) { return env.globals.ContentService.createTextOutput(JSON.stringify({ via: 'doGet', q: e && e.parameter })); };

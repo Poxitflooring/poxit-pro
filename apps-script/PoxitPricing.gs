@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 4724acd62bed
+//  Pricing version: 37fb8b1e4ff5
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -11,11 +11,14 @@ var PXP = (function () {
   var measureShapes = [];
   var showPricingBreakdown = false;
 const PRICE = {
-  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':140, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
+  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
   flakeUp: { 'Standard':0, 'Marble Tone':5, 'Stone Grip':5, 'Natural Stone':10, 'Classic XL':8, 'Special Blend':12 },
   conc: { 'Hard':0, 'Medium':0, 'Soft':20 },
-  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Poxit Overlay':0 },
-  addons: { nonslip:10, mvb:20, xtopcoat:15, turnup:30, silicone:18, coving:50, border:35 },
+  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Poxit Overlay':0 },
+  tileOverlayMin: 300,  // Over Existing Tiles: grind the glaze, fill grout lines, prime; minimum per area
+  addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35 },
+  // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
+  qbcc: { licensed:0, domesticLimit:3300 },
   regrout: {
     porcelain: { overtop:20, grindout:65 },
     stone: { overtop:25, grindout:85 }
@@ -50,8 +53,23 @@ const PRICE = {
     'Reedy Creek':27.4, 'Bonogin':27.7, 'Burleigh Waters':28, 'Burleigh Heads':28.5,
     'Tallebudgera':30.5, 'Elanora':31.1, 'Palm Beach':31.8, 'Tallebudgera Valley':32.2,
     'Currumbin Waters':33.8, 'Currumbin':34.2, 'Tugun':36.4, 'Currumbin Valley':37.6,
-    'Bilinga':38.3, 'Kirra':39.5, 'Coolangatta':40.4, 'Tweed Heads':41.3
+    'Bilinga':38.3, 'Kirra':39.5, 'Coolangatta':40.4, 'Tweed Heads':41.3,
+    // Northern Gold Coast, Logan, Redlands, hinterland and Scenic Rim (added Dec 2026)
+    'Sanctuary Cove':6.2, 'Kingsholme':9.7, 'Luscombe':12.8, 'Steiglitz':14.9, 'Woongoolba':15.1, 'Wolffdene':15.2,
+    'Bannockburn':16.6, 'Tamborine':16.7, 'Mount Warren Park':18.3, 'Alberton':18.9, 'Beenleigh':20, 'Lower Beechmont':20.3,
+    'Yarrabilba':20.7, 'Eagleby':20.9, 'Holmview':21.6, 'Logan Village':22.2, 'Carbrook':22.6, 'Edens Landing':22.7,
+    'Loganholme':24.1, 'Bethania':24.6, 'Cornubia':24.8, 'Waterford':25.5, 'Tanah Merah':26.1, 'Jimboomba':27.2,
+    'Shailer Park':27.5, 'Loganlea':27.6, 'Meadowbrook':27.9, 'Mount Cotton':29, 'Redland Bay':29.1, 'Marsden':29.7,
+    'Kingston':29.9, 'Daisy Hill':30.3, 'Beechmont':30.5, 'Slacks Creek':30.8, 'Logan Central':32.1, 'Park Ridge':32.1,
+    'Beaudesert':32.3, 'Victoria Point':32.3, 'Springwood':33.4, 'Browns Plains':34.2, 'Underwood':34.7, 'Rochedale':35.2,
+    'Springbrook':35.4, 'Numinbah Valley':37.2, 'Cleveland':38.7, 'Capalaba':40.3, 'Kooralbyn':50.9,
+    // Tweed (NSW)
+    'Tweed Heads West':40.9, 'Bilambil':42.4, 'Tweed Heads South':43.1, 'Banora Point':44.4, 'Fingal Head':45.3,
+    'Terranora':45.3, 'Chinderah':47.3, 'Tumbulgum':47.8, 'Cudgen':50.3, 'Kingscliff':50.7, 'Murwillumbah':51.3,
+    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9
   },
+  nswSuburbs: ['Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
+               'Tumbulgum','Cudgen','Kingscliff','Murwillumbah','Casuarina','Bogangar','Cabarita Beach','Pottsville'],
   travelFreeKm: 25, travelRate: 1.75,
   gs: { 'Premium Grind & Seal':85, 'Elite Grind & Seal':90 },
   // Pressure washing, Standard (chlorine) tier: the whole area drops to this rate once a job is over the threshold
@@ -145,10 +163,11 @@ function priceTableSpec() {
   keys('Epoxy systems', 'epoxy', '$/m²');
   keys('Flake range upgrade', 'flakeUp', '$/m²');
   g.push({ title:'Surface prep (added to epoxy)', rows: [{ path:['conc','Soft'], label:'Soft concrete + densifier', unit:'$/m²' }]
-    .concat(Object.keys(PRICE.coat).filter(function(k){ return k !== 'None' && k !== 'Poxit Overlay'; }).map(function(k){ return { path:['coat',k], label:k, unit:'$/m²' }; })) });
+    .concat(Object.keys(PRICE.coat).filter(function(k){ return k !== 'None' && k !== 'Poxit Overlay'; }).map(function(k){ return { path:['coat',k], label:k, unit:'$/m²' }; }))
+    .concat([{ path:['tileOverlayMin'], label:'Over Existing Tiles minimum (per area)', unit:'$' }]) });
   g.push({ title:'Epoxy add-ons', rows: [
     { path:['addons','nonslip'], label:'Non-slip aggregate', unit:'$/m²' }, { path:['addons','mvb'], label:'Moisture vapour barrier', unit:'$/m²' },
-    { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
+    { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','glitter'], label:'Glitter in the topcoat (provisional)', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
     { path:['addons','silicone'], label:'Silicone bead', unit:'$/lm' }, { path:['addons','coving'], label:'Coving (standard)', unit:'$/lm' },
     { path:['addons','border'], label:'Border / banding', unit:'$/lm' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
@@ -203,6 +222,8 @@ function priceTableSpec() {
   g.push({ title:'Deposits', note:'Domestic deposits follow the QBCC limits by contract price inc GST.', rows: [ O('depositCommercialPct','Commercial deposit','%'),
     O('domTier1Max','Domestic tier 1: contracts up to','$'), O('domTier1Pct','Domestic tier 1 maximum deposit','%'),
     O('domTier2Max','Domestic tier 2: contracts up to','$'), O('domTier2Pct','Domestic tier 2 maximum deposit','%'), O('domTier3Pct','Domestic above tier 2 maximum deposit','%') ] });
+  g.push({ title:'Licensing', note:'Until the QBCC licence is issued, signing a domestic job over the limit shows a warning first.', rows: [
+    { path:['qbcc','licensed'], label:'QBCC licence issued (1 = yes, 0 = not yet)', unit:'#' }, { path:['qbcc','domesticLimit'], label:'Domestic jobs need a QBCC licence over (inc GST)', unit:'$' } ] });
   g.push({ title:'Joints & cuts', rows: [
     { path:['joint'], label:'Control joint', unit:'$/lm' }, { path:['routing'], label:'Routing', unit:'$/lm' }, { path:['softcut'], label:'Soft cut', unit:'$/lm' },
     { path:['silJoint'], label:'Silicone joint filling', unit:'$/lm' }, { path:['polyJoint'], label:'Polyurethane joint filling', unit:'$/lm' } ] });
@@ -691,11 +712,12 @@ function epoxyZoneTotal(z) {
   if (z.sys !== 'Metallic Internal' && z.sys.indexOf('Solid Colour') !== 0) rate += PRICE.flakeUp[z.flake] || 0;
   rate += PRICE.conc[z.conc] || 0;
   rate += PRICE.coat[z.coat] || 0;
-  let total = area * rate;
+  let total = area * rate + tileOverlayTopUp(z);
   const tl = tierLine(z); if (tl) total += tl.price;
   if (a.nonslip && zoneTier(z) !== 'blackLabel') total += area * PRICE.addons.nonslip;
   if (a.mvb) total += area * PRICE.addons.mvb;
   if (a.xtopcoat) total += area * PRICE.addons.xtopcoat;
+  if (a.glitter) total += area * PRICE.addons.glitter;
   if (a.fastcure) total += area * (PRICE.fastcure[a.fastcureCoats] || 40);
   if (a.turnup) {
     total += (a.turnupLm||0) * PRICE.addons.turnup;
@@ -709,15 +731,23 @@ function epoxyZoneTotal(z) {
   const ma = matteAddon(z); if (ma) total += ma.price;
   return total;
 }
+function tileOverlayTopUp(z) {
+  if (!z || z.coat !== 'Over Existing Tiles') return 0;
+  const area = parseFloat(z.area) || 0;
+  if (!(area > 0)) return 0;
+  return Math.max(0, (PRICE.tileOverlayMin || 0) - area * (PRICE.coat['Over Existing Tiles'] || 0));
+}
 function epoxyAddonsList(z) {
   normalizeEpoxyZone(z);
   const area = z.area || 0; const a = z.addons; const list = [];
   const tl = tierLine(z); if (tl) list.push(tl);
   if (PRICE.conc[z.conc] > 0) list.push({ label:'Soft Concrete + Densifier', price: area*PRICE.conc[z.conc] });
-  if (PRICE.coat[z.coat] > 0) list.push({ label: z.coat + ' (Coating Removal)', price: area*PRICE.coat[z.coat] });
+  if (z.coat === 'Over Existing Tiles' && area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[z.coat] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[z.coat] + tileOverlayTopUp(z) });
+  else if (PRICE.coat[z.coat] > 0) list.push({ label: z.coat + ' (Coating Removal)', price: area*PRICE.coat[z.coat] });
   if (a.nonslip && zoneTier(z) !== 'blackLabel') list.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
   if (a.mvb) list.push({ label:'Moisture Vapour Barrier', price: area*PRICE.addons.mvb });
   if (a.xtopcoat) list.push({ label:'Extra Topcoat (Smoothness)', price: area*PRICE.addons.xtopcoat });
+  if (a.glitter) list.push({ label:'Glitter in the Topcoat', price: area*PRICE.addons.glitter });
   if (a.fastcure) list.push({ label:'Fast-Cure Polyaspartic (' + a.fastcureCoats + ' Coat' + (a.fastcureCoats==='2'?'s':'') + ')', price: area*(PRICE.fastcure[a.fastcureCoats]||40) });
   if (a.turnup && a.turnupLm > 0) list.push({ label:'Turn-ups 100mm (' + a.turnupLm + 'lm)', price: a.turnupLm*PRICE.addons.turnup });
   if (a.turnup && a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
@@ -1248,8 +1278,10 @@ const COMPANY = {
   web:         'www.poxitflooring.com.au',
   bankAccountName: 'Poxit Flooring Pty Ltd',
   bankBSB:     '067 873',
-  bankAccount: '26553862'
+  bankAccount: '26553862',
+  payId:       ''   // PayID for deposits (phone, email or ABN). Waiting on Dom.
 };
+const DOM_SIGNATURE = '';
 const SOLE_TRADER = {
   legalName:   'Poxit Flooring',
   tradingName: 'Poxit Flooring',
@@ -1264,7 +1296,8 @@ const SOLE_TRADER = {
   web:         'www.poxitflooring.com.au',
   bankAccountName: 'Poxit Flooring',
   bankBSB:     '067 873',
-  bankAccount: '17789072'
+  bankAccount: '17789072',
+  payId:       ''
 };
 const ENTITIES = { 'Company': COMPANY, 'Sole Trader': SOLE_TRADER };
 const ENTITY_CHANGEOVER_MS = Date.UTC(2026, 9, 14, 14, 0, 0);
@@ -1348,15 +1381,46 @@ function quoteDocHtml() {
     '<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt></body></html>';
   return html;
 }
-function workContractHTML(money, c) {
+function contractSigBox(E, client, c, sig) {
+  const esc = function(v){ return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function(ch){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]; }); };
+  const cDate = sig.contractorDate || fmtAUDate(new Date());
+  const cs = sig.client || null;
+  const acc = S.accepted && S.accepted.signedBy ? S.accepted : null;
+  const imgOk = function(u){ return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(String(u || '')); };
+  let clientSide;
+  if (cs && imgOk(cs.img)) {
+    clientSide = '<div class="sig-imgwrap"><img class="sig-img" src="' + cs.img + '" alt="Client signature"></div><div class="sig-label">Signature</div>' +
+      '<div class="sig-filled">' + esc(cs.name) + (c.businessName ? ', ' + esc(c.businessName) : '') + '</div><div class="sig-label">Name</div>' +
+      (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + esc(c.abn) + '</div>' : '') +
+      '<div class="sig-filled">' + esc(cs.at) + '</div><div class="sig-label">Date and time signed</div>';
+  } else if (acc) {
+    clientSide = '<div class="sig-e">Signed electronically by ' + esc(acc.signedBy) + '</div><div class="sig-label">Signature (signed copy held on file)</div>' +
+      '<div class="sig-filled">' + esc(acc.signedBy) + (c.businessName ? ', ' + esc(c.businessName) : '') + '</div><div class="sig-label">Name</div>' +
+      '<div class="sig-filled">' + esc(acc.signedAt || acc.date) + '</div><div class="sig-label">Date and time signed</div>';
+  } else {
+    clientSide = '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
+      '<div class="sig-line"></div><div class="sig-label">' + client + (c.businessName ? ', ' + c.businessName : '') + '</div>' +
+      (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + c.abn + '</div>' : '') +
+      '<div class="sig-line"></div><div class="sig-label">Date</div>';
+  }
+  return '<div class="sig-box">' +
+    '<div class="sig-party"><div class="sig-title">Contractor: ' + E.legalName + '</div>' +
+    (imgOk(DOM_SIGNATURE) ? '<div class="sig-imgwrap"><img class="sig-img" src="' + DOM_SIGNATURE + '" alt="Contractor signature"></div>' : '<div class="sig-imgwrap"></div>') + '<div class="sig-label">Signature</div>' +
+    '<div class="sig-filled">' + E.director + ', ' + E.directorTitle + '</div><div class="sig-label">Name and title</div>' +
+    '<div class="sig-filled">' + esc(cDate) + '</div><div class="sig-label">Date</div></div>' +
+    '<div class="sig-party"><div class="sig-title">Client</div>' + clientSide + '</div>' +
+    '</div>';
+}
+function workContractHTML(money, c, sig) {
   const E = docEntity();
+  sig = sig || {};
   const client = (c.first + ' ' + c.last).trim() || '—';
   const incGst = money.incGst;
   const dep = money.deposit;
   const depLine = dep.custom
     ? 'A deposit of <strong>' + fmt(dep.amount) + ' (inc GST)</strong> is required to confirm booking.'
     : 'A deposit of <strong>' + dep.pct + '% (' + fmt(dep.amount) + ' inc GST)</strong> is required to confirm booking' + (dep.domestic ? ', in line with QBCC deposit limits for domestic building work' : ', non-refundable') + '.';
-  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
+  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .sig-imgwrap{border-bottom:1px solid #333;height:56px;margin-bottom:6px;} .sig-img{display:block;height:54px;max-width:240px;object-fit:contain;object-position:left bottom;} .sig-filled{border-bottom:1px solid #333;min-height:22px;padding:6px 0 2px;font-size:11.5px;margin-bottom:6px;color:#111;} .sig-e{font-size:10.5px;color:#333;border-bottom:1px solid #333;padding:8px 0 4px;margin-bottom:6px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
   const terms = [
     ['1. Parties', 'This contract is between <strong>' + E.legalName + '</strong> (ABN ' + E.abn + ') ("Contractor") and <strong>' + client + '</strong>' + (c.businessName ? ' of <strong>' + c.businessName + '</strong>' : '') + (c.abn ? ' (ABN ' + c.abn + ')' : '') + ' ("Client").'],
     ['2. Works', 'The Contractor agrees to carry out the works described in the attached Quote / Scope of Works (reference ' + (c.ref||'—') + ', dated ' + (c.date||'—') + ') at the site address stated in the Quote ("the Works").'],
@@ -1376,17 +1440,7 @@ function workContractHTML(money, c) {
     ['16. Governing Law', 'This contract is governed by the laws of Queensland, Australia.'],
   ].map(function(t){ return '<h2>' + t[0] + '</h2><p>' + t[1] + '</p>'; }).join('');
 
-  const sigBox = '<div class="sig-box">' +
-    '<div class="sig-party"><div class="sig-title">Contractor: ' + E.legalName + '</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
-    '<div class="sig-line"></div><div class="sig-label">' + E.director + ' &mdash; ' + E.directorTitle + '</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Date</div></div>' +
-    '<div class="sig-party"><div class="sig-title">Client</div>' +
-    '<div class="sig-line"></div><div class="sig-label">Signature</div>' +
-    '<div class="sig-line"></div><div class="sig-label">' + client + (c.businessName ? ' &mdash; ' + c.businessName : '') + '</div>' +
-    (c.abn ? '<div class="sig-label" style="margin-top:-8px;">ABN ' + c.abn + '</div>' : '') +
-    '<div class="sig-line"></div><div class="sig-label">Date</div></div>' +
-    '</div>';
+  const sigBox = contractSigBox(E, client, c, sig);
 
   const coolingOff = isDomestic()
     ? '<p style="margin-top:16px;padding:10px;background:#fff8e1;border:1px solid #f0c040;border-radius:4px;font-size:10.5px;line-height:1.65;"><strong>Cooling-Off Period:</strong> You have a 5-business-day cooling-off period after signing. Cancel in writing within this period and no work will commence. A cancellation fee of up to $100 or 0.2% of the contract price (whichever is greater) may apply.</p>'
@@ -1608,13 +1662,14 @@ function variationList() {
 }
 function approvedVariationsInc() { return r2(variationList().filter(function(v){ return v.approved; }).reduce(function(t, v){ return t + v.inc; }, 0)); }
 const BILL_TYPES = { 'Deposit':1, 'Progress':1, 'Final':1, 'Full Payment':1 };
+function isVoidRow(r) { return !!r && (r.void === true || String(r.void).toUpperCase() === 'TRUE' || String(r.type) === 'Void'); }
 function invoiceCalc(stage, opts) {
   opts = opts || {};
   const m = quoteMoney();
   const contractInc = r2(m.incGst);
   const varInc = approvedVariationsInc();
   const totalInc = r2(contractInc + varInc);
-  const ledger = (opts.ledger || []).filter(function(r){ return BILL_TYPES[r.type] && r.invNo !== opts.invNo; });
+  const ledger = (opts.ledger || []).filter(function(r){ return BILL_TYPES[r.type] && r.invNo !== opts.invNo && !isVoidRow(r); });
   let pn = 0;
   const history = ledger.map(function(r) {
     const progressNo = r.type === 'Progress' ? (r.progressNo || ++pn) : 0;
@@ -1622,7 +1677,7 @@ function invoiceCalc(stage, opts) {
     const early = r.type === 'Final' && r.paid && r.onTime ? r2(parseFloat(r.earlyDiscount) || 0) : 0;
     const amt = r2(parseFloat(r.amount) || 0);
     return { invNo: r.invNo, type: r.type, date: r.date || '', amount: amt, received: r2(amt - early), paid: !!r.paid, early: early,
-             label: r.type === 'Deposit' ? 'Less deposit' : r.type === 'Progress' ? 'Less progress payment ' + progressNo : r.type === 'Final' ? 'Less final payment' : 'Less payment' };
+             label: r.type === 'Deposit' ? (r.paid ? 'Less deposit' : 'Deposit') + (contractInc > 0 ? ', ' + (Math.round(amt / contractInc * 1000) / 10) + '% of contract' : '') : r.type === 'Progress' ? 'Less progress payment ' + progressNo : r.type === 'Final' ? 'Less final payment' : 'Less payment' };
   });
   // a paid invoice clears its whole amount; paid on time means part of it was the early payment discount
   const paidToDate = r2(history.filter(function(h){ return h.paid; }).reduce(function(t, h){ return t + h.amount; }, 0));
@@ -1682,7 +1737,9 @@ function invoiceDocHtml(stage, invNo, opts) {
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
-  ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
+  // The deposit rule only shows until a deposit invoice exists; after that the history shows what was actually invoiced and paid
+  if (!k.history.some(function(h){ return h.type === 'Deposit'; }) && (stage === 'deposit' || !k.history.length))
+    ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
   if (k.variationsInc) ph += hist('Approved variations inc GST', '+' + fmt(k.variationsInc));
   k.history.forEach(function(h) {
     const meta = ' (' + h.invNo + (h.date ? ', ' + h.date : '') + ', ' + (h.paid ? 'paid' : 'unpaid') + ')';
@@ -1722,11 +1779,11 @@ function invoiceDocHtml(stage, invNo, opts) {
     '<div class="section-heading"><span class="section-num">3.</span><span class="section-title">Terms &amp; Warranty</span></div>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;">' + invoiceTermsHTML(stage, k, due) + ' Warranty: <strong>' + warrantyText() + '</strong>.</p>' +
     pwPlanDocHTML(S.pwPlan && S.pwPlan.showInvoice) +
-    '<div class="bank-box"><strong>Bank Transfer:</strong><br>Account Name: <strong>' + docEntity().bankAccountName + '</strong><br>BSB: <strong>' + (docEntity().bankBSB || '[FILL IN]') + '</strong>&nbsp;&nbsp;&nbsp;Account: <strong>' + (docEntity().bankAccount || '[FILL IN]') + '</strong><br>Reference: <strong>' + invNo + '</strong></div>' +
+    '<div class="bank-box"><strong>Bank Transfer:</strong><br>Account Name: <strong>' + docEntity().bankAccountName + '</strong><br>BSB: <strong>' + (docEntity().bankBSB || '[FILL IN]') + '</strong>&nbsp;&nbsp;&nbsp;Account: <strong>' + (docEntity().bankAccount || '[FILL IN]') + '</strong>' + (docEntity().payId ? '<br>PayID: <strong>' + docEntity().payId + '</strong>' : '') + '<br>Reference: <strong>' + invNo + '</strong></div>' +
     (m.sections.some(function(x){ return x.key === 'spallCem'; }) ? cemWarrantyHTML() : '') +
     (opts.notes ? '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Notes</span></div><div class="notes-box">' + String(opts.notes).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>') + '</div>' : '') +
     '<div class="disclaimer">Payment is due as per the terms above. ' + docEntity().legalName + ' ABN ' + docEntity().abn + '</div>' +
-    '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c) : '') + '</body></html>';
+    '</div>' + docFooter() + (invoiceHasContract(stage) ? workContractHTML(m, c, { contractorDate: fmtAUDate(date) }) : '') + '</body></html>';
   return { html: html, calc: k, title: title, type: INVOICE_TYPES[stage], due: fmtAUDate(due) };
 }
 function quoteServiceNames(payload) {
@@ -1908,6 +1965,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '4724acd62bed', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '37fb8b1e4ff5', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
