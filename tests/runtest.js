@@ -1455,5 +1455,17 @@ setTimeout(async ()=>{try{
  ok(run("activeDiscounts()").length===2,'PROMO counts toward the 2 offer limit');
  run("showTab('close');"); ok(run("document.getElementById('offersBox').innerHTML").indexOf('Showcase flake promotion')>-1,'PROMO shows on the Close tab');
  run("confirmReset(false);");
+
+ // ===================== 13 DEC: tinted sealer gets surface picks and non-slip =====================
+ run("confirmReset(false); S.services.tinted=true; addZone('tinted'); S.tintedZones[0].area=100; S.tintedZones[0].prep='Grind Prep'; calcAll();");
+ ok(run("PRICE.tintedPrep['Grind Prep']")===70,'TINT grind prep is $70/m²');
+ run("setTZ_coat(0,'Over Existing Tiles'); S.tintedZones[0].nonslip=true; calcAll();");
+ var ts=run("buildSections()").filter(function(x){return x.key==='tinted-0';})[0];
+ ok(ts.addons.some(function(a){return a.label.indexOf('Over existing tiles')===0 && Math.abs(a.price-3000)<0.001;}),'TINT tile overlay $30/m² on tinted');
+ ok(ts.addons.some(function(a){return a.label==='Non-slip Aggregate' && Math.abs(a.price-1000)<0.001;}),'TINT non-slip $10/m² on tinted');
+ ok(Math.abs(ts.subtotal-11000)<0.001,'TINT zone total 100 m² grind prep + overlay + non-slip = $11,000');
+ run("renderDetails();"); var th=run("document.body.innerHTML");
+ ok(th.indexOf('setTZ_coat(0')>-1,'TINT surface picks show on the tinted zone');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

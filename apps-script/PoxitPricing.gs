@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: ea1db5a6a86e
+//  Pricing version: 988d781c41a6
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -34,7 +34,7 @@ const PRICE = {
                 blackLabel:'our flagship. A smooth, deep, high gloss finish for living areas and showpiece garages.' },
   logo: { '150':'Over-Flake Small — $150', '250':'Over-Flake Medium — $250', '200':'Flat/Dead-Flat Small — $200', '350':'Flat/Dead-Flat Medium — $350' },
   stencil: { '25':'Easy — $25/m²', '40':'Medium — $40/m²', '60':'Hard — $60/m²', '85':'Very Hard — $85/m²' },
-  tintedPrep: { 'Pressure Wash':40, 'Grind Prep':60 },
+  tintedPrep: { 'Pressure Wash':40, 'Grind Prep':70 },
   seal: { 'Same-Day Sealer':20, 'Premium Next-Day Sealer':30, 'Essential Seal':20, 'Premium Matte':30, 'Premium Gloss':35, 'Elite Matte':40, 'Elite Gloss':45 },
   sealMin: { 'Same-Day Sealer':200, 'Premium Next-Day Sealer':300, 'Essential Seal':200, 'Premium Matte':250, 'Premium Gloss':280, 'Elite Matte':300, 'Elite Gloss':350 },
   sealDesc: { 'Same-Day Sealer':'Clean and seal, finished the same day', 'Premium Next-Day Sealer':'Premium sealer, final coat the next day for a tougher, longer lasting finish', 'Essential Seal':'Entry · damp-tolerant penetrating · satin', 'Premium Matte':'Solvent acrylic · natural/low sheen', 'Premium Gloss':'Solvent wet-look enhancer', 'Elite Matte':'Semi-penetrating · tough · longest matte life', 'Elite Gloss':'2-pack UV gloss · max durability' },
@@ -753,6 +753,23 @@ function coatList(z) {
 }
 function hasCoat(z, k) { return coatList(z).indexOf(k) > -1; }
 function coatRate(z) { return coatList(z).reduce(function(t, k){ return t + (PRICE.coat[k] || 0); }, 0); }
+function coatLines(z) {
+  const area = (z && z.area) || 0; const list = [];
+  coatList(z).forEach(function(k) {
+    if (k === 'Over Existing Tiles') { if (area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[k] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[k] + tileOverlayTopUp(z) }); }
+    else if (k === 'Floating Floorboards') { if (area > 0) list.push({ label:'Lift and remove floating floorboards (' + area + 'm²)', price: area*PRICE.coat[k] }); }
+    else if (PRICE.coat[k] > 0) list.push({ label: k + ' (Coating Removal)', price: area*PRICE.coat[k] });
+  });
+  return list;
+}
+function tintedLines(z) {
+  const area = z.area || 0; const list = [];
+  if (z.coats === '3' && area > 0) list.push({ label:'3rd Coat', price: area*10 });
+  coatLines(z).forEach(function(x){ list.push(x); });
+  if (z.nonslip && area > 0) list.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
+  const wa = wallAddon('tintedZones', z); if (wa) list.push(wa);
+  return list;
+}
 function tileOverlayTopUp(z) {
   if (!z || !hasCoat(z, 'Over Existing Tiles')) return 0;
   const area = parseFloat(z.area) || 0;
@@ -764,10 +781,7 @@ function epoxyAddonsList(z) {
   const area = z.area || 0; const a = z.addons; const list = [];
   const tl = tierLine(z); if (tl) list.push(tl);
   if (PRICE.conc[z.conc] > 0) list.push({ label:'Soft Concrete + Densifier', price: area*PRICE.conc[z.conc] });
-  coatList(z).forEach(function(k) {
-    if (k === 'Over Existing Tiles') { if (area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[k] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[k] + tileOverlayTopUp(z) }); }
-    else if (PRICE.coat[k] > 0) list.push({ label: k + ' (Coating Removal)', price: area*PRICE.coat[k] });
-  });
+  coatLines(z).forEach(function(x){ list.push(x); });
   if (a.nonslip && zoneTier(z) !== 'blackLabel') list.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
   if (a.mvb) list.push({ label:'Moisture Vapour Barrier', price: area*PRICE.addons.mvb });
   if (a.xtopcoat) list.push({ label:'Extra Topcoat (Smoothness)', price: area*PRICE.addons.xtopcoat });
@@ -810,10 +824,8 @@ function buildSectionsRaw() {
     if (!z.area && !wallM2(z)) return;
     const area = z.area || 0;
     const rate = PRICE.tintedPrep[z.prep] || 40;
-    const extra = z.coats === '3' ? area * 10 : 0;
-    const addons = extra > 0 ? [{label:'3rd Coat', price:extra}] : [];
-    const wa = wallAddon('tintedZones', z); if (wa) addons.push(wa);
-    sections.push({ key:'tinted-'+i, category:'🎨 Tinted Sealant', zoneName:z.name||('Zone '+(i+1)), desc:z.prep + ' + Tinted Seal · ' + (z.colour||'Colour TBC') + ' · ' + z.coats + ' coats · ' + area + 'm²' + finishText(z), addons:addons, subtotal:area*rate+extra+(wa?wa.price:0) });
+    const addons = tintedLines(z);
+    sections.push({ key:'tinted-'+i, category:'🎨 Tinted Sealant', zoneName:z.name||('Zone '+(i+1)), desc:z.prep + ' + Tinted Seal · ' + (z.colour||'Colour TBC') + ' · ' + z.coats + ' coats · ' + area + 'm²' + finishText(z), addons:addons, subtotal:area*rate + addons.reduce(function(t, x){ return t + x.price; }, 0) });
   });
   S.sealZones.forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -2018,6 +2030,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'ea1db5a6a86e', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '988d781c41a6', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
