@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 7491ec817c39
+//  Pricing version: e093f216e3ff
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1535,8 +1535,8 @@ function careBasicPrice(m2) {
   return tiers[tiers.length - 1].price;
 }
 function careCreditAmount() { return careBasicPrice(coatingFloorM2()); }
-const WARRANTY_KEY_RE = /^(epoxy|polished|sandtop|comm)-\d+$/;
-const SEALER_KEY_RE = /^(tinted|seal|gs|aqua|shine|care)-\d+$/;
+const WARRANTY_KEY_RE = /^(epoxy|gs|polished|sandtop|comm)-\d+$/;
+const SEALER_KEY_RE = /^(tinted|seal|aqua|shine|care)-\d+$/;
 const SEALER_WARRANTY_NOTE = 'Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.';
 function sealerOnQuote() { return buildSections().some(function(x){ return SEALER_KEY_RE.test(x.key); }); }
 function warrantedOnQuote() { return buildSections().some(function(x){ return WARRANTY_KEY_RE.test(x.key); }); }
@@ -1978,6 +1978,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '7491ec817c39', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'e093f216e3ff', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

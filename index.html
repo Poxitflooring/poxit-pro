@@ -3997,10 +3997,10 @@ function careBasicPrice(m2) {
   return tiers[tiers.length - 1].price;
 }
 function careCreditAmount() { return careBasicPrice(coatingFloorM2()); }
-// Workmanship warranty covers the coating systems. Sealers (tinted sealant, clean and seal, grind and seal,
+// Workmanship warranty covers the coating systems and grind and seal. Sealers (tinted sealant, clean and seal,
 // AquaSeal, Clean Grip and Shine, Care Plan refresh) carry no workmanship warranty.
-const WARRANTY_KEY_RE = /^(epoxy|polished|sandtop|comm)-\d+$/;
-const SEALER_KEY_RE = /^(tinted|seal|gs|aqua|shine|care)-\d+$/;
+const WARRANTY_KEY_RE = /^(epoxy|gs|polished|sandtop|comm)-\d+$/;
+const SEALER_KEY_RE = /^(tinted|seal|aqua|shine|care)-\d+$/;
 const SEALER_WARRANTY_NOTE = 'Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.';
 function sealerOnQuote() { return buildSections().some(function(x){ return SEALER_KEY_RE.test(x.key); }); }
 function warrantedOnQuote() { return buildSections().some(function(x){ return WARRANTY_KEY_RE.test(x.key); }); }

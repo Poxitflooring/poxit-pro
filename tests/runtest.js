@@ -1395,7 +1395,9 @@ setTimeout(async ()=>{try{
  ok(sc.indexOf('<h2>11. Warranty</h2><p>Sealer work is not covered by a workmanship warranty.')>-1 && sc.indexOf('5 year workmanship warranty')<0,'SEALER contract warranty clause');
  ok(run("invoiceDocHtml('deposit','INV-2026-701',{ledger:[]}).html").indexOf('5 year workmanship warranty')<0,'SEALER invoice: no 5 year warranty');
  run("showTab('close');"); ok(run("document.getElementById('closeBox').innerHTML").indexOf('workmanship warranty')<0,'SEALER close screen: no warranty in what is included');
- ['seal','gs','aqua','shine'].forEach(function(k){ run("confirmReset(false); S.services."+k+"=true; addZone('"+k+"'); S."+k+"Zones[0].area=30; calcAll();"); ok(run("sealerOnlyQuote()")===true && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')<0,'SEALER '+k+' has no workmanship warranty'); });
+ ['seal','aqua','shine'].forEach(function(k){ run("confirmReset(false); S.services."+k+"=true; addZone('"+k+"'); S."+k+"Zones[0].area=30; calcAll();"); ok(run("sealerOnlyQuote()")===true && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')<0,'SEALER '+k+' has no workmanship warranty'); });
+ run("confirmReset(false); S.services.gs=true; addZone('gs'); S.gsZones[0].area=30; calcAll();");
+ ok(run("sealerOnlyQuote()")===false && run("warrantyText()")==='5 year workmanship warranty' && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')>-1,'GRIND AND SEAL keeps the 5 year workmanship warranty');
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; calcAll();");
  ok(run("warrantyText()")==='5 year workmanship warranty' && run("quoteDocHtml()").indexOf('Every system on this quote includes a <strong>5 year workmanship warranty</strong>')>-1,'EPOXY keeps the 5 year workmanship warranty');
  run("confirmReset(false);");
