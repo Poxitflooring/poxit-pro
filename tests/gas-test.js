@@ -51,9 +51,9 @@ function boot(opts) {
   ok(r.status === 'ok', 'createQuote works with the key ' + (r.message || ''));
   const yr = new Date().getFullYear();
   ok(r.ref === 'PXT-' + yr + '-001', 'first quote gets ' + r.ref);
-  // epoxy 45 x 90 + premium next-day 30 x 35 + travel Burleigh 3.5km x2 x2 days x 1.75 + waste light 45 x 0.39 + tip run 150
-  ok(close(r.totals.exGst, 4050 + 1050 + 24.5 + 17.55 + 150), 'createQuote prices like the tool: ex GST ' + r.totals.exGst);
-  ok(close(r.totals.incGst, (4050 + 1050 + 24.5 + 17.55 + 150) * 1.1), 'inc GST ' + r.totals.incGst);
+  // epoxy 45 x 90 + premium next-day 30 x 30 + travel Burleigh 3.5km x2 x2 days x 1.75 + waste light 45 x 0.39 + tip run 150
+  ok(close(r.totals.exGst, 4050 + 900 + 24.5 + 17.55 + 150), 'createQuote prices like the tool: ex GST ' + r.totals.exGst);
+  ok(close(r.totals.incGst, (4050 + 900 + 24.5 + 17.55 + 150) * 1.1), 'inc GST ' + r.totals.incGst);
   ok(r.days === 2, 'days on site auto = 2');
   ok(r.lines.map(l => l.key).join(',') === 'epoxy-0,seal-0,waste,wasteRun,travel', 'lines: ' + r.lines.map(l => l.key).join(','));
   const row = env.sheets.Sheet1.rows[0];
@@ -108,13 +108,13 @@ function boot(opts) {
   // ---- updateQuote: change a line, recalc, same row, same file as a new version
   const filesBefore = Object.keys(env.files).length;
   const u = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, set: { 'epoxyZones.0.area': 50 }, status: 'Accepted' });
-  ok(u.status === 'ok' && close(u.totals.exGst, 50 * 90 + 1050 + 24.5 + 50 * 0.39 + 150), 'updateQuote recalculates (epoxy 50m², waste follows) ' + u.totals.exGst);
+  ok(u.status === 'ok' && close(u.totals.exGst, 50 * 90 + 900 + 24.5 + 50 * 0.39 + 150), 'updateQuote recalculates (epoxy 50m², waste follows) ' + u.totals.exGst);
   ok(env.sheets.Sheet1.getLastRow() === 2 && env.sheets.Sheet1.rows[0][0] === r.key, 'update stays on the same row (no duplicate)');
   ok(u.fileId === r.fileId && env.files[r.fileId].versions === 2 && Object.keys(env.files).length === filesBefore, 'same Drive file updated as a new version, no duplicate');
   ok(close(env.sheets.Sheet1.rows[0][9], u.totals.exGst) && env.sheets.Sheet1.rows[0][17] === 'Accepted' && JSON.parse(env.sheets.Sheet1.rows[0][6]).state.quoteStatus === 'Accepted', 'new totals and status on the row');
-  const u2 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, lineEdits: { 'seal-0': { amount: 900, name: 'Patio clean and premium seal' } },
+  const u2 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, lineEdits: { 'seal-0': { amount: 950, name: 'Patio clean and premium seal' } },
     customItems: [{ desc: 'After hours access', price: 120 }] });
-  ok(close(u2.totals.exGst, u.totals.exGst - 1050 + 900 + 120), 'updateQuote line edit + custom line: ' + u2.totals.exGst);
+  ok(close(u2.totals.exGst, u.totals.exGst - 900 + 950 + 120), 'updateQuote line edit + custom line: ' + u2.totals.exGst);
   ok(env.files[r.fileId].data.indexOf('Patio clean and premium seal') > -1 && env.files[r.fileId].data.indexOf('After hours access') > -1, 'edited lines on the new PDF');
   const u3 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, addAreas: [{ type: 'epoxy', name: 'Laundry', area: 8, system: 'Solid Colour — Full System', walls: true, wallM2: 4 }] });
   const ln = u3.lines.find(l => l.key === 'epoxy-1');

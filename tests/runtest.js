@@ -889,9 +889,9 @@ setTimeout(async ()=>{try{
  pills=run("[].map.call(document.querySelectorAll('#detailsContainer .zone-box')[1].querySelectorAll('.radio-group')[0].querySelectorAll('.radio-pill'),function(p){return p.textContent;}).join('|')");
  ok(pills==='Same-Day Sealer|Premium Next-Day Sealer','SEAL a zone already on same-day still shows it with hidden options off');
  run("S.sealZones[0].area=30; calcAll();"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-600)<0.001,'SEAL same-day 30m² @ $20 = $600');
- run("setSZ_type(0,'Premium Next-Day Sealer')"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-1050)<0.001,'SEAL premium next-day 30m² @ $35 = $1,050');
+ run("setSZ_type(0,'Premium Next-Day Sealer')"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-900)<0.001,'SEAL premium next-day 30m² @ $30 = $900');
  run("savePriceTable({'seal|Premium Next-Day Sealer':38})"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-1140)<0.001,'SEAL rates editable in the price table ($38 → $1,140)');
- run("savePriceTable({})"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-1050)<0.001,'PRICE table reset puts $35 back');
+ run("savePriceTable({})"); ok(Math.abs(JSON.parse(sec('seal-0')).subtotal-900)<0.001,'PRICE table reset puts $30 back');
  run("S.sealZones=[]; S.services.seal=false; renderDetails();");
  // Matte topcoat
  run("setZoneVal('epoxyZones',0,'finish','Matte')"); ok(JSON.parse(sec('epoxy-0')).addons.every(function(a){return a.label.indexOf('Matte Topcoat')<0;}),'MATTE no charge until the kit cost is filled in');
@@ -906,7 +906,7 @@ setTimeout(async ()=>{try{
  ep=JSON.parse(sec('epoxy-0')); ok(Math.abs(ep.subtotal-(45*90+900))<0.001 && ep.addons.some(function(a){return a.label==='Walls (10m² @ $90/m²)';}),'WALLS epoxy walls default to the floor rate ($900)');
  run("S.epoxyZones[0].wallRate='70'; calcAll();"); ok(Math.abs(JSON.parse(sec('epoxy-0')).subtotal-(4050+700))<0.001,'WALLS wall rate editable ($700)');
  run("S.epoxyZones[0].walls=false; S.epoxyZones[0].wallRate='';");
- [['tinted',30],['seal',35],['gs',85],['aqua',20]].forEach(function(x){
+ [['tinted',40],['seal',30],['gs',85],['aqua',20]].forEach(function(x){
    run("S.services."+x[0]+"=true; addZone('"+x[0]+"'); var z=S."+x[0]+"Zones[S."+x[0]+"Zones.length-1]; z.area=40; z.walls=true; z.wallM2=5; calcAll();");
    var sc=JSON.parse(sec(x[0]+'-0')); ok(sc && sc.addons.some(function(a){return a.label==='Walls (5m² @ $'+x[1]+'/m²)' && Math.abs(a.price-5*x[1])<0.001;}),'WALLS on '+x[0]+' ($'+(5*x[1])+')');
  });
@@ -1400,6 +1400,21 @@ setTimeout(async ()=>{try{
  ok(run("sealerOnlyQuote()")===false && run("warrantyText()")==='5 year workmanship warranty' && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')>-1,'GRIND AND SEAL keeps the 5 year workmanship warranty');
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; calcAll();");
  ok(run("warrantyText()")==='5 year workmanship warranty' && run("quoteDocHtml()").indexOf('Every system on this quote includes a <strong>5 year workmanship warranty</strong>')>-1,'EPOXY keeps the 5 year workmanship warranty');
+ run("confirmReset(false);");
+ // ===================== 13 DEC: several existing coating / surface picks per area =====================
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=24.96; calcAll();");
+ run("setEZ_coat(0,'Multi-Paint'); setEZ_coat(0,'Over Existing Tiles');");
+ ok(run("S.epoxyZones[0].coat")==='Multi-Paint + Over Existing Tiles','COAT paint removal and over existing tiles can both be picked');
+ var cz=JSON.parse(sec('epoxy-0'));
+ ok(cz.addons.some(function(a){return a.label==='Multi-Paint (Coating Removal)' && Math.abs(a.price-499.2)<0.001;}),'COAT multi paint removal line ($499.20)');
+ ok(cz.addons.some(function(a){return a.label.indexOf('Over existing tiles')===0 && Math.abs(a.price-748.8)<0.001;}),'COAT over existing tiles line ($748.80)');
+ ok(Math.abs(cz.subtotal-24.96*(90+20+30))<0.001,'COAT both picks priced into the area ($3,494.40)');
+ run("setEZ_coat(0,'Single Paint');"); ok(run("S.epoxyZones[0].coat")==='Single Paint + Over Existing Tiles','COAT removal tiers swap rather than stack');
+ run("setEZ_coat(0,'Over Existing Tiles');"); ok(run("S.epoxyZones[0].coat")==='Single Paint','COAT tapping a pick again turns it off');
+ run("setEZ_coat(0,'None');"); ok(run("S.epoxyZones[0].coat")==='None' && Math.abs(JSON.parse(sec('epoxy-0')).subtotal-24.96*90)<0.001,'COAT None clears every pick');
+ run("S.epoxyZones[0].coat='Epoxy Removal'; calcAll();"); ok(JSON.parse(sec('epoxy-0')).addons.some(function(a){return a.label==='Epoxy Removal (Coating Removal)';}),'COAT older saved quotes with one pick still price');
+ run("setEZ_coat(0,'Multi-Paint'); renderDetails();");
+ ok(run("document.querySelectorAll('#detailsContainer .zone-box')[0].querySelectorAll('.radio-pill.selected').length")>=1,'COAT picks show as selected');
  run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
