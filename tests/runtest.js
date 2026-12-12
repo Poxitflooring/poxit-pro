@@ -996,17 +996,17 @@ setTimeout(async ()=>{try{
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²
  run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");
  ok(Math.abs(total()-4650)<0.001,'OFFERS base job $4,650 ex GST');
- run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()")==='5 year workmanship warranty','WARRANTY 5 years standard: an old "extended" choice adds no charge');
- run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('includes a <strong>5 year workmanship warranty</strong>, included in the price.')>-1 && w5.indexOf('Extend to')<0 && w5.indexOf('Care Plan (includes a maintenance topcoat)')<0,'WARRANTY quote says 5 years included, no paid extension offered');
+ run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()")==='5 year workmanship warranty, sealer work excluded','WARRANTY 5 years standard: an old "extended" choice adds no charge');
+ run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('Every coating system on this quote includes a <strong>5 year workmanship warranty</strong>, included in the price. Sealer work is not covered by a workmanship warranty.')>-1 && w5.indexOf('Extend to')<0 && w5.indexOf('Care Plan (includes a maintenance topcoat)')<0,'WARRANTY quote says 5 years included, no paid extension offered');
  ok(run("offersState().warranty")==='extended' && run("document.getElementById('offersBox')?document.getElementById('offersBox').innerHTML.indexOf('Extend to')<0:true"),'WARRANTY extension hidden in the offers card');
  run("closeDocOverlay(); savePriceTable({'offers|warrantyStdYears':1}); setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001,'WARRANTY (std set to 1 yr in Price Table) 5 years = 10% of job ex GST ($465)');
  run("savePriceTable({'offers|warrantyStdYears':1,'offers|warrantyCap':300})"); ok(Math.abs(total()-4950)<0.001,'WARRANTY cap setting ($300)');
  run("savePriceTable({'offers|warrantyStdYears':1}); generatePDF();"); var wd=run("window.__doc");
- ok((wd.match(/Workmanship warranty: 5 years/g)||[]).length===2,'WARRANTY printed per system (5 years on both systems)');
+ ok((wd.match(/Workmanship warranty: 5 years/g)||[]).length===1,'WARRANTY printed on the coating system only, not the sealer');
  ok(wd.indexOf('Extend to 5 year workmanship warranty')>-1 && wd.indexOf('Or get the 5 year warranty included with our top Care Plan (includes a maintenance topcoat)')>-1,'WARRANTY both choices on the quote');
  run("setOffer('warranty','careplan')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()").indexOf('top Care Plan')>-1,'WARRANTY Care Plan option: 5 years, no charge on the job');
- run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===2,'WARRANTY standard 1 year per system (when set to 1)');
- run("closeDocOverlay(); savePriceTable({}); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 5 years</g)||[]).length===2,'WARRANTY default: 5 years per system');
+ run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===1,'WARRANTY standard 1 year per system (when set to 1)');
+ run("closeDocOverlay(); savePriceTable({}); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 5 years</g)||[]).length===1,'WARRANTY default: 5 years per system');
  run("setOffer('priority',true)"); ok(Math.abs(total()-(4650+250))<0.001,'PRIORITY 5% ($232.50) lifts to the $250 minimum');
  run("generatePDF()"); ok(run("window.__doc").indexOf('Priority booking: commence within 7 days of deposit.')>-1,'PRIORITY quote shows the priority start');
  run("S.epoxyZones[0].area=400; calcAll();"); ok(Math.abs(run("quoteMoney().extras.find(function(x){return x.key==='priority';}).ex")-1500)<0.001,'PRIORITY capped at $1,500');
@@ -1386,5 +1386,18 @@ setTimeout(async ()=>{try{
  ok(/\?sign=TOK9$/.test(su) && run("window.__sp[0].action")==='signLink' && run("window.__sp[0].key")==='K600','SIGN LINK made from the saved quote');
  run("PRICE.qbcc.licensed=0; window.confirm=function(){return false;};"); ok(await run("makeSignLink()")===null,'SIGN LINK asks first on an unlicensed domestic job over the limit');
  run("window.confirm=window.__cf; postToSheet=window.__pts; saveQuote=window.__sq; renderPdfBlob=window.__rpb; confirmReset(false);");
+ // ===================== 12 DEC: no workmanship warranty on sealers =====================
+ run("confirmReset(false); S.client.first='Seal'; S.client.last='Only'; S.client.location='External'; S.client.ref='PXT-2026-700'; S.client.date=fmtAUDate(new Date()); S.services.tinted=true; addZone('tinted'); S.tintedZones[0].area=40; calcAll();");
+ ok(run("sealerOnlyQuote()")===true && run("warrantyText()")==='No workmanship warranty on sealer work','SEALER only job: no workmanship warranty');
+ var sq=run("quoteDocHtml()");
+ ok(sq.indexOf('Workmanship warranty: 5 years')<0 && sq.indexOf('year workmanship warranty</strong>, included')<0 && sq.indexOf('Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.')>-1,'SEALER quote: no 5 year warranty, clear sealer note');
+ var sc=run("workContractHTML(quoteMoney(), S.client, {})");
+ ok(sc.indexOf('<h2>11. Warranty</h2><p>Sealer work is not covered by a workmanship warranty.')>-1 && sc.indexOf('5 year workmanship warranty')<0,'SEALER contract warranty clause');
+ ok(run("invoiceDocHtml('deposit','INV-2026-701',{ledger:[]}).html").indexOf('5 year workmanship warranty')<0,'SEALER invoice: no 5 year warranty');
+ run("showTab('close');"); ok(run("document.getElementById('closeBox').innerHTML").indexOf('workmanship warranty')<0,'SEALER close screen: no warranty in what is included');
+ ['seal','gs','aqua','shine'].forEach(function(k){ run("confirmReset(false); S.services."+k+"=true; addZone('"+k+"'); S."+k+"Zones[0].area=30; calcAll();"); ok(run("sealerOnlyQuote()")===true && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')<0,'SEALER '+k+' has no workmanship warranty'); });
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; calcAll();");
+ ok(run("warrantyText()")==='5 year workmanship warranty' && run("quoteDocHtml()").indexOf('Every system on this quote includes a <strong>5 year workmanship warranty</strong>')>-1,'EPOXY keeps the 5 year workmanship warranty');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

@@ -3878,7 +3878,7 @@ function workContractHTML(money, c, sig) {
     ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
     ['9. Commencement and Completion', 'The Contractor will make reasonable efforts to start and complete the Works on the agreed dates. Completion dates are estimates only. The Contractor is not liable for delays caused by weather, substrate conditions, access issues, material supply, or events outside its control.'],
     ['10. Cure and Re-entry', 'Coated floors require a minimum cure period before foot traffic, vehicles or heavy loads are reintroduced. The Contractor will advise the Client of the required cure period on completion. Early entry that damages the finished surface is at the Client\'s risk and is not covered under warranty.'],
-    ['11. Warranty', warrantyText() + '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.'],
+    ['11. Warranty', sealerOnlyQuote() ? SEALER_WARRANTY_NOTE : warrantyText() + '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.'],
     ['12. Liability', 'The Contractor\'s liability for any claim arising under this contract is limited to the contract price. The Contractor is not liable for any indirect, consequential or economic loss. The Contractor holds current public liability insurance.'],
     ['13. Dispute Resolution', 'If a dispute arises, both parties agree to attempt resolution by direct negotiation first. If unresolved within 14 days either party may refer the dispute to the Queensland Building and Construction Commission (QBCC) or relevant tribunal.'],
     ['14. Cancellation', 'If the Client cancels after the deposit is paid and before works commence, the Contractor may retain the deposit as reasonable compensation for lost booking time and preliminary costs. If the Contractor cancels (other than due to substrate or access issues) the deposit will be refunded in full.'],
@@ -3970,6 +3970,12 @@ function warrantyYears() {
   return (w === 'extended' || w === 'careplan') ? PRICE.offers.warrantyExtYears : PRICE.offers.warrantyStdYears;
 }
 function warrantyText() {
+  const sealer = sealerOnQuote();
+  if (sealer && !warrantedOnQuote()) return 'No workmanship warranty on sealer work';
+  const t = warrantyTextBase();
+  return sealer ? t + ', sealer work excluded' : t;
+}
+function warrantyTextBase() {
   const w = warrantyUpgradeOn() ? offersState().warranty : 'standard', y = warrantyYears();
   if (w === 'careplan') return y + ' year workmanship warranty, included with your top Care Plan (includes a maintenance topcoat)';
   if (w === 'extended') return y + ' year workmanship warranty (extended)';
@@ -3991,7 +3997,14 @@ function careBasicPrice(m2) {
   return tiers[tiers.length - 1].price;
 }
 function careCreditAmount() { return careBasicPrice(coatingFloorM2()); }
-const WARRANTY_KEY_RE = /^(epoxy|tinted|seal|gs|aqua|polished|care|shine|sandtop|comm)-\d+$/;
+// Workmanship warranty covers the coating systems. Sealers (tinted sealant, clean and seal, grind and seal,
+// AquaSeal, Clean Grip and Shine, Care Plan refresh) carry no workmanship warranty.
+const WARRANTY_KEY_RE = /^(epoxy|polished|sandtop|comm)-\d+$/;
+const SEALER_KEY_RE = /^(tinted|seal|gs|aqua|shine|care)-\d+$/;
+const SEALER_WARRANTY_NOTE = 'Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.';
+function sealerOnQuote() { return buildSections().some(function(x){ return SEALER_KEY_RE.test(x.key); }); }
+function warrantedOnQuote() { return buildSections().some(function(x){ return WARRANTY_KEY_RE.test(x.key); }); }
+function sealerOnlyQuote() { return sealerOnQuote() && !warrantedOnQuote(); }
 function lineName(sec) { return String(sec.zoneName || sec.category || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/^[^A-Za-z0-9]+/, '').trim(); }
 // Bundle: the first area or service is full price, every one after it gets the bundle %
 function bundleLines(sections) {
@@ -4011,7 +4024,7 @@ function quoteMoney() {
   const jobEx = base + customItems + adjustment;
   const o = offersState(), P = PRICE.offers;
   const extras = [];
-  if (o.warranty === 'extended' && warrantyUpgradeOn()) extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
+  if (o.warranty === 'extended' && warrantyUpgradeOn() && !sealerOnlyQuote()) extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
   if (o.priority) { const _pmode = (S.client && S.client.priorityMode) || 'commence'; extras.push({ key:'priority', kind:'upgrade', label:'Priority booking: ' + (_pmode === 'complete' ? 'complete' : 'commence') + ' within ' + P.priorityDays + ' days of deposit', ex: priorityPrice(jobEx) }); }
   if (discountApplies('bundle')) bundleLines(sections).forEach(function(b){ extras.push(b); });
   if (discountApplies('careCredit')) {
@@ -4111,10 +4124,12 @@ function upgradesDocHTML(m) {
     return '<tr><td style="padding:6px 0;font-size:11.5px;color:#333;">' + box(on) + text + '</td><td class="price-col" style="font-size:11.5px;white-space:nowrap;">' + (price || '') + '</td></tr>';
   };
   return '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Warranty &amp; Booking</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">Every system on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') + '</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + (sealerOnlyQuote() ? SEALER_WARRANTY_NOTE :
+      (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') +
+      (sealerOnQuote() ? ' ' + SEALER_WARRANTY_NOTE : '')) + '</p>' +
     fitoutTermsHTML() +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    (warrantyUpgradeOn() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
+    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
     row(o.warranty === 'careplan', 'Or get the ' + P.warrantyExtYears + ' year warranty included with our top Care Plan (includes a maintenance topcoat)', '') : '') +
     row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
     '</table>' +
@@ -4571,7 +4586,7 @@ function closeOfferList() {
   list.push({ key:'careCredit', kind:'discount', title:'Add a Care Plan and get ' + fmt(careCreditAmount()) + ' off', sub:'Care Plan sign up credit.', amount: careCreditAmount() });
   blackLabelUpsells().forEach(function(u){ list.push(u); });
   list.push({ key:'priority', kind:'upgrade', title:'Priority start within ' + P.priorityDays + ' days: ' + fmt(priorityPrice(m.jobEx) * 1.1), sub:'Ahead of our standard booking queue.', amount: priorityPrice(m.jobEx) * 1.1 });
-  if (warrantyUpgradeOn()) list.push({ key:'warranty', kind:'upgrade', title:P.warrantyExtYears + ' year workmanship warranty: ' + fmt(warrantyPrice(m.jobEx) * 1.1), sub:'Or included free with our top Care Plan.', amount: warrantyPrice(m.jobEx) * 1.1 });
+  if (warrantyUpgradeOn() && !sealerOnlyQuote()) list.push({ key:'warranty', kind:'upgrade', title:P.warrantyExtYears + ' year workmanship warranty: ' + fmt(warrantyPrice(m.jobEx) * 1.1), sub:'Or included free with our top Care Plan.', amount: warrantyPrice(m.jobEx) * 1.1 });
   return list.filter(function(x){ return x.kind !== 'discount' || x.amount > 0 || x.suggest; });
 }
 // Classic on an internal flake or quartz area: offer Black Label for that area at the price difference (inc GST)
@@ -4623,7 +4638,8 @@ function renderClose() {
   let h = '<div class="close-card"><h3>What we measured</h3>' + (areas.length ? areas.map(function(x) {
     return '<div class="close-line"><strong>' + plain(x.zoneName || lineName(x)) + '</strong><span>' + plain((x.zoneName ? lineName({category:x.category}) + ' · ' : '') + x.desc) + '</span></div>';
   }).join('') : '<div class="text-muted">Nothing measured yet.</div>') + '</div>';
-  const incl = ['Diamond grind and full surface prep where listed', warrantyText()];
+  const incl = ['Diamond grind and full surface prep where listed'];
+  if (!sealerOnlyQuote()) incl.push(warrantyText());
   if (m.sections.some(function(x){ return x.key === 'travel'; })) incl.push('Travel');
   if (m.sections.some(function(x){ return x.key === 'waste'; })) incl.push('Grinding waste removal');
   h += '<div class="close-card"><h3>Your price</h3><div class="close-price">' + fmt(m.incGst) + '</div><div class="text-muted">inc GST</div><ul>' + incl.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul></div>';
