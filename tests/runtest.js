@@ -1430,9 +1430,9 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].benchtop=false; calcAll();"); ok(run("epoxyZoneTotal(S.epoxyZones[0])")<750,'BENCH toggle off removes the minimum');
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=20; S.epoxyZones[0].addons.kickboard=true; S.epoxyZones[0].addons.kickboardLm=17.6; calcAll();");
  var ks=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
- ok(ks.addons.some(function(a){return a.label.indexOf('Supply and fit kickboards')===0 && Math.abs(a.price-616)<0.001;}),'KICK 17.6 lm kickboards = $616');
+ ok(ks.addons.some(function(a){return a.label.indexOf('Supply and fit kickboards')===0 && Math.abs(a.price-792)<0.001;}),'KICK 17.6 lm kickboards = $792');
  run("confirmReset(false); S.services.epoxy=true; S.generalAddons.kickboard=true; S.generalAddons.kickboardLm=10; calcAll();");
- ok(Math.abs(run("generalAddonsTotal()")-350)<0.001,'KICK job add-on 10 lm = $350');
+ ok(Math.abs(run("generalAddonsTotal()")-450)<0.001,'KICK job add-on 10 lm = $450');
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=10; S.epoxyZones[0].sys='Microcement'; S.epoxyZones[0].flake='Premium'; calcAll();");
  ok(run("zoneFloorRate('epoxyZones', S.epoxyZones[0])")===200,'MICRO $200/m² with no flake upcharge');
  ok(run("noFlakeSys('Microcement')")===true && run("noFlakeSys('Flake Internal')")===false,'MICRO has no flake range');
