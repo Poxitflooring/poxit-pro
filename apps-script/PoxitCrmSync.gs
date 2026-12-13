@@ -291,14 +291,15 @@ function PXC_syncInvoices_(ctx) {
   var col = function (n) { return head.indexOf(n); };
   var c = {
     no: col('Invoice No'), key: col('Quote Key'), type: col('Type'), date: col('Invoice Date'),
-    due: col('Amount Due (inc GST)'), paid: col('Paid'), paidDate: col('Paid Date')
+    due: col('Amount Due (inc GST)'), paid: col('Paid'), paidDate: col('Paid Date'), void: col('Void')
   };
 
   var byKey = {};
   rows.forEach(function (r) {
     var key = String(r[c.key] || '').trim();
     var type = String(r[c.type] || '').trim();
-    if (!/^PXT-\d+$/.test(key) || /void/i.test(type)) return;
+    var voided = c.void >= 0 && (r[c.void] === true || String(r[c.void]).toUpperCase() === 'TRUE');
+    if (!/^PXT-\d+$/.test(key) || /void/i.test(type) || voided) return;
     (byKey[key] = byKey[key] || []).push({
       no: String(r[c.no]).trim(),
       type: type,
