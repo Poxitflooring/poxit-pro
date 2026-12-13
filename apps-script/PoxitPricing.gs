@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: a9e6b71757dd
+//  Pricing version: 518f8fbad837
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -339,7 +339,8 @@ function subOfKey(key) {
 const SEAL_TIERS = ['Same-Day Sealer','Premium Next-Day Sealer'];
 function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : ''; }
 function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
-function tierApplies(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
+function tierApplies(z) { return !!z && !!PRICE.epoxy[z.sys]; }
+function isFlakeSys(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
 function migrateMicroZones() {
   if (!S.microZones) S.microZones = [];
   const keep = [];
@@ -1624,7 +1625,7 @@ function newServiceSave(sections) {
   const keys = newServiceZones().map(function(x){ return x.key; });
   return r2(sections.filter(function(x){ return keys.indexOf(x.key) > -1; }).reduce(function(t, x){ return t + effSub(x); }, 0) * PRICE.offers.newServicePct / 100);
 }
-function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && tierApplies(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
+function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && isFlakeSys(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
 function showcaseFlakeSave() { return r2(showcaseFlakeM2() * PRICE.offers.showcaseFlakeM2); }
 function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 * PRICE.offers.bookNowPct / 100); }
 function quoteMoney() {
@@ -2060,6 +2061,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'a9e6b71757dd', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '518f8fbad837', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

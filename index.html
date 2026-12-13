@@ -1095,7 +1095,9 @@ function setZoneVal(list, i, key, v) { S[list][i][key] = v; renderDetails(); cal
 function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : ''; }
 // ---- Finish tiers (flake and quartz epoxy): Classic, Gold, Platinum, Black Label
 function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
-function tierApplies(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
+// Finish tiers (Classic, Gold, Platinum, Black Label) are on every epoxy system
+function tierApplies(z) { return !!z && !!PRICE.epoxy[z.sys]; }
+function isFlakeSys(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
 // Old quotes and API input: no tier means Classic; the old fast cure add-on on a flake or quartz zone becomes Platinum
 // Older quotes held microcement as an epoxy system; it is its own service now
 function migrateMicroZones() {
@@ -4147,7 +4149,7 @@ function newServiceSave(sections) {
   const keys = newServiceZones().map(function(x){ return x.key; });
   return r2(sections.filter(function(x){ return keys.indexOf(x.key) > -1; }).reduce(function(t, x){ return t + effSub(x); }, 0) * PRICE.offers.newServicePct / 100);
 }
-function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && tierApplies(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
+function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && isFlakeSys(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
 function showcaseFlakeSave() { return r2(showcaseFlakeM2() * PRICE.offers.showcaseFlakeM2); }
 function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 * PRICE.offers.bookNowPct / 100); }
 

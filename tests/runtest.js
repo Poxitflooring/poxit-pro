@@ -1105,7 +1105,7 @@ setTimeout(async ()=>{try{
  ok(run("tierSpec(S.epoxyZones[0]).floodL")===44 && run("estimateDays().days")===d0+1 && run("document.getElementById('detailsContainer').innerHTML").indexOf('clear flood epoxy 44 L')>-1,'TIER Black Label: 44 L clear flood epoxy (1 L/m² + 10%), +1 day, +1 coat');
  run("S.epoxyZones[0].sys='Flake External'; calcAll();"); ok(Math.abs(ez().subtotal-40*(110+5+50))<0.001,'TIER uplift sits on the external base rate too ($110 + $50)');
  run("S.epoxyZones[0].sys='Quartz Internal'; setTier(0,'gold');"); ok(Math.abs(ez().subtotal-40*(95+15))<0.001,'TIER quartz gets the Finish selector too');
- run("S.epoxyZones[0].sys='Metallic Internal'; renderDetails(); calcAll();"); ok(!ez().addons.some(function(a){return /finish \(/.test(a.label);}) && run("document.getElementById('detailsContainer').innerHTML").indexOf('Fast-Cure Polyaspartic')>-1,'TIER metallic has no Finish tiers and keeps its fast cure add-on');
+ run("S.epoxyZones[0].sys='Metallic Internal'; renderDetails(); calcAll();"); ok(ez().addons.some(function(a){return /finish \(/.test(a.label);}) && run("document.getElementById('detailsContainer').innerHTML").indexOf('Fast-Cure Polyaspartic')<0,'TIER metallic now gets the Finish tiers (fast cure replaced by Platinum)');
  run("S.epoxyZones[0].sys='Flake Internal'; setTier(0,'gold'); generatePDF();"); var td=run("window.__doc");
  ok(td.indexOf('<strong>Gold finish:</strong> a subtle gloss with a light texture, great for interiors like kitchens and hallways.')>-1,'QUOTE shows the finish name and its one line description');
  ok(!/[‐-―-]/.test(run("FINISH_TIERS.map(function(t){return PRICE.finishDesc[t];}).join(' ')")),'QUOTE finish descriptions have no hyphens or dashes');
@@ -1484,6 +1484,14 @@ setTimeout(async ()=>{try{
  ok(run("PRICE.coat['Floating Floorboards']")===undefined,'FLOOR floorboards out of existing surfaces (demolition covers them)');
  run("applyRestoredPayload({state:{services:{epoxy:true}, epoxyZones:[{name:'Bench', sys:'Microcement', area:5, coat:'None', finish:'Matte', addons:{}}]}}); calcAll();");
  ok(run("S.microZones.length")===1 && run("S.epoxyZones.length")===0 && run("S.services.micro")===true,'MICRO old saved epoxy microcement moves to the microcement service');
+ run("confirmReset(false);");
+
+ // finishes on every epoxy system
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Solid Colour — Full System'; S.epoxyZones[0].tier='platinum'; S.epoxyZones[0].platCoats='1'; calcAll();");
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-(100*85+100*20))<0.001,'TIER Platinum on solid colour full system');
+ run("S.epoxyZones[0].sys='Metallic Internal'; S.epoxyZones[0].tier='gold'; calcAll();");
+ ok(run("zoneTier(S.epoxyZones[0])")==='gold','TIER finishes show on metallic');
+ run("renderDetails();"); ok(run("document.body.innerHTML").indexOf("setTier(0,'blackLabel')")>-1,'TIER picker shows on metallic');
  run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
