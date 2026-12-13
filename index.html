@@ -558,13 +558,15 @@
 </div>
 <script>
 const PRICE = {
-  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Microcement':200, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
+  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
   flakeUp: { 'Standard':0, 'Marble Tone':5, 'Stone Grip':5, 'Natural Stone':10, 'Classic XL':8, 'Special Blend':12 },
   conc: { 'Hard':0, 'Medium':0, 'Soft':20 },
-  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Floating Floorboards':28, 'Poxit Overlay':0 },
+  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Poxit Overlay':0 },
   tileOverlayMin: 300,  // Over Existing Tiles: grind the glaze, fill grout lines, prime; minimum per area
   addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35, kickboard:45 },
   benchtopMin: 750,
+  micro: 200,
+  steelPrep: 250,
   // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
   qbcc: { licensed:0, domesticLimit:3300 },
   regrout: {
@@ -721,7 +723,7 @@ function priceTableSpec() {
     { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','glitter'], label:'Glitter in the topcoat (provisional)', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
     { path:['addons','silicone'], label:'Silicone bead', unit:'$/lm' }, { path:['addons','coving'], label:'Coving (standard)', unit:'$/lm' },
     { path:['addons','border'], label:'Border / banding', unit:'$/lm' }, { path:['addons','kickboard'], label:'Kickboards, supply and fit with silicone bead on the top edge (coving charged separately)', unit:'$/lm' },
-    { path:['benchtopMin'], label:'Benchtop minimum charge', unit:'$' } ] });
+    { path:['benchtopMin'], label:'Benchtop minimum charge', unit:'$' }, { path:['micro'], label:'Microcement (Solidro)', unit:'$/m²' }, { path:['steelPrep'], label:'Stainless steel prep and metal primer', unit:'$' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
     { path:['sandtop','UV Topcoat'], label:'Sand + UV topcoat', unit:'$/m²' }, { path:['sandtop','Polyaspartic Topcoat'], label:'Sand + polyaspartic topcoat', unit:'$/m²' },
     { path:['sandtopSecond','UV Topcoat'], label:'Second UV topcoat', unit:'$/m²' }, { path:['sandtopSecond','Polyaspartic Topcoat'], label:'Second polyaspartic topcoat', unit:'$/m²' },
@@ -882,8 +884,9 @@ function resetPriceTable() {
 }
 const SERVICES = [
   { key:'epoxy',    icon:'🪨', name:'Epoxy Flooring', rate:'Flake / Quartz / Metallic / Solid Colour — from $65/m²' },
-  { key:'tinted',   icon:'🎨', name:'Tinted Sealant', rate:'Pressure wash $30/m² · Grind prep $60/m²' },
-  { key:'seal',     icon:'💧', name:'Cleaning &amp; Sealing', rate:'Premium next-day sealer $35/m²' },
+  { key:'micro',    icon:'🪣', name:'Microcement', rate:'Solidro by Ideal Work — $200/m²' },
+  { key:'tinted',   icon:'🎨', name:'Tinted Sealant', rate:'Pressure wash $40/m² · Grind prep $70/m²' },
+  { key:'seal',     icon:'💧', name:'Cleaning &amp; Sealing', rate:'Premium next-day sealer $30/m²' },
   { key:'gs',       icon:'🪓', name:'Grind &amp; Seal', rate:'Prep + seal — Premium $85/m² · Elite $90/m²' },
   { key:'grind',    icon:'⚙️', name:'Concrete Grinding', rate:'$40–$50/m²' },
   { key:'polished', icon:'✨', name:'Polished Concrete', rate:'Mechanical polish — $120/m²' },
@@ -896,7 +899,7 @@ function freshState() {
     client: { first:'', last:'', phone:'', email:'', address:'', suburb:'', location:'', entity:'Company', jobType:'Domestic', area:'', date:'', valid:'', ref:'', internalNotes:'', clientNotes:'', businessName:'', abn:'', customDeposit:'', priorityMode:'commence', addendum:false },
     services: {},
     docService: '',
-    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [],
+    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [], microZones: [],
     fitout: { trades:false, on:false, hours:0 },
     grindExtras: { trip:0, lip:0 },
     cracks: [], spalling: { small:0, med:0, large:0, area:0 },
@@ -1094,6 +1097,19 @@ function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : 
 function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
 function tierApplies(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
 // Old quotes and API input: no tier means Classic; the old fast cure add-on on a flake or quartz zone becomes Platinum
+// Older quotes held microcement as an epoxy system; it is its own service now
+function migrateMicroZones() {
+  if (!S.microZones) S.microZones = [];
+  const keep = [];
+  (S.epoxyZones || []).forEach(function(z) {
+    if (z && z.sys === 'Microcement') {
+      S.microZones.push({ name:z.name || '', area:z.area || 0, coat:z.coat || 'None', finish:z.finish || 'Matte', steel:false, benchtop:z.benchtop, walls:!!z.walls, wallM2:z.wallM2 || 0, wallRate:z.wallRate || '' });
+      if (!S.services) S.services = {};
+      S.services.micro = true;
+    } else keep.push(z);
+  });
+  if (keep.length !== (S.epoxyZones || []).length) { S.epoxyZones = keep; if (!keep.length) S.services.epoxy = false; }
+}
 function normalizeEpoxyZone(z) {
   if (!z) return z;
   if (FINISH_TIERS.indexOf(z.tier) < 0) z.tier = 'classic';
@@ -1157,6 +1173,7 @@ function zoneFloorRate(list, z) {
   if (list === 'sealZones') return PRICE.seal[z.type] || 20;
   if (list === 'gsZones') return PRICE.gs[z.type] || 75;
   if (list === 'aquaZones') return PRICE.aqua;
+  if (list === 'microZones') return PRICE.micro || 200;
   return 0;
 }
 function zoneWallRate(list, z) {
@@ -1206,6 +1223,7 @@ function renderDetails() {
     if (s.key === 'seal') html += sealSection();
     if (s.key === 'gs') html += gsSection();
     if (s.key === 'aqua') html += aquaSection();
+    if (s.key === 'micro') html += microSection();
     if (s.key === 'grind') html += grindSection();
     if (s.key === 'polished') html += polishedSection();
     if (s.key === 'care') html += careSection();
@@ -1420,6 +1438,30 @@ function sandtopLines(z) {
   if (z.pwFirst) list.push({ label:'Pressure clean first (' + area + 'm² @ $' + PRICE.pw['Standard'] + '/m²)', price: area * PRICE.pw['Standard'] });
   return { base: area * (PRICE.sandtop[z.top] || PRICE.sandtop['UV Topcoat']), list:list };
 }
+function microSection() {
+  let h = '<div class="card"><div class="card-header"><div class="card-title">🪣 Microcement <span class="badge" id="badge-micro">$0</span></div></div><div class="card-body"><div class="info-box" style="font-size:11px;">Solidro by Ideal Work: Solidro Zero base coats, Solidro Top finish, polyurethane seal. $' + (PRICE.micro || 200) + '/m².</div>';
+  S.microZones.forEach(function(z, i) {
+    h += '<div class="zone-box"><div class="zone-box-head"><div class="zone-box-title">Zone ' + (i+1) + '</div><button class="btn-remove" onclick="rmZone(\'microZones\',' + i + ')">✕</button></div>' +
+      '<div class="row"><div class="field"><label>Zone Name</label><input type="text" data-bind="microZones.' + i + '.name" placeholder="e.g. Benchtop, Bathroom floor"></div>' +
+      areaField('microZones', i) + '</div>' +
+      coatPicker('microZones', i, z, 'setMZ_coat') +
+      '<div class="toggle-row"><div class="toggle-label">Benchtop</div><div class="toggle-price">$' + PRICE.benchtopMin + ' minimum</div>' +
+      '<label class="toggle-switch"><input type="checkbox" ' + (isBenchtop(z)?'checked':'') + ' onchange="S.microZones[' + i + '].benchtop=this.checked;calcAll()"><span class="toggle-slider"></span></label></div>' +
+      '<div class="toggle-row"><div class="toggle-label">Over stainless steel (degrease, abrade, metal primer)</div><div class="toggle-price">+$' + (PRICE.steelPrep || 250) + '</div>' +
+      '<label class="toggle-switch"><input type="checkbox" ' + (z.steel?'checked':'') + ' onchange="S.microZones[' + i + '].steel=this.checked;calcAll()"><span class="toggle-slider"></span></label></div>' +
+      finishField('microZones', i) + wallsBlock('microZones', i) +
+      '<div class="zone-total-line"><div class="zt-label">Zone Total</div><div class="zt-value" id="zt-micro-' + i + '">$0</div></div></div>';
+  });
+  h += '<button class="btn-add" onclick="addZone(\'micro\')">＋ Add Microcement Zone</button></div></div>';
+  return h;
+}
+function setMZ_coat(i,v){ S.microZones[i].coat=toggleCoat(S.microZones[i].coat, v); renderDetails(); calcAll(); }
+function microLines(z) {
+  const list = coatLines(z);
+  if (z.steel) list.push({ label:'Stainless steel prep: degrease, abrade and metal primer', price: PRICE.steelPrep || 250 });
+  const wa = wallAddon('microZones', z); if (wa) list.push(wa);
+  return list;
+}
 function aquaSection() {
   let h = '<div class="card"><div class="card-header"><div class="card-title">🌧 AquaSeal <span class="badge" id="badge-aqua">$0</span></div></div><div class="card-body"><div class="info-box" style="font-size:11px;">Penetrating sealer, spray-on. $20/m².</div>';
   S.aquaZones.forEach(function(z, i) {
@@ -1498,6 +1540,7 @@ function zoneDefaults(type) {
   if (type === 'seal') return { name:'', type:'Premium Next-Day Sealer', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'', regrout:false, regroutSurface:'porcelain', regroutOption:'overtop', regroutM2:0 };
   if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
   if (type === 'aqua') return { name:'', area:0, walls:false, wallM2:0, wallRate:'' };
+  if (type === 'micro') return { name:'', area:0, coat:'None', finish:'Matte', steel:false, walls:false, wallM2:0, wallRate:'' };
   if (type === 'sandtop') return { name:'', area:0, top:'UV Topcoat', finish:'Gloss', second:false, nonslip:false, pwFirst:false };
   if (type === 'grind') return { name:'', type:'Light Surface Prep', area:0, mvb:false };
   if (type === 'polished') return { name:'', gloss:'Satin', area:0 };
@@ -1507,7 +1550,7 @@ function zoneDefaults(type) {
   if (type === 'comm') return { name:'', system:'Hychem Premium', floor:0, wall:0, coving:0, joints:0, jointType:'Hyflex NS', routing:false, qty:1 };
   return null;
 }
-const ZONE_LISTS = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
+const ZONE_LISTS = { micro:'microZones', epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
 function addZone(type) {
   if (type === 'pw') { S.pwZones.push(zoneDefaults('pw')); renderPw(); }
   else if (ZONE_LISTS[type] && type !== 'comm') S[ZONE_LISTS[type]].push(zoneDefaults(type));
@@ -2145,6 +2188,7 @@ function estimateDays() {
   add('Grinding', 'grind', sumArea('grindZones'));
   add('Polished concrete', 'polished', sumArea('polishedZones'));
   add('AquaSeal', 'aqua', sumArea('aquaZones'));
+  add('Microcement', 'metallic', sumArea('microZones'));
   add('Care plan refresh', 'care', sumArea('careZones'));
   add('Grip & shine', 'shine', sumArea('shineZones'));
   add('Sanding and topcoat', 'sandtop', sumArea('sandtopZones'));
@@ -2356,6 +2400,7 @@ function populateMeasureDest() {
     { key:'seal',     list:'sealZones',     icon:'💧', label:'Seal' },
     { key:'gs',       list:'gsZones',       icon:'🪓', label:'Grind & Seal' },
     { key:'aqua',     list:'aquaZones',     icon:'🌧', label:'AquaSeal' },
+    { key:'micro',    list:'microZones',    icon:'🪣', label:'Microcement' },
     { key:'grind',    list:'grindZones',    icon:'⚙️', label:'Grind' },
     { key:'polished', list:'polishedZones', icon:'✨', label:'Polished' },
     { key:'care',     list:'careZones',     icon:'♻️', label:'Care' },
@@ -2395,7 +2440,7 @@ function sendMeasureTo() {
   if (dest.indexOf('NEW:') === 0) {
     const key = dest.split(':')[1];
     addZone(key);
-    const listName = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones' }[key];
+    const listName = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', micro:'microZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones' }[key];
     dest = listName + '.' + (S[listName].length - 1) + '.area';
   }
   setPath(S, dest, parseFloat(total.toFixed(2)));
@@ -2473,7 +2518,6 @@ function coatLines(z) {
   const area = (z && z.area) || 0; const list = [];
   coatList(z).forEach(function(k) {
     if (k === 'Over Existing Tiles') { if (area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[k] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[k] + tileOverlayTopUp(z) }); }
-    else if (k === 'Floating Floorboards') { if (area > 0) list.push({ label:'Lift and remove floating floorboards (' + area + 'm²)', price: area*PRICE.coat[k] }); }
     else if (PRICE.coat[k] > 0) list.push({ label: k + ' (Coating Removal)', price: area*PRICE.coat[k] });
   });
   return list;
@@ -2571,6 +2615,14 @@ function buildSectionsRaw() {
     var sub = area > 0 ? Math.max(area*rate, min) : 0;
     var wa = wallAddon('gsZones', z);
     sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:wa ? [wa] : [], subtotal:sub + (wa?wa.price:0) });
+  });
+  (S.microZones || []).forEach(function(z,i) {
+    if (!z.area && !wallM2(z)) return;
+    const area = z.area || 0;
+    const addons = microLines(z);
+    let sub = area * (PRICE.micro || 200) + addons.reduce(function(t, x){ return t + x.price; }, 0);
+    const bt = benchtopTopUp(z, sub); if (bt > 0) { addons.push({ label:'Benchtop minimum charge ($' + PRICE.benchtopMin + ')', price: bt }); sub += bt; }
+    sections.push({ key:'micro-'+i, category:'🪣 Microcement', zoneName:z.name||('Zone '+(i+1)), desc:'Solidro by Ideal Work · ' + area + 'm²' + finishText(z), addons:addons, subtotal:sub });
   });
   S.aquaZones.forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -3160,7 +3212,7 @@ function calcAll() {
 
   const secByKey = {}; sections.forEach(function(x){ secByKey[x.key] = x; });
   renderDepositNote(money);
-  ['epoxy','tinted','seal','gs','aqua','polished','care','shine','sandtop'].forEach(function(t) {
+  ['epoxy','micro','tinted','seal','gs','aqua','polished','care','shine','sandtop'].forEach(function(t) {
     (S[t + 'Zones'] || []).forEach(function(z, i) {
       const el = document.getElementById('zt-' + t + '-' + i);
       if (el) el.textContent = '$' + Math.round(secByKey[t + '-' + i] ? secByKey[t + '-' + i].subtotal : 0).toLocaleString();
@@ -4090,7 +4142,7 @@ function bundleLines(sections) {
   });
 }
 // Promotions
-function newServiceZones() { return (S.epoxyZones || []).map(function(z, i){ return { z:z, key:'epoxy-' + i }; }).filter(function(x){ return !isOnsiteZone(x.z) && (x.z.sys === 'Metallic Internal' || x.z.sys === 'Microcement'); }); }
+function newServiceZones() { return (S.epoxyZones || []).map(function(z, i){ return { z:z, key:'epoxy-' + i }; }).filter(function(x){ return !isOnsiteZone(x.z) && x.z.sys === 'Metallic Internal'; }).concat((S.microZones || []).map(function(z, i){ return { z:z, key:'micro-' + i }; })); }
 function newServiceSave(sections) {
   const keys = newServiceZones().map(function(x){ return x.key; });
   return r2(sections.filter(function(x){ return keys.indexOf(x.key) > -1; }).reduce(function(t, x){ return t + effSub(x); }, 0) * PRICE.offers.newServicePct / 100);
@@ -5027,7 +5079,7 @@ function renderDocName() {
 function docAreaLabel() {
   const a = (S.client.area || '').trim();
   if (a) return a;
-  const arrs = ['epoxyZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
+  const arrs = ['epoxyZones','microZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
   for (let i = 0; i < arrs.length; i++) {
     const z = (S[arrs[i]] || []).find(function(x){ return x && x.name && x.name.trim(); });
     if (z) return z.name.trim();
@@ -5388,6 +5440,7 @@ function applyRestoredPayload(payload) {
     if (S.client && LOCATIONS.indexOf(S.client.location) < 0) S.client.location = '';
     if (S.client && !ENTITIES[S.client.entity]) S.client.entity = entityForKey(S.saveKey);
     if (S.docService === undefined) S.docService = '';
+    migrateMicroZones();
     if (S.saveKey === undefined) S.saveKey = '';
     if (S.custom.carePromo === undefined) S.custom.carePromo = false;
     if (!S.coreHoles) S.coreHoles = [];

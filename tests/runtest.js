@@ -1433,11 +1433,6 @@ setTimeout(async ()=>{try{
  ok(ks.addons.some(function(a){return a.label.indexOf('Supply and fit kickboards')===0 && Math.abs(a.price-792)<0.001;}),'KICK 17.6 lm kickboards = $792');
  run("confirmReset(false); S.services.epoxy=true; S.generalAddons.kickboard=true; S.generalAddons.kickboardLm=10; calcAll();");
  ok(Math.abs(run("generalAddonsTotal()")-450)<0.001,'KICK job add-on 10 lm = $450');
- run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=10; S.epoxyZones[0].sys='Microcement'; S.epoxyZones[0].flake='Premium'; calcAll();");
- ok(run("zoneFloorRate('epoxyZones', S.epoxyZones[0])")===200,'MICRO $200/m² with no flake upcharge');
- ok(run("noFlakeSys('Microcement')")===true && run("noFlakeSys('Flake Internal')")===false,'MICRO has no flake range');
- run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=20; setEZ_coat(0,'Floating Floorboards'); setEZ_coat(0,'Multi-Paint'); calcAll();");
- ok(run("coatRate(S.epoxyZones[0])")===48,'FLOOR floorboard removal $28/m² combines with paint removal');
  // promotions
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=50; S.epoxyZones[0].sys='Flake Internal'; addZone('epoxy'); S.epoxyZones[1].area=20; S.epoxyZones[1].sys='Metallic Internal'; calcAll();");
  var m0=run("quoteMoney()");
@@ -1473,6 +1468,22 @@ setTimeout(async ()=>{try{
  var cv=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
  ok(cv.addons.some(function(a){return a.label.indexOf('Coving')===0 && Math.abs(a.price-1000)<0.001;}),'COVE coving prices without turn-ups');
  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf('Coving (Epoxy/Sand Cove, standard)')>-1,'COVE coving toggle shows on the area');
+ run("confirmReset(false);");
+
+ // ===================== 13 DEC: microcement is its own service =====================
+ run("confirmReset(false); S.services.micro=true; addZone('micro'); S.microZones[0].area=10; calcAll();");
+ var mz=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
+ ok(!!mz && Math.abs(mz.subtotal-2000)<0.001 && mz.category.indexOf('Microcement')>-1,'MICRO own service: 10 m² at $200 = $2,000');
+ run("S.microZones[0].area=3.93; S.microZones[0].benchtop=true; S.microZones[0].steel=true; calcAll();");
+ var mb=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
+ ok(Math.abs(mb.subtotal-1036)<0.001,'MICRO benchtop 3.93 m² + steel prep = $1,036');
+ run("confirmReset(false); S.services.micro=true; addZone('micro'); S.microZones[0].area=20; setMZ_coat(0,'Over Existing Tiles'); calcAll();");
+ var mt=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
+ ok(mt.addons.some(function(a){return a.label.indexOf('Over existing tiles')===0;}),'MICRO tile overlay pick works');
+ ok(run("PRICE.epoxy['Microcement']")===undefined,'MICRO no longer in the epoxy systems');
+ ok(run("PRICE.coat['Floating Floorboards']")===undefined,'FLOOR floorboards out of existing surfaces (demolition covers them)');
+ run("applyRestoredPayload({state:{services:{epoxy:true}, epoxyZones:[{name:'Bench', sys:'Microcement', area:5, coat:'None', finish:'Matte', addons:{}}]}}); calcAll();");
+ ok(run("S.microZones.length")===1 && run("S.epoxyZones.length")===0 && run("S.services.micro")===true,'MICRO old saved epoxy microcement moves to the microcement service');
  run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

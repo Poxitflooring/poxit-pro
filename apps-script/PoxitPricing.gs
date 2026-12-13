@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 4e291af6e460
+//  Pricing version: a9e6b71757dd
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -11,13 +11,15 @@ var PXP = (function () {
   var measureShapes = [];
   var showPricingBreakdown = false;
 const PRICE = {
-  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Microcement':200, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
+  epoxy: { 'Flake Internal':90, 'Flake External':110, 'Quartz Internal':90, 'Metallic Internal':150, 'Solid Colour — Full System':85, 'Solid Colour — No Topcoat':65 },
   flakeUp: { 'Standard':0, 'Marble Tone':5, 'Stone Grip':5, 'Natural Stone':10, 'Classic XL':8, 'Special Blend':12 },
   conc: { 'Hard':0, 'Medium':0, 'Soft':20 },
-  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Floating Floorboards':28, 'Poxit Overlay':0 },
+  coat: { 'None':0, 'Single Paint':10, 'Multi-Paint':20, 'Epoxy Removal':40, 'Over Existing Tiles':30, 'Poxit Overlay':0 },
   tileOverlayMin: 300,  // Over Existing Tiles: grind the glaze, fill grout lines, prime; minimum per area
   addons: { nonslip:10, mvb:20, xtopcoat:15, glitter:10, turnup:30, silicone:18, coving:50, border:35, kickboard:45 },
   benchtopMin: 750,
+  micro: 200,
+  steelPrep: 250,
   // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
   qbcc: { licensed:0, domesticLimit:3300 },
   regrout: {
@@ -171,7 +173,7 @@ function priceTableSpec() {
     { path:['addons','xtopcoat'], label:'Extra topcoat', unit:'$/m²' }, { path:['addons','glitter'], label:'Glitter in the topcoat (provisional)', unit:'$/m²' }, { path:['addons','turnup'], label:'Turn-ups 100mm', unit:'$/lm' },
     { path:['addons','silicone'], label:'Silicone bead', unit:'$/lm' }, { path:['addons','coving'], label:'Coving (standard)', unit:'$/lm' },
     { path:['addons','border'], label:'Border / banding', unit:'$/lm' }, { path:['addons','kickboard'], label:'Kickboards, supply and fit with silicone bead on the top edge (coving charged separately)', unit:'$/lm' },
-    { path:['benchtopMin'], label:'Benchtop minimum charge', unit:'$' } ] });
+    { path:['benchtopMin'], label:'Benchtop minimum charge', unit:'$' }, { path:['micro'], label:'Microcement (Solidro)', unit:'$/m²' }, { path:['steelPrep'], label:'Stainless steel prep and metal primer', unit:'$' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
     { path:['sandtop','UV Topcoat'], label:'Sand + UV topcoat', unit:'$/m²' }, { path:['sandtop','Polyaspartic Topcoat'], label:'Sand + polyaspartic topcoat', unit:'$/m²' },
     { path:['sandtopSecond','UV Topcoat'], label:'Second UV topcoat', unit:'$/m²' }, { path:['sandtopSecond','Polyaspartic Topcoat'], label:'Second polyaspartic topcoat', unit:'$/m²' },
@@ -263,8 +265,9 @@ function applyPriceOverrides(map) {
 }
 const SERVICES = [
   { key:'epoxy',    icon:'🪨', name:'Epoxy Flooring', rate:'Flake / Quartz / Metallic / Solid Colour — from $65/m²' },
-  { key:'tinted',   icon:'🎨', name:'Tinted Sealant', rate:'Pressure wash $30/m² · Grind prep $60/m²' },
-  { key:'seal',     icon:'💧', name:'Cleaning &amp; Sealing', rate:'Premium next-day sealer $35/m²' },
+  { key:'micro',    icon:'🪣', name:'Microcement', rate:'Solidro by Ideal Work — $200/m²' },
+  { key:'tinted',   icon:'🎨', name:'Tinted Sealant', rate:'Pressure wash $40/m² · Grind prep $70/m²' },
+  { key:'seal',     icon:'💧', name:'Cleaning &amp; Sealing', rate:'Premium next-day sealer $30/m²' },
   { key:'gs',       icon:'🪓', name:'Grind &amp; Seal', rate:'Prep + seal — Premium $85/m² · Elite $90/m²' },
   { key:'grind',    icon:'⚙️', name:'Concrete Grinding', rate:'$40–$50/m²' },
   { key:'polished', icon:'✨', name:'Polished Concrete', rate:'Mechanical polish — $120/m²' },
@@ -277,7 +280,7 @@ function freshState() {
     client: { first:'', last:'', phone:'', email:'', address:'', suburb:'', location:'', entity:'Company', jobType:'Domestic', area:'', date:'', valid:'', ref:'', internalNotes:'', clientNotes:'', businessName:'', abn:'', customDeposit:'', priorityMode:'commence', addendum:false },
     services: {},
     docService: '',
-    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [],
+    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [], microZones: [],
     fitout: { trades:false, on:false, hours:0 },
     grindExtras: { trip:0, lip:0 },
     cracks: [], spalling: { small:0, med:0, large:0, area:0 },
@@ -337,6 +340,18 @@ const SEAL_TIERS = ['Same-Day Sealer','Premium Next-Day Sealer'];
 function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : ''; }
 function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
 function tierApplies(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
+function migrateMicroZones() {
+  if (!S.microZones) S.microZones = [];
+  const keep = [];
+  (S.epoxyZones || []).forEach(function(z) {
+    if (z && z.sys === 'Microcement') {
+      S.microZones.push({ name:z.name || '', area:z.area || 0, coat:z.coat || 'None', finish:z.finish || 'Matte', steel:false, benchtop:z.benchtop, walls:!!z.walls, wallM2:z.wallM2 || 0, wallRate:z.wallRate || '' });
+      if (!S.services) S.services = {};
+      S.services.micro = true;
+    } else keep.push(z);
+  });
+  if (keep.length !== (S.epoxyZones || []).length) { S.epoxyZones = keep; if (!keep.length) S.services.epoxy = false; }
+}
 function normalizeEpoxyZone(z) {
   if (!z) return z;
   if (FINISH_TIERS.indexOf(z.tier) < 0) z.tier = 'classic';
@@ -372,6 +387,7 @@ function zoneFloorRate(list, z) {
   if (list === 'sealZones') return PRICE.seal[z.type] || 20;
   if (list === 'gsZones') return PRICE.gs[z.type] || 75;
   if (list === 'aquaZones') return PRICE.aqua;
+  if (list === 'microZones') return PRICE.micro || 200;
   return 0;
 }
 function zoneWallRate(list, z) {
@@ -416,6 +432,12 @@ function sandtopLines(z) {
   if (z.pwFirst) list.push({ label:'Pressure clean first (' + area + 'm² @ $' + PRICE.pw['Standard'] + '/m²)', price: area * PRICE.pw['Standard'] });
   return { base: area * (PRICE.sandtop[z.top] || PRICE.sandtop['UV Topcoat']), list:list };
 }
+function microLines(z) {
+  const list = coatLines(z);
+  if (z.steel) list.push({ label:'Stainless steel prep: degrease, abrade and metal primer', price: PRICE.steelPrep || 250 });
+  const wa = wallAddon('microZones', z); if (wa) list.push(wa);
+  return list;
+}
 function zoneDefaults(type) {
   if (type === 'epoxy') return { name:'', sys:'Flake Internal', flake:'Standard', conc:'Hard', coat:'None', area:0, finish:'Gloss', tier:'classic', platCoats:'1', walls:false, wallM2:0, wallRate:'',
     addons:{ nonslip:false, mvb:false, xtopcoat:false, fastcure:false, fastcureCoats:'2', turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, kickboard:false, kickboardLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' } };
@@ -423,6 +445,7 @@ function zoneDefaults(type) {
   if (type === 'seal') return { name:'', type:'Premium Next-Day Sealer', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'', regrout:false, regroutSurface:'porcelain', regroutOption:'overtop', regroutM2:0 };
   if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
   if (type === 'aqua') return { name:'', area:0, walls:false, wallM2:0, wallRate:'' };
+  if (type === 'micro') return { name:'', area:0, coat:'None', finish:'Matte', steel:false, walls:false, wallM2:0, wallRate:'' };
   if (type === 'sandtop') return { name:'', area:0, top:'UV Topcoat', finish:'Gloss', second:false, nonslip:false, pwFirst:false };
   if (type === 'grind') return { name:'', type:'Light Surface Prep', area:0, mvb:false };
   if (type === 'polished') return { name:'', gloss:'Satin', area:0 };
@@ -432,7 +455,7 @@ function zoneDefaults(type) {
   if (type === 'comm') return { name:'', system:'Hychem Premium', floor:0, wall:0, coving:0, joints:0, jointType:'Hyflex NS', routing:false, qty:1 };
   return null;
 }
-const ZONE_LISTS = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
+const ZONE_LISTS = { micro:'microZones', epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
 function fitoutPrice() { const f = S.fitout || {}; return f.on ? PRICE.fitout.visit + (parseFloat(f.hours) || 0) * PRICE.fitout.hourly : 0; }
 function fitoutSection() {
   const f = S.fitout || {};
@@ -648,6 +671,7 @@ function estimateDays() {
   add('Grinding', 'grind', sumArea('grindZones'));
   add('Polished concrete', 'polished', sumArea('polishedZones'));
   add('AquaSeal', 'aqua', sumArea('aquaZones'));
+  add('Microcement', 'metallic', sumArea('microZones'));
   add('Care plan refresh', 'care', sumArea('careZones'));
   add('Grip & shine', 'shine', sumArea('shineZones'));
   add('Sanding and topcoat', 'sandtop', sumArea('sandtopZones'));
@@ -755,7 +779,6 @@ function coatLines(z) {
   const area = (z && z.area) || 0; const list = [];
   coatList(z).forEach(function(k) {
     if (k === 'Over Existing Tiles') { if (area > 0) list.push({ label:'Over existing tiles: grind the tile glaze, fill the grout lines and prime (' + area + 'm² @ $' + PRICE.coat[k] + '/m²' + (tileOverlayTopUp(z) > 0 ? ', $' + PRICE.tileOverlayMin + ' minimum' : '') + ')', price: area*PRICE.coat[k] + tileOverlayTopUp(z) }); }
-    else if (k === 'Floating Floorboards') { if (area > 0) list.push({ label:'Lift and remove floating floorboards (' + area + 'm²)', price: area*PRICE.coat[k] }); }
     else if (PRICE.coat[k] > 0) list.push({ label: k + ' (Coating Removal)', price: area*PRICE.coat[k] });
   });
   return list;
@@ -845,6 +868,14 @@ function buildSectionsRaw() {
     var sub = area > 0 ? Math.max(area*rate, min) : 0;
     var wa = wallAddon('gsZones', z);
     sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:wa ? [wa] : [], subtotal:sub + (wa?wa.price:0) });
+  });
+  (S.microZones || []).forEach(function(z,i) {
+    if (!z.area && !wallM2(z)) return;
+    const area = z.area || 0;
+    const addons = microLines(z);
+    let sub = area * (PRICE.micro || 200) + addons.reduce(function(t, x){ return t + x.price; }, 0);
+    const bt = benchtopTopUp(z, sub); if (bt > 0) { addons.push({ label:'Benchtop minimum charge ($' + PRICE.benchtopMin + ')', price: bt }); sub += bt; }
+    sections.push({ key:'micro-'+i, category:'🪣 Microcement', zoneName:z.name||('Zone '+(i+1)), desc:'Solidro by Ideal Work · ' + area + 'm²' + finishText(z), addons:addons, subtotal:sub });
   });
   S.aquaZones.forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -1588,7 +1619,7 @@ function bundleLines(sections) {
     return { key:'bundle-' + x.key, kind:'discount', offer:'bundle', label:'Bundle discount: ' + PRICE.offers.bundlePct + '% off ' + lineName(x), ex: -r2(effSub(x) * PRICE.offers.bundlePct / 100) };
   });
 }
-function newServiceZones() { return (S.epoxyZones || []).map(function(z, i){ return { z:z, key:'epoxy-' + i }; }).filter(function(x){ return !isOnsiteZone(x.z) && (x.z.sys === 'Metallic Internal' || x.z.sys === 'Microcement'); }); }
+function newServiceZones() { return (S.epoxyZones || []).map(function(z, i){ return { z:z, key:'epoxy-' + i }; }).filter(function(x){ return !isOnsiteZone(x.z) && x.z.sys === 'Metallic Internal'; }).concat((S.microZones || []).map(function(z, i){ return { z:z, key:'micro-' + i }; })); }
 function newServiceSave(sections) {
   const keys = newServiceZones().map(function(x){ return x.key; });
   return r2(sections.filter(function(x){ return keys.indexOf(x.key) > -1; }).reduce(function(t, x){ return t + effSub(x); }, 0) * PRICE.offers.newServicePct / 100);
@@ -1878,7 +1909,7 @@ function docJobLabel() {
 function docAreaLabel() {
   const a = (S.client.area || '').trim();
   if (a) return a;
-  const arrs = ['epoxyZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
+  const arrs = ['epoxyZones','microZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
   for (let i = 0; i < arrs.length; i++) {
     const z = (S[arrs[i]] || []).find(function(x){ return x && x.name && x.name.trim(); });
     if (z) return z.name.trim();
@@ -1941,6 +1972,7 @@ function applyRestoredPayload(payload) {
     if (S.client && LOCATIONS.indexOf(S.client.location) < 0) S.client.location = '';
     if (S.client && !ENTITIES[S.client.entity]) S.client.entity = entityForKey(S.saveKey);
     if (S.docService === undefined) S.docService = '';
+    migrateMicroZones();
     if (S.saveKey === undefined) S.saveKey = '';
     if (S.custom.carePromo === undefined) S.custom.carePromo = false;
     if (!S.coreHoles) S.coreHoles = [];
@@ -2028,6 +2060,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '4e291af6e460', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'a9e6b71757dd', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
