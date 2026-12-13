@@ -1,0 +1,433 @@
+/**
+ * PoxitCrmDaily.gs  (Poxit CRM stages 2 to 5: the daily Outbox drafts)
+ *
+ * Lives in the quote sheet's Apps Script next to PoxitCrmSync.gs (uses its PXC_* helpers and
+ * NOTION_TOKEN). Once a day it reads Clients and Jobs, the Invoices tab and the work calendar,
+ * and DRAFTS texts into the Notion Outbox with Status Drafted. It never sends anything and never
+ * approves anything: Dom approves each text in the phone app, then the Mac sends Approved rows.
+ *
+ *  - Payment reminder: final invoice still not ticked Paid PAY_DAYS after the job's last calendar
+ *    day. The early payment discount (3% on contracts of $3,000 inc GST and up) ends at 11:59pm on
+ *    the completion date, so a reminder always asks for the full amount on the invoice.
+ *    A future Next follow up date on the row holds reminders until then.
+ *  - Review request: on the completion day (or up to REVIEW_CATCHUP days after, if Dom approves
+ *    late), only for rows with Review = Approved. Never decides who gets asked.
+ *  - Care Plan check in: 12 months after the job's last day (or the row's Care Plan check in date).
+ *  - Contract and deposit check: GATE_DAYS before a booked start when the signed contract or the
+ *    deposit is still missing.
+ *  - Quote follow ups: built, but OFF until Dom restarts them (Script Property CRM_FOLLOWUPS = on).
+ *
+ * Every draft carries a tag in Why flagged, e.g. [auto pay INV-2026-072], so a second run on the
+ * same day, or the next day, never drafts the same thing twice.
+ *
+ * Do not contact rows and anyone named Rosemary are never drafted, on any channel.
+ * No bank details, TFN or API keys go in any text: reminders point to the invoice for payment details.
+ *
+ * Script Properties (optional): CRM_FOLLOWUPS (off), CRM_PAY_DAYS (3), CRM_GATE_DAYS (5),
+ * CRM_CALENDAR (dominic@poxitflooring.com.au).
+ *
+ * Run PXD_dryRun first (logs what it would draft to the CRM Sync tab), then PXD_setup once.
+ */
+
+var PXD = {
+  OUTBOX_DB: '435d7092f2e781bc8fe0fa2b83f9e1e4',
+  CALENDAR: 'dominic@poxitflooring.com.au',
+  REVIEW_LINK: 'https://g.page/r/CeyLbkWqNQ_hEBM/review',
+  PAY_DAYS: 3,
+  GATE_DAYS: 5,
+  REVIEW_CATCHUP: 7,
+  CARE_WINDOW: 60,
+  FOLLOW_UP_MAX_AGE: 60,
+  REPEAT_DAYS: 7,
+  EARLY_PAY_MIN: 3000,
+  EARLY_PAY_PCT: 3,
+  BUSINESS_WORDS: /\b(pty|ltd|inc|club|league|detailing|stone|tiles|constructions?|cafe|diner|gym|solar|kitchen|qld|group|services|homes|builders?|flooring|concrete|pools?|landscaping)\b/i
+};
+
+/* ------------------------------------------------------------------ entry points */
+
+function PXD_run() { return PXD_go_(false); }
+function PXD_dryRun() { return PXD_go_(true); }
+
+/** Run once: installs the 6:40am daily trigger (Brisbane time). Asks for Calendar permission. */
+function PXD_setup() {
+  PXD_settings_(PropertiesService.getScriptProperties());
+  CalendarApp.getCalendarById(PXD.CALENDAR);
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'PXD_run') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('PXD_run').timeBased().everyDays(1).atHour(6).nearMinute(40).inTimezone('Australia/Brisbane').create();
+  return 'Daily Outbox drafts set for about 6:40am. Quote follow ups are ' + (PXD_settings_(PropertiesService.getScriptProperties()).followUps ? 'ON' : 'OFF') + '.';
+}
+
+function PXD_go_(dry) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Another CRM job is running, try again in a minute.');
+  try {
+    var ctx = PXC_context_();
+    ctx.dryRun = dry;
+    var settings = PXD_settings_(ctx.props);
+    var today = Utilities.formatDate(new Date(), 'Australia/Brisbane', 'yyyy-MM-dd');
+    var pages = PXC_allPages_(ctx);
+    var invoices = PXD_invoiceList_(ctx.ss.getSheetByName(CRM.INVOICES).getDataRange().getValues());
+    var events = PXD_calendarEvents_(settings.calendar, today);
+    var outbox = PXD_outboxRows_(ctx);
+    var plan = PXD_plan_({ pages: pages, invoices: invoices, events: events, outbox: outbox, today: today, settings: settings });
+    plan.drafts.forEach(function (d) {
+      PXC_log_(ctx, (dry ? 'would draft ' : 'draft ') + d.type, '', d.client + ' : ' + d.text + ' | ' + d.why);
+      if (!dry) PXD_writeDraft_(ctx, d, today);
+    });
+    plan.notes.forEach(function (n) { PXC_log_(ctx, 'note', '', n); });
+    PXC_log_(ctx, dry ? 'daily dry run' : 'daily run', '', JSON.stringify(plan.counts));
+    return plan.counts;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function PXD_settings_(props) {
+  var n = function (k, d) { var v = Number(props.getProperty(k)); return v > 0 ? v : d; };
+  return {
+    followUps: String(props.getProperty('CRM_FOLLOWUPS') || 'off').toLowerCase() === 'on',
+    payDays: n('CRM_PAY_DAYS', PXD.PAY_DAYS),
+    gateDays: n('CRM_GATE_DAYS', PXD.GATE_DAYS),
+    calendar: props.getProperty('CRM_CALENDAR') || PXD.CALENDAR
+  };
+}
+
+/* ------------------------------------------------------------------ the plan (pure, no Google calls) */
+
+/**
+ * input: { pages, invoices, events, outbox, today 'yyyy-mm-dd', settings }
+ *   invoices: [{ no, key, type, due, date 'yyyy-mm-dd', paid, isVoid }]
+ *   events:   [{ title, start 'yyyy-mm-dd', end 'yyyy-mm-dd' (last day, inclusive) }]
+ *   outbox:   [{ why, status, sendOn 'yyyy-mm-dd' }]
+ * returns { drafts: [...], notes: [...], held: [...], counts }
+ */
+function PXD_plan_(input) {
+  var today = input.today, s = input.settings || {};
+  var payDays = s.payDays || PXD.PAY_DAYS, gateDays = s.gateDays || PXD.GATE_DAYS;
+  var tags = PXD_tagIndex_(input.outbox || []);
+  var invByKey = {};
+  (input.invoices || []).forEach(function (v) {
+    if (v.isVoid || /void/i.test(v.type) || !/^PXT-\d+$/.test(v.key || '')) return;
+    (invByKey[v.key] = invByKey[v.key] || []).push(v);
+  });
+  var drafts = [], notes = [], held = [];
+
+  function canDraft(tag, repeat) {
+    var hits = tags[tag] || [];
+    if (!hits.length) return true;
+    if (!repeat) return false;
+    return !hits.some(function (h) {
+      if (h.status === 'Drafted' || h.status === 'Approved') return true;
+      return h.sendOn && PXD_daysBetween_(h.sendOn, today) < repeat;
+    });
+  }
+
+  (input.pages || []).forEach(function (p) {
+    if (p.archived || p.in_trash) return;
+    var title = PXC_title_(p);
+    var stage = PXC_status_(p, 'Stage');
+    if (PXC_isNeverContact_(title) || PXC_checkbox_(p, 'Do not contact')) return;
+    if (stage === 'Lost') return;
+
+    var keys = PXC_split_(PXC_text_(p, 'Quote key'));
+    var invs = [];
+    keys.forEach(function (k) { invs = invs.concat(invByKey[k] || []); });
+    var dates = PXD_jobDates_(p, input.events || [], today);
+    var base = { pageId: p.id, client: title, sendTo: PXC_phone_(p), first: PXD_firstName_(title), talkOften: PXC_checkbox_(p, 'Talk often') };
+    var hold = PXC_date_(p, 'Next follow up');
+
+    /* ---- payment reminders */
+    var finals = invs.filter(function (v) { return /final|full payment|progress/i.test(v.type) && !v.paid; });
+    if (finals.length) {
+      var trigger = null, why;
+      if (dates.end) {
+        trigger = PXD_addDays_(dates.end, payDays);
+        why = 'Final unpaid ' + payDays + ' days after the job\'s last day (' + PXD_nice_(dates.end) + (dates.source === 'calendar' ? ', from the calendar' : ', from the CRM job date') + ').';
+      } else if (stage === 'Done' || stage === 'Booked') {
+        var latest = finals.map(function (v) { return v.date; }).filter(Boolean).sort().pop();
+        if (latest) {
+          trigger = PXD_addDays_(latest, 7 + payDays);
+          why = 'No job date on file, so counted from the invoice date (' + PXD_nice_(latest) + ') plus 7 days to pay plus ' + payDays + '.';
+        }
+      }
+      if (trigger && today >= trigger) {
+        var total = PXC_number_(p, 'Quote total inc GST') || 0;
+        var jobTotal = Math.max.apply(null, finals.map(function (v) { return v.jobTotal || 0; }).concat([total]));
+        var early = jobTotal >= PXD.EARLY_PAY_MIN && dates.end
+          ? ' Early payment discount (' + PXD.EARLY_PAY_PCT + '%) closed at 11:59pm ' + PXD_nice_(dates.end) + ', so the full amount is due.'
+          : '';
+        var tag = '[auto pay ' + finals.map(function (v) { return v.no; }).join(' ') + ']';
+        if (hold && hold > today) {
+          held.push(title + ': payment reminder held until ' + PXD_nice_(hold) + ' (Next follow up on the row).');
+        } else if (canDraft(tag, PXD.REPEAT_DAYS)) {
+          drafts.push(PXD_draft_(base, 'Payment reminder', PXD_payText_(base, finals), why + early + ' ' + tag));
+        }
+      }
+    }
+
+    /* ---- contract and deposit check before the start */
+    if (dates.start && stage !== 'Done' && today <= dates.start && PXD_daysBetween_(today, dates.start) <= gateDays) {
+      var needContract = !PXC_checkbox_(p, 'Contract signed');
+      var needDeposit = !PXC_checkbox_(p, 'Deposit paid');
+      if (needContract || needDeposit) {
+        var gtag = '[auto gate ' + PXD_shortId_(p.id) + ' ' + dates.start + ']';
+        if (canDraft(gtag, 0)) {
+          var dep = invs.filter(function (v) { return /deposit/i.test(v.type) && !v.paid; })[0];
+          drafts.push(PXD_draft_(base, 'Contract and deposit', PXD_gateText_(base, dates.start, needContract, needDeposit, dep),
+            'Starts ' + PXD_nice_(dates.start) + ' with no ' + [needContract ? 'signed contract' : '', needDeposit ? 'deposit ticked Paid' : ''].filter(Boolean).join(' and no ') + '. ' + gtag));
+        }
+      }
+    }
+
+    /* ---- review request on the completion day */
+    var review = PXC_select_(p, 'Review');
+    if (dates.end && today >= dates.end && PXD_daysBetween_(dates.end, today) <= PXD.REVIEW_CATCHUP && stage !== 'Lost') {
+      if (review === 'Approved') {
+        var rtag = '[auto review ' + PXD_shortId_(p.id) + ']';
+        if (canDraft(rtag, 0)) {
+          var d = PXD_draft_(base, 'Review request', PXD_reviewText_(base, p),
+            'Job finished ' + PXD_nice_(dates.end) + ' and Review is Approved. ' + rtag);
+          d.photo = PXC_url_(p, 'Photos folder') || '';
+          drafts.push(d);
+        }
+      } else if (!review && dates.end === today) {
+        notes.push(title + ' finishes today. Not marked Approved for a review request, so nothing drafted.');
+      }
+    }
+
+    /* ---- Care Plan check in at 12 months */
+    var careDate = PXC_date_(p, 'Care Plan check in') || (dates.end && (stage === 'Done' || PXC_checkbox_(p, 'Final paid')) ? PXD_addMonths_(dates.end, 12) : '');
+    if (careDate && !PXC_checkbox_(p, 'Care Plan') && today >= careDate && PXD_daysBetween_(careDate, today) <= PXD.CARE_WINDOW) {
+      var ctag = '[auto care ' + PXD_shortId_(p.id) + ' ' + careDate + ']';
+      if (canDraft(ctag, 0)) drafts.push(PXD_draft_(base, 'Care Plan check in', PXD_careText_(base, p), '12 months since the job (' + (dates.end ? PXD_nice_(dates.end) : 'see row') + '). ' + ctag));
+    }
+
+    /* ---- quote follow ups (OFF unless Dom restarts them) */
+    var sent = PXC_date_(p, 'Quote sent');
+    if (stage === 'Quoted' && sent && !dates.start) {
+      var due = hold || PXD_addDays_(sent, 7);
+      if (today >= due && PXD_daysBetween_(sent, today) <= PXD.FOLLOW_UP_MAX_AGE) {
+        var ftag = '[auto follow ' + PXD_shortId_(p.id) + ' ' + due + ']';
+        if (canDraft(ftag, 0)) {
+          var fd = PXD_draft_(base, 'Quote follow up', PXD_followText_(base, p), 'Quote sent ' + PXD_nice_(sent) + ', follow up due ' + PXD_nice_(due) + '. ' + ftag);
+          if (s.followUps) drafts.push(fd); else held.push(title + ': quote follow up would be drafted (follow ups are paused).');
+        }
+      }
+    }
+  });
+
+  drafts.forEach(function (d) {
+    if (!d.sendTo) d.why = 'No mobile on file: send by email or add the number before approving. ' + d.why;
+  });
+  var counts = { drafts: drafts.length, held: held.length, notes: notes.length };
+  ['Payment reminder', 'Contract and deposit', 'Review request', 'Care Plan check in', 'Quote follow up'].forEach(function (t) {
+    counts[t] = drafts.filter(function (d) { return d.type === t; }).length;
+  });
+  return { drafts: drafts, notes: notes, held: held, counts: counts };
+}
+
+/* ------------------------------------------------------------------ copy (no hyphens, no dashes, no apologies) */
+
+function PXD_hi_(b) {
+  var hi = 'Hi' + (b.first ? ' ' + b.first : '') + ', ';
+  return b.talkOften ? hi : hi + 'Dom here from Poxit Flooring. ';
+}
+
+function PXD_payText_(b, finals) {
+  var list = finals.map(function (v) { return 'invoice ' + PXD_invShort_(v.no) + ' for ' + PXD_money_(v.due); });
+  var one = finals.length === 1;
+  return PXD_clean_(PXD_hi_(b) + 'Just a reminder that ' + PXD_join_(list) + (one ? ' is' : ' are') +
+    ' still showing as unpaid. The payment details are on the invoice. Can you get that paid this week? Thanks, Dom');
+}
+
+function PXD_gateText_(b, start, needContract, needDeposit, dep) {
+  var when = PXD_dayName_(start);
+  var t = PXD_hi_(b) + 'We\'re locked in to start ' + when + '. ';
+  if (needContract && needDeposit) {
+    t += 'Before we start I need the signed Work Contract back and the deposit' + (dep ? ' (' + PXD_money_(dep.due) + ')' : '') +
+      ' paid. Both came with your deposit invoice, and the payment details are on it.';
+  } else if (needContract) {
+    t += 'Before we start I need the signed Work Contract back. It came with your deposit invoice. Sign it and send it straight back to me.';
+  } else {
+    t += 'The deposit' + (dep ? ' of ' + PXD_money_(dep.due) : '') + ' is still showing as unpaid. The payment details are on the invoice.';
+  }
+  return PXD_clean_(t + ' Thanks, Dom');
+}
+
+function PXD_reviewText_(b, p) {
+  var what = PXD_jobWords_(p);
+  return PXD_clean_('Hi' + (b.first ? ' ' + b.first : '') + ', thanks for having us out. ' +
+    (what ? 'Your ' + what + ' came up really well. ' : 'Your floor came up really well. ') +
+    'If you\'ve got a minute, a quick Google review helps us a lot: ' + PXD.REVIEW_LINK + ' Cheers, Dom');
+}
+
+function PXD_careText_(b, p) {
+  var what = PXD_jobWords_(p) || 'floor';
+  return PXD_clean_(PXD_hi_(b) + 'It\'s been 12 months since we did your ' + what +
+    '. It\'s due for its Care Plan check in, where we clean it, check the coating and touch up anything that needs it so it stays looking new. ' +
+    'Want me to lock in a time? Thanks, Dom');
+}
+
+function PXD_followText_(b, p) {
+  var what = PXD_jobWords_(p);
+  return PXD_clean_(PXD_hi_(b) + 'Your quote' + (what ? ' for the ' + what : '') +
+    ' is ready to go whenever you are. Let me know and I\'ll lock in your dates. Thanks, Dom');
+}
+
+/** Plain words for the job from Job type (e.g. "flake floor", "tinted seal"). */
+function PXD_jobWords_(p) {
+  var types = (PXC_prop_(p, 'Job type').multi_select || []).map(function (x) { return x.name; });
+  var map = { 'Flake': 'flake floor', 'Metallic epoxy': 'metallic floor', 'Epoxy': 'epoxy floor', 'Grind and seal': 'grind and seal',
+    'Tinted sealer': 'tinted seal', 'Pressure washing': 'clean', 'Line marking': 'line marking' };
+  for (var i = 0; i < types.length; i++) if (map[types[i]]) return map[types[i]];
+  return '';
+}
+
+/** Copy rules: no hyphens or dashes anywhere, single spaces. */
+function PXD_clean_(t) {
+  return String(t).replace(/\s*[‒–—―]\s*/g, ', ').replace(/(\w)-(\w)/g, '$1 $2').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/* ------------------------------------------------------------------ dates and people */
+
+/** Start and last day from the work calendar when an event matches, else the CRM Job date. */
+function PXD_jobDates_(p, events, today) {
+  var jd = PXC_prop_(p, 'Job date').date;
+  var crm = jd ? { start: jd.start.slice(0, 10), end: (jd.end || jd.start).slice(0, 10), source: 'crm' } : { start: '', end: '', source: '' };
+  var names = PXD_nameTokens_(PXC_title_(p));
+  if (!names.length) return crm;
+  var hits = events.filter(function (e) {
+    var t = PXC_normName_(e.title || '');
+    return names.every(function (n) { return t.indexOf(n) >= 0; });
+  });
+  if (!hits.length) return crm;
+  // Pick the event closest to the CRM date, else the next or most recent one.
+  var anchor = crm.start || today;
+  hits.sort(function (a, b) { return Math.abs(PXD_daysBetween_(anchor, a.start)) - Math.abs(PXD_daysBetween_(anchor, b.start)); });
+  var e = hits[0];
+  if (crm.start && Math.abs(PXD_daysBetween_(crm.start, e.start)) > 60) return crm;
+  return { start: e.start, end: e.end || e.start, source: 'calendar', moved: !!crm.start && (crm.start !== e.start || crm.end !== (e.end || e.start)) };
+}
+
+function PXD_nameTokens_(title) {
+  var who = PXD_person_(title);
+  var w = PXC_normName_(who).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function (x) { return x.length > 1 && x !== 'and'; });
+  return w.length >= 2 ? [w[0], w[w.length - 1]] : w;
+}
+
+/** "Acme Gym (Jo Smith)" -> "Jo Smith"; "Kim Test (Shiny Detailing)" -> "Kim Test". */
+function PXD_person_(title) {
+  var m = String(title || '').match(/^(.*?)\s*\((.*?)\)\s*$/);
+  if (!m) return String(title || '').trim();
+  var outer = m[1].trim(), inner = m[2].trim();
+  var personish = function (s) { var n = s.split(/\s+/).length; return n >= 2 && n <= 4 && !PXD.BUSINESS_WORDS.test(s); };
+  if (personish(outer) && !personish(inner)) return outer;
+  if (personish(inner)) return inner;
+  return outer;
+}
+
+function PXD_firstName_(title) {
+  var who = PXD_person_(title);
+  var m = who.match(/^(\S+)\s+and\s+(\S+)\s+\S+$/i); // "Chris and Dana Sample"
+  if (m) return m[1] + ' and ' + m[2];
+  var f = who.split(/\s+/)[0] || '';
+  if (PXD.BUSINESS_WORDS.test(who) && who.split(/\s+/).length > 2) return '';
+  return f.charAt(0).toUpperCase() + f.slice(1);
+}
+
+function PXD_isoToUtc_(iso) { var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/); return Date.UTC(+m[1], +m[2] - 1, +m[3]); }
+function PXD_utcToIso_(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
+function PXD_addDays_(iso, n) { return PXD_utcToIso_(PXD_isoToUtc_(iso) + n * 86400000); }
+function PXD_daysBetween_(a, b) { return Math.round((PXD_isoToUtc_(b) - PXD_isoToUtc_(a)) / 86400000); }
+function PXD_addMonths_(iso, n) {
+  var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  var y = +m[1], mo = +m[2] - 1 + n, d = +m[3];
+  y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+  var last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  return PXD_utcToIso_(Date.UTC(y, mo, Math.min(d, last)));
+}
+var PXD_DAYS_ = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+var PXD_MONTHS_ = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function PXD_dayName_(iso) { var d = new Date(PXD_isoToUtc_(iso)); return PXD_DAYS_[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + PXD_MONTHS_[d.getUTCMonth()]; }
+function PXD_nice_(iso) { var d = new Date(PXD_isoToUtc_(iso)); return d.getUTCDate() + ' ' + PXD_MONTHS_[d.getUTCMonth()].slice(0, 3); }
+function PXD_money_(n) { return '$' + Number(n || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+/** "INV-2026-072" -> "072" so client texts carry no hyphens. */
+function PXD_invShort_(no) { var m = String(no).match(/(\d+)\s*$/); return m ? m[1] : String(no); }
+function PXD_join_(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+function PXD_shortId_(id) { return String(id || '').replace(/-/g, '').slice(-8); }
+
+function PXD_draft_(base, type, text, why) {
+  return { type: type, pageId: base.pageId, client: base.client, sendTo: base.sendTo || '', text: text, why: why, tag: (why.match(/\[auto [^\]]+\]/) || [''])[0], photo: '' };
+}
+
+function PXD_tagIndex_(rows) {
+  var idx = {};
+  rows.forEach(function (r) {
+    (String(r.why || '').match(/\[auto [^\]]+\]/g) || []).forEach(function (t) { (idx[t] = idx[t] || []).push(r); });
+  });
+  return idx;
+}
+
+/* ------------------------------------------------------------------ Google and Notion I/O */
+
+function PXD_invoiceList_(rows) {
+  if (!rows || !rows.length) return [];
+  var head = rows[0].map(function (h) { return String(h).trim(); });
+  var c = function (n) { return head.indexOf(n); };
+  return rows.slice(1).map(function (r) {
+    var v = c('Void') >= 0 ? r[c('Void')] : '';
+    var d = PXC_parseDate_(r[c('Invoice Date')]);
+    return {
+      no: String(r[c('Invoice No')] || '').trim(), key: String(r[c('Quote Key')] || '').trim(), type: String(r[c('Type')] || '').trim(),
+      due: PXC_num_(r[c('Amount Due (inc GST)')]), jobTotal: PXC_num_(r[c('Job Total (inc GST)')]), date: d ? PXC_iso_(d) : '',
+      paid: r[c('Paid')] === true || String(r[c('Paid')]).toUpperCase() === 'TRUE',
+      isVoid: v === true || String(v).toUpperCase() === 'TRUE'
+    };
+  });
+}
+
+/** Work calendar events from 400 days back to 60 days ahead. All day end dates are exclusive in Google. */
+function PXD_calendarEvents_(calId, today) {
+  var cal = CalendarApp.getCalendarById(calId);
+  if (!cal) return [];
+  var from = new Date(PXD_isoToUtc_(PXD_addDays_(today, -400))), to = new Date(PXD_isoToUtc_(PXD_addDays_(today, 60)));
+  return cal.getEvents(from, to).map(function (e) {
+    var tz = 'Australia/Brisbane';
+    var s = e.isAllDayEvent() ? e.getAllDayStartDate() : e.getStartTime();
+    var en = e.isAllDayEvent() ? new Date(e.getAllDayEndDate().getTime() - 86400000) : e.getEndTime();
+    return { title: e.getTitle(), start: Utilities.formatDate(s, tz, 'yyyy-MM-dd'), end: Utilities.formatDate(en, tz, 'yyyy-MM-dd') };
+  });
+}
+
+function PXD_outboxRows_(ctx) {
+  var out = [], cursor = null;
+  do {
+    var body = { page_size: 100 };
+    if (cursor) body.start_cursor = cursor;
+    var res = PXC_notion_(ctx, 'post', '/databases/' + PXD.OUTBOX_DB + '/query', body);
+    (res.results || []).forEach(function (p) {
+      var so = PXC_prop_(p, 'Send on').date;
+      out.push({ why: PXC_text_(p, 'Why flagged'), status: PXC_status_(p, 'Status'), sendOn: so ? so.start.slice(0, 10) : '' });
+    });
+    cursor = res.has_more ? res.next_cursor : null;
+  } while (cursor);
+  return out;
+}
+
+function PXD_writeDraft_(ctx, d, today) {
+  var props = {
+    'Message': { title: [{ text: { content: (d.type + ': ' + d.client).slice(0, 200) } }] },
+    'Text': PXC_rt_(d.text),
+    'Status': { status: { name: 'Drafted' } },
+    'Type': { select: { name: d.type } },
+    'Send on': { date: { start: today } },
+    'Why flagged': PXC_rt_(d.why),
+    'Client': { relation: [{ id: d.pageId }] }
+  };
+  if (d.sendTo) props['Send to'] = { phone_number: d.sendTo };
+  if (d.photo) props['Photo'] = { url: d.photo };
+  return PXC_notion_(ctx, 'post', '/pages', { parent: { database_id: PXD.OUTBOX_DB }, properties: props });
+}

@@ -255,8 +255,10 @@
     if (isOpen(j) && !j.doNotContact && j.nextFollowUp && j.nextFollowUp.start <= t) {
       out.push({ k: 'follow', cls: 'warn', txt: 'Follow up ' + (j.nextFollowUp.start === t ? 'today' : 'due ' + fmtDate(j.nextFollowUp.start)) });
     }
-    if ((j.stage === 'Booked' || j.stage === 'Done') && end && end < t && j.finalInvoice && !j.finalPaid) {
-      out.push({ k: 'pay', cls: 'bad', txt: 'Final unpaid since ' + fmtDate(end) + (j.finalAmount ? ', ' + money(j.finalAmount) : '') });
+    // Any stage but Lost: a job can be finished while its row still says Quoted (no signed contract on file).
+    if (j.stage !== 'Lost' && j.finalInvoice && !j.finalPaid && !/^void/i.test(j.finalInvoice) &&
+        ((end && end < t) || (!end && j.stage === 'Done'))) {
+      out.push({ k: 'pay', cls: 'bad', txt: (end ? 'Final unpaid since ' + fmtDate(end) : 'Final unpaid') + (j.finalAmount ? ', ' + money(j.finalAmount) : '') });
     }
     if (start && end && start <= addDays(t, 7) && end >= t && (j.stage === 'Booked' || j.bookingCleared)) {
       out.push({ k: 'onsite', cls: 'ok', txt: (start <= t ? 'On site now' : 'On site ' + fmtDate(start)) });
@@ -285,7 +287,8 @@
     var tags = (extraTags || []).map(function (f) { return '<span class="tag ' + f.cls + '">' + esc(f.txt) + '</span>'; }).join('');
     var when = j.jobDate && j.jobDate.start ? 'Job ' + fmtRange(j.jobDate)
       : j.nextFollowUp && isOpen(j) ? 'Follow up ' + fmtDate(j.nextFollowUp.start)
-      : j.quoteSent ? 'Quoted ' + fmtDate(j.quoteSent.start) : '';
+      : j.quoteSent ? 'Quoted ' + fmtDate(j.quoteSent.start)
+      : j.firstContact ? 'First quote ' + fmtDate(j.firstContact.start) : '';
     var sub = [j.suburb, when].filter(Boolean).join(' · ');
     return '<div class="card" data-id="' + esc(j.id) + '">' +
       '<div class="row"><div class="name">' + esc(j.client || 'No name') + '</div><div class="amt">' + money(j.totalInc) + '</div></div>' +
@@ -323,10 +326,13 @@
       if (q) return [j.client, j.suburb, j.phone, j.email, j.quoteRef, j.address].join(' ').toLowerCase().indexOf(q) >= 0;
       return state.stage === 'All' || j.stage === state.stage;
     });
+    // Dated jobs first (soonest first, or newest first for Done and Lost), then undated rows newest first.
+    function recent(j) { return (j.quoteSent && j.quoteSent.start) || (j.firstContact && j.firstContact.start) || ''; }
     list.sort(function (a, b) {
       var ka = (a.jobDate && a.jobDate.start) || (a.nextFollowUp && a.nextFollowUp.start) || '9999';
       var kb = (b.jobDate && b.jobDate.start) || (b.nextFollowUp && b.nextFollowUp.start) || '9999';
-      if (state.stage === 'Done' || state.stage === 'Lost') return kb < ka ? -1 : 1;
+      if (ka === '9999' && kb === '9999') { var ra = recent(a), rb = recent(b); return ra < rb ? 1 : ra > rb ? -1 : 0; }
+      if (state.stage === 'Done' || state.stage === 'Lost') return kb < ka ? -1 : kb > ka ? 1 : 0;
       return ka < kb ? -1 : ka > kb ? 1 : 0;
     });
     var total = list.reduce(function (s, j) { return s + (Number(j.totalInc) || 0); }, 0);
@@ -472,6 +478,8 @@
       fld('Referred by', '<input name="referredBy" value="' + esc(val('referredBy') || '') + '">') +
       fld('Review', sel('review', REVIEW, val('review'), true)) +
       fld('Care Plan', '<input type="checkbox" class="toggle" name="carePlan"' + (val('carePlan') ? ' checked' : '') + '>') +
+      fld('Care Plan check in', '<input type="date" name="careCheckIn" value="' + esc((val('careCheckIn') || {}).start || '') + '">') +
+      (j.firstContact ? fld('First quote', '<div class="v">' + esc(fmtDate(j.firstContact.start)) + '</div>') : '') +
       '</div>';
 
     h += '<div class="sec"><h3>Notes</h3><div class="f col"><textarea name="notes">' + esc(val('notes') || '') + '</textarea></div></div></main>';
@@ -515,7 +523,7 @@
           setEdit('jobDate', st ? { start: st, end: en && en !== st ? en : null } : null);
           return;
         }
-        if (n === 'nextFollowUp' || n === 'lastContact') { setEdit(n, el.value ? { start: el.value, end: null } : null); return; }
+        if (n === 'nextFollowUp' || n === 'lastContact' || n === 'careCheckIn') { setEdit(n, el.value ? { start: el.value, end: null } : null); return; }
         if (el.type === 'checkbox') { setEdit(n, el.checked); if (n === 'contractSigned') renderSheet(); return; }
         if (n === 'areaM2') { setEdit(n, el.value === '' ? null : Number(el.value)); return; }
         setEdit(n, el.value || (el.tagName === 'SELECT' ? null : ''));

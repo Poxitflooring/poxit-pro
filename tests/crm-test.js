@@ -1,0 +1,436 @@
+// Poxit CRM Apps Script tests: quote sync, backfill, daily Outbox drafts and the phone app API.
+// Synthetic clients only (no real client data in this public repo).
+// Run:  TZ=Australia/Brisbane node tests/crm-test.js
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+let passes = 0, fails = 0;
+function ok(c, m) { console.log((c ? 'PASS ' : 'FAIL ') + m); if (c) passes++; else { fails++; process.exitCode = 1; } }
+
+/* ------------------------------------------------------------------ fake Google + Notion */
+
+function makeWorld(opts) {
+  opts = opts || {};
+  const props = Object.assign({ NOTION_TOKEN: 'secret_test', CRM_PIN: '246810' }, opts.props || {});
+  const cache = {};
+  const triggers = [];
+  const sheets = {};
+  const notion = { pages: {}, seq: 0, calls: [] };
+  const events = opts.events || [];
+
+  function Sheet(name, rows) { this.name = name; this.rows = rows || []; }
+  Sheet.prototype.getDataRange = function () { const r = this.rows; return { getValues: () => r.map(x => x.slice()) }; };
+  Sheet.prototype.appendRow = function (r) { this.rows.push(r); };
+  Sheet.prototype.setFrozenRows = function () {};
+  Object.keys(opts.sheets || {}).forEach(n => { sheets[n] = new Sheet(n, opts.sheets[n]); });
+  const ss = {
+    getSheetByName: n => sheets[n] || null,
+    insertSheet: n => (sheets[n] = new Sheet(n, []))
+  };
+
+  function norm(v) {
+    if (v && v.title) return { title: v.title.map(t => ({ plain_text: t.text ? t.text.content : t.plain_text, text: t.text })) };
+    if (v && v.rich_text) return { rich_text: v.rich_text.map(t => ({ plain_text: t.text ? t.text.content : t.plain_text, text: t.text })) };
+    return v;
+  }
+  function addPage(db, properties) {
+    const id = ('0000000000000000' + (++notion.seq).toString(16)).slice(-8) + 'aaaabbbbccccdddd00000000'.slice(0, 24);
+    const p = { id: id, url: 'https://www.notion.so/' + id, db: db, last_edited_time: new Date().toISOString(), properties: {} };
+    Object.keys(properties).forEach(k => { p.properties[k] = norm(properties[k]); });
+    notion.pages[id] = p;
+    return p;
+  }
+  notion.addPage = addPage;
+  function matches(p, f) {
+    if (!f) return true;
+    if (f.or) return f.or.some(x => matches(p, x));
+    if (f.and) return f.and.every(x => matches(p, x));
+    if (f.status) { const s = p.properties[f.property]; return !!(s && s.status && s.status.name === f.status.equals); }
+    return true;
+  }
+  const UrlFetchApp = {
+    fetch(url, o) {
+      const pathPart = url.replace('https://api.notion.com/v1', '');
+      const body = o.payload ? JSON.parse(o.payload) : null;
+      notion.calls.push({ method: o.method, path: pathPart, body });
+      let code = 200, out = {};
+      let m;
+      if ((m = pathPart.match(/^\/databases\/([0-9a-f]+)\/query$/))) {
+        const all = Object.values(notion.pages).filter(p => p.db === m[1] && matches(p, body && body.filter));
+        out = { results: JSON.parse(JSON.stringify(all)), has_more: false };
+      } else if ((m = pathPart.match(/^\/databases\/([0-9a-f]+)$/))) {
+        out = { id: m[1], properties: { 'Quote key': {} } };
+      } else if (pathPart === '/pages' && o.method === 'post') {
+        out = addPage(body.parent.database_id, body.properties);
+      } else if ((m = pathPart.match(/^\/pages\/([0-9a-f-]+)$/))) {
+        const id = m[1].replace(/-/g, '');
+        const p = notion.pages[id] || notion.pages[Object.keys(notion.pages).find(k => k.replace(/-/g, '') === id)];
+        if (!p) { code = 404; out = { message: 'not found' }; }
+        else {
+          if (o.method === 'patch') Object.keys(body.properties).forEach(k => { p.properties[k] = norm(body.properties[k]); });
+          out = p;
+        }
+      }
+      const text = JSON.stringify(out);
+      return { getResponseCode: () => code, getContentText: () => text };
+    }
+  };
+  function pad(n) { return ('0' + n).slice(-2); }
+  const g = {
+    console,
+    Logger: { log() {} },
+    SpreadsheetApp: { getActive: () => ss },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
+    CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+    ContentService: { createTextOutput: s => ({ setMimeType() { return this; }, getContent: () => s }), MimeType: { JSON: 'json' } },
+    Utilities: {
+      sleep() {},
+      formatDate(d, tz, fmt) {
+        const s = new Date(d.getTime()); // tests run with TZ=Australia/Brisbane
+        const iso = s.getFullYear() + '-' + pad(s.getMonth() + 1) + '-' + pad(s.getDate());
+        return fmt === 'yyyy-MM-dd' ? iso : iso;
+      }
+    },
+    UrlFetchApp,
+    ScriptApp: {
+      getProjectTriggers: () => triggers.slice(),
+      deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1),
+      newTrigger: fn => { const t = { fn, getHandlerFunction: () => fn }; const b = { timeBased: () => b, everyMinutes: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, inTimezone: () => b, create: () => { triggers.push(t); return t; } }; return b; }
+    },
+    CalendarApp: {
+      getCalendarById: () => ({
+        getEvents: () => events.map(e => ({
+          getTitle: () => e.title, isAllDayEvent: () => true,
+          getAllDayStartDate: () => new Date(e.start + 'T00:00:00'),
+          getAllDayEndDate: () => { const d = new Date(e.end + 'T00:00:00'); d.setDate(d.getDate() + 1); return d; }
+        }))
+      })
+    }
+  };
+  const ctx = vm.createContext(g);
+  ['PoxitCrmSync.gs', 'PoxitCrmBackfill.gs', 'PoxitCrmDaily.gs', 'PoxitCrmApi.gs'].forEach(f => {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', f), 'utf8'), ctx, { filename: f });
+  });
+  return { ctx, notion, props, sheets, triggers, run: code => vm.runInContext(code, ctx) };
+}
+
+const CLIENTS = '428d7092f2e7819b928bf42eb99627d5';
+const OUTBOX = '435d7092f2e781bc8fe0fa2b83f9e1e4';
+const rt = s => ({ rich_text: s ? [{ text: { content: s } }] : [] });
+const title = s => ({ title: [{ text: { content: s } }] });
+
+/** A Sheet1 row in the newest format (A..Q). */
+function newRow(key, name, saved, ref, inc, extra) {
+  extra = extra || {};
+  const ex = Math.round(inc / 1.1 * 100) / 100;
+  const snap = { exGst: ex, incGst: inc, lines: [{ category: extra.category || 'Epoxy Floor System', desc: 'Flake · 40m²', amount: ex }],
+    client: { name: name, phone: extra.phone || '', email: extra.email || '', address: extra.address || '1 Test St', suburb: extra.suburb || 'Testville' } };
+  return [key, name, '1 Test St', ex, saved, ref, '', 'Company', extra.location || 'Internal', ex, inc, JSON.stringify(snap),
+    extra.pdf || '', extra.pdfDate || '', '', '', ''];
+}
+/** An older row: snapshot in column G ("state" format), no H..Q. */
+function stateRow(key, name, saved, ref, ex, extra) {
+  extra = extra || {};
+  const parts = name.split(' ');
+  const st = { state: { client: { first: parts[0], last: parts.slice(1).join(' '), phone: extra.phone || '', email: extra.email || '', address: '2 Old Rd', suburb: 'Oldtown', location: 'External' },
+    services: { epoxy: true }, epoxyZones: [{ sys: 'Flake External', area: 30 }], cracks: [{ lm: 5, qty: 1 }] } };
+  return [key, name, '2 Old Rd', ex, saved, ref, JSON.stringify(st)];
+}
+const INV_HEAD = ['Invoice No', 'Quote Ref', 'Quote Key', 'Client', 'Type', 'Invoice Date', 'Job Total (inc GST)', 'Amount Due (inc GST)', 'GST In Amount Due', 'Paid', 'Paid Date', 'Source', 'Entity', 'File ID', 'Link', 'Progress No', 'Paid On Time', 'Early Payment Discount', 'Void'];
+function inv(no, key, type, date, total, due, paid, voided) {
+  return [no, '', key, '', type, date, String(total), String(due), '', paid ? 'TRUE' : 'FALSE', '', '', 'Company', '', '', '', 'FALSE', '', voided ? 'TRUE' : ''];
+}
+function clientPage(w, p) {
+  const props = { 'Client': title(p.name), 'Stage': { status: { name: p.stage || 'Quoted' } }, 'Quote key': rt(p.keys || ''), 'Quote ref': rt(p.refs || ''),
+    'Services': rt(p.services || ''), 'Job address': rt(p.address || ''), 'Suburb': rt(p.suburb || ''), 'Notes': rt(p.notes || ''),
+    'Phone': { phone_number: p.phone || null }, 'Email': { email: p.email || null }, 'Location': { select: p.location ? { name: p.location } : null },
+    'Quote PDF': { url: p.pdf || null }, 'Do not contact': { checkbox: !!p.dnc }, 'Talk often': { checkbox: !!p.talkOften },
+    'Contract signed': { checkbox: !!p.contract }, 'Deposit paid': { checkbox: !!p.deposit }, 'Final paid': { checkbox: !!p.finalPaid },
+    'Care Plan': { checkbox: !!p.carePlan }, 'Review': { select: p.review ? { name: p.review } : null },
+    'Quote total inc GST': { number: p.total || null }, 'Final invoice': rt(p.finalInvoice || ''), 'Deposit invoice': rt(''),
+    'Job date': { date: p.job ? { start: p.job[0], end: p.job[1] || null } : null },
+    'Next follow up': { date: p.next ? { start: p.next } : null }, 'Quote sent': { date: p.sent ? { start: p.sent } : null },
+    'Care Plan check in': { date: p.care ? { start: p.care } : null }, 'Job type': { multi_select: (p.types || []).map(n => ({ name: n })) },
+    'Photos folder': { url: p.photos || null }, 'Won date': { date: null }, 'First contact': { date: null } };
+  return w.notion.addPage(CLIENTS, props);
+}
+const clientsOf = w => Object.values(w.notion.pages).filter(p => p.db === CLIENTS);
+const outboxOf = w => Object.values(w.notion.pages).filter(p => p.db === OUTBOX);
+const text = (p, k) => ((p.properties[k] || {}).rich_text || []).map(t => t.plain_text).join('');
+const titleOf = p => (p.properties.Client.title || []).map(t => t.plain_text).join('');
+const hasDash = s => /[-‒–—―]/.test(s);
+
+/* ================================================================== 1. quote sync (PoxitCrmSync.gs) */
+(function syncTests() {
+  const w = makeWorld({ props: { CRM_SYNC_FROM: '01/12/2026' }, sheets: {
+    Sheet1: [
+      newRow('PXT-1796000000001', 'Alex Sample', '2/12/2026 09:00', 'PXT-2026-200', 1100, { phone: '0400000001', pdf: 'https://drive.google.com/a', pdfDate: '02/12/2026' }),
+      newRow('PXT-1796000000002', 'Alex Sample', '2/12/2026 09:05', 'PXT-2026-200', 2200, { phone: '0400000001' }), // same ref, different key
+      newRow('PXT-1796000000001', 'Alex Sample', '3/12/2026 10:00', 'PXT-2026-200', 1320, { phone: '0400000001', pdf: 'https://drive.google.com/a2', pdfDate: '03/12/2026' }), // re-save
+      newRow('PXT-1796000000003', 'Rosemary Test', '3/12/2026 10:00', 'PXT-2026-201', 990),
+      newRow('PXT-1796000000004', 'Unnamed Quote', '3/12/2026 10:00', 'PXT-2026-202', 990),
+      newRow('PXT-1796000000005', 'Tiny Quote', '3/12/2026 10:00', 'PXT-2026-203', 11.55),
+      newRow('PXT-1780000000006', 'Old Timer', '1/6/2026 10:00', 'PXT-2026-001', 5000)
+    ],
+    Invoices: [INV_HEAD,
+      inv('INV-2026-300', 'PXT-1796000000001', 'Deposit', '4/12/2026', 1320, 132, true),
+      inv('INV-2026-301', 'PXT-1796000000001', 'Final', '5/12/2026', 1320, 1188, false),
+      inv('INV-2026-302', 'VOID', 'Void', '5/12/2026', 1320, 1188, false, true)]
+  } });
+  const r1 = w.run('PXC_syncAll()');
+  const rows = clientsOf(w);
+  ok(rows.length === 1, 'sync: one row for the client (two keys share a ref, deduped on KEY, both kept)');
+  const p = rows[0];
+  ok(text(p, 'Quote key').split(', ').sort().join() === 'PXT-1796000000001,PXT-1796000000002', 'sync: both quote keys on the row');
+  ok(p.properties['Quote total inc GST'].number === 2200 || p.properties['Quote total inc GST'].number === 1320, 'sync: totals follow a quote on the row');
+  ok(text(p, 'Services').indexOf('$1320.00') >= 0, 'sync: a re-saved key uses its newest save ($1,320 not $1,100)');
+  ok(!rows.some(x => /rosemary/i.test(titleOf(x))), 'sync: Rosemary never loaded');
+  ok(!rows.some(x => /unnamed|tiny|old timer/i.test(titleOf(x))), 'sync: unnamed, under $50 and pre CRM_SYNC_FROM quotes skipped');
+  ok(p.properties['Deposit paid'].checkbox === true, 'sync: deposit Paid tick copied from the Invoices tab');
+  ok((p.properties['Final paid'] || {}).checkbox !== true, 'sync: unpaid final not ticked');
+  ok(text(p, 'Final invoice') === 'INV-2026-301 $1188.00 (not paid)', 'sync: final invoice text written, Void row ignored');
+  const calls = w.notion.calls.length;
+  w.run('PXC_syncAll()');
+  const writes = w.notion.calls.slice(calls).filter(c => c.method !== 'post' || c.path === '/pages').filter(c => c.method === 'patch' || c.path === '/pages');
+  ok(writes.length === 0, 'sync: second run writes nothing (idempotent)');
+  p.properties['Stage'] = { status: { name: 'Booked' } };
+  ok(w.run('PXC_mergeProps_')(p, Object.assign({}, w.run('PXC_latestQuotes_')(w.sheets.Sheet1.getDataRange().getValues(), null)[0], { inc: 9999, ex: 9090 }))['Quote total inc GST'] === undefined,
+    'sync: a Booked row never has its totals changed');
+  ok(w.run('PXC_canOverwrite_')('Dom typed this note', 'INV-2026-301 $1188.00 (not paid)') === false, 'sync: never overwrites invoice notes Dom typed');
+})();
+
+/* ================================================================== 2. backfill (PoxitCrmBackfill.gs) */
+(function backfillTests() {
+  const sheet = [
+    stateRow('PXT-1780000000101', 'Casey Old', '1/6/2026', 'PXT-2026-010', 4000, { phone: '0411000101' }),
+    stateRow('PXT-1780000000102', 'Casey Old', '2/6/2026', 'PXT-2026-010', 4200, { phone: '0411000101' }),          // same ref, another key
+    stateRow('PXT-1780000000101', 'Casey Old', '3/6/2026', 'PXT-2026-010', 4100, { phone: '0411000101' }),          // re-save of 101
+    stateRow('PXT-1790000000201', 'Casey Old', '10/10/2026', 'PXT-2026-090', 900, { phone: '0411000101' }),         // months later: new row
+    stateRow('PXT-1781000000301', 'Jamie Done', '10/6/2026', 'PXT-2026-020', 5000, { phone: '0411000301' }),
+    stateRow('PXT-1782000000401', 'Taylor Paid', '20/6/2026', 'PXT-2026-030', 3000, { phone: '0411000401' }),
+    newRow('PXT-1795000000501', 'Morgan New', '20/11/2026 09:00', 'PXT-2026-140', 3300, { phone: '0411000501', pdf: 'https://drive.google.com/m', pdfDate: '20/11/2026' }),
+    newRow('PXT-1795000000601', 'Riley Lead', '21/11/2026 09:00', 'PXT-2026-141', 3300, { phone: '0411000601' }),
+    newRow('PXT-1795000000701', 'Existing Person', '22/11/2026 09:00', 'PXT-2026-142', 5500, { phone: '0411000701', email: 'existing@example.com', suburb: 'Fillme' }),
+    newRow('PXT-1795000000702', 'Existing Person', '28/11/2026 09:00', 'PXT-2026-143', 6600, { phone: '0411000701' }), // close in time: attaches
+    stateRow('PXT-1785000000801', 'Rosemary Person', '1/8/2026', 'PXT-2026-050', 3000, { phone: '0411000801' }),
+    stateRow('PXT-1785000000901', 'Unnamed Quote', '1/8/2026', 'PXT-2026-051', 3000),
+    stateRow('PXT-1785000000902', 'Small Fry', '1/8/2026', 'PXT-2026-052', 10),
+    stateRow('PXT-1783000001001', 'Pat Voided', '1/7/2026', 'PXT-2026-060', 2000, { phone: '0411001001' })
+  ];
+  const invoices = [INV_HEAD,
+    inv('INV-2026-400', 'PXT-1782000000401', 'Deposit', '25/6/2026', 3300, 1650, true),
+    inv('INV-2026-401', 'PXT-1782000000401', 'Final', '1/7/2026', 3300, 1650, true),
+    inv('INV-2026-402', 'PXT-1783000001001', 'Final', '2/7/2026', 2200, 2200, false, true)];
+  const jobs = [['ID', 'Payload', 'Status', 'Customer', 'ScheduledDate', 'CreatedAt'],
+    ['j1', JSON.stringify({ customerName: 'Jamie Done', phone: '+61 411 000 301', scheduledDate: '2026-06-20' }), 'Completed', 'Jamie Done', '2026-06-20', '']];
+  const w = makeWorld({ sheets: { Sheet1: sheet, Invoices: invoices, Jobs: jobs } });
+  const existing = clientPage(w, { name: 'Existing Person', stage: 'Booked', keys: 'PXT-1795000000701', refs: 'PXT-2026-142', email: 'existing@example.com', total: 5500, notes: 'Dom notes' });
+
+  const plan = w.run('PXB_dryRun()');
+  ok(clientsOf(w).length === 1, 'backfill: dry run writes nothing to Notion');
+  ok(plan.uniqueKeys === 11 && plan.skippedUnnamed === 1 && plan.skippedSmall === 1, 'backfill: 11 usable keys, unnamed and under $50 skipped (' + JSON.stringify(plan) + ')');
+
+  const stats = w.run('PXB_run()');
+  const rows = clientsOf(w);
+  const byName = n => rows.filter(p => titleOf(p) === n);
+  ok(byName('Casey Old').length === 2, 'backfill: June quotes and the October quote become two rows (more than 45 days apart)');
+  const casey = byName('Casey Old').find(p => /PXT-1780000000101/.test(text(p, 'Quote key')));
+  ok(text(casey, 'Quote key').split(', ').sort().join(', ') === 'PXT-1780000000101, PXT-1780000000102', 'backfill: deduped on KEY (two keys share ref PXT-2026-010, both kept once)');
+  ok(text(casey, 'Services').indexOf('$4510.00') >= 0, 'backfill: a re-saved key uses its newest save');
+  ok(casey.properties.Stage.status.name === 'Quoted' && /Left at Quoted/.test(text(casey, 'Notes')), 'backfill: old quote with no evidence is Quoted with a note why');
+  const jamie = byName('Jamie Done')[0];
+  ok(jamie.properties.Stage.status.name === 'Done' && jamie.properties['Job date'].date.start === '2026-06-20', 'backfill: Completed job tracker entry makes it Done with the job date');
+  ok(jamie.properties['Care Plan check in'].date.start === '2027-06-20', 'backfill: Done row gets a Care Plan check in 12 months on');
+  const taylor = byName('Taylor Paid')[0];
+  ok(taylor.properties.Stage.status.name === 'Done' && taylor.properties['Final paid'].checkbox === true && taylor.properties['Deposit paid'].checkbox === true, 'backfill: final ticked Paid makes it Done with both paid ticks');
+  ok(byName('Morgan New')[0].properties.Stage.status.name === 'Quoted' && !!byName('Morgan New')[0].properties['Quote sent'], 'backfill: quote PDF on file makes it Quoted with a sent date');
+  ok(byName('Riley Lead')[0].properties.Stage.status.name === 'Lead', 'backfill: newer quote with no PDF is a Lead');
+  const pat = byName('Pat Voided')[0];
+  ok(pat.properties.Stage.status.name === 'Quoted' && !text(pat, 'Final invoice'), 'backfill: Void invoices are ignored');
+  const ex = w.notion.pages[existing.id];
+  ok(byName('Existing Person').length === 1 && text(ex, 'Quote key') === 'PXT-1795000000701, PXT-1795000000702', 'backfill: a close new quote attaches to the existing row');
+  ok(ex.properties.Stage.status.name === 'Booked' && ex.properties['Quote total inc GST'].number === 5500 && text(ex, 'Notes') === 'Dom notes', 'backfill: existing stage, totals and notes untouched');
+  ok(ex.properties.Phone.phone_number === '0411000701' && text(ex, 'Suburb') === 'Fillme', 'backfill: blank phone and suburb filled');
+  const rose = rows.filter(p => /rosemary/i.test(titleOf(p)));
+  ok(rose.length === 1 && rose[0].properties['Do not contact'].checkbox === true && !rose[0].properties.Phone && !text(rose[0], 'Quote key'),
+    'backfill: Rosemary recorded only as a name with Do not contact');
+  ok(stats.newRows === 7, 'backfill: 7 new job rows (' + stats.newRows + ')');
+
+  const before = JSON.stringify(w.notion.pages);
+  const calls = w.notion.calls.length;
+  const again = w.run('PXB_run()');
+  const writes = w.notion.calls.slice(calls).filter(c => c.method === 'patch' || c.path === '/pages');
+  ok(writes.length === 0 && JSON.stringify(w.notion.pages) === before, 'backfill: second run changes nothing (' + JSON.stringify(again) + ')');
+
+  // The 10 minute sync leaves backfilled rows alone (they're older than CRM_SYNC_FROM).
+  w.props.CRM_SYNC_FROM = '01/12/2026';
+  const c2 = w.notion.calls.length;
+  w.sheets.Invoices = w.sheets.Invoices; // unchanged
+  w.run('PXC_syncAll()');
+  const syncWrites = w.notion.calls.slice(c2).filter(c => c.method === 'patch' || c.path === '/pages');
+  ok(syncWrites.length === 0, 'backfill + sync: the live sync makes no changes after a backfill');
+})();
+
+/* ================================================================== 3. daily Outbox drafts (PoxitCrmDaily.gs) */
+function dailyWorld(pages, invRows, events, props) {
+  const w = makeWorld({ sheets: { Sheet1: [], Invoices: [INV_HEAD].concat(invRows || []) }, events: events || [], props: props || {} });
+  pages.forEach(p => clientPage(w, p));
+  return w;
+}
+function planFor(w, today, settings) {
+  const invoices = w.run('PXD_invoiceList_')(w.sheets.Invoices.getDataRange().getValues());
+  const outbox = outboxOf(w).map(p => ({ why: text(p, 'Why flagged'), status: p.properties.Status.status.name, sendOn: p.properties['Send on'].date.start }));
+  return w.run('PXD_plan_')({ pages: JSON.parse(JSON.stringify(clientsOf(w))), invoices, events: [], outbox, today, settings: Object.assign({ followUps: false, payDays: 3, gateDays: 5 }, settings || {}) });
+}
+
+(function dailyTests() {
+  // Payment reminders
+  const pay = dailyWorld([
+    { name: 'Lee Payer', stage: 'Done', keys: 'PXT-1796000001001', phone: '0400 100 100', job: ['2026-12-08', '2026-12-10'], total: 4400 },
+    { name: 'Sam Small', stage: 'Booked', keys: 'PXT-1796000001002', phone: '0400 100 200', job: ['2026-12-09'], total: 990 },
+    { name: 'Held Client', stage: 'Done', keys: 'PXT-1796000001003', phone: '0400 100 300', job: ['2026-12-05', '2026-12-06'], next: '2026-12-21', total: 3100 },
+    { name: 'No Date', stage: 'Done', keys: 'PXT-1796000001004', phone: '0400 100 400', total: 500 },
+    { name: 'Gone Lost', stage: 'Lost', keys: 'PXT-1796000001005', phone: '0400 100 500', job: ['2026-12-01'] },
+    { name: 'Quiet Person', stage: 'Done', keys: 'PXT-1796000001006', phone: '0400 100 600', job: ['2026-12-01'], dnc: true },
+    { name: 'Rosemary Anyone', stage: 'Done', keys: 'PXT-1796000001007', phone: '0400 100 700', job: ['2026-12-01'] },
+    { name: 'Paid Up', stage: 'Done', keys: 'PXT-1796000001008', phone: '0400 100 800', job: ['2026-12-01'] }
+  ], [
+    inv('INV-2026-500', 'PXT-1796000001001', 'Final', '10/12/2026', 4400, 4000, false),
+    inv('INV-2026-501', 'PXT-1796000001002', 'Final', '9/12/2026', 990, 990, false),
+    inv('INV-2026-502', 'PXT-1796000001003', 'Final', '7/12/2026', 3100, 1550, false),
+    inv('INV-2026-503', 'PXT-1796000001004', 'Final', '1/12/2026', 500, 500, false),
+    inv('INV-2026-504', 'PXT-1796000001005', 'Final', '1/12/2026', 500, 500, false),
+    inv('INV-2026-505', 'PXT-1796000001006', 'Final', '1/12/2026', 500, 500, false),
+    inv('INV-2026-506', 'PXT-1796000001007', 'Final', '1/12/2026', 500, 500, false),
+    inv('INV-2026-507', 'PXT-1796000001008', 'Final', '1/12/2026', 500, 500, true),
+    inv('INV-2026-508', 'PXT-1796000001001', 'Void', '1/12/2026', 500, 500, false, true)
+  ]);
+  let plan = planFor(pay, '2026-12-12');
+  ok(!plan.drafts.some(d => d.client === 'Lee Payer'), 'pay: no reminder before last day + 3 (10 Dec + 3 = 13 Dec)');
+  plan = planFor(pay, '2026-12-13');
+  const lee = plan.drafts.find(d => d.client === 'Lee Payer');
+  ok(!!lee && lee.type === 'Payment reminder', 'pay: reminder on last day + 3');
+  ok(lee && /invoice 500 for \$4,000\.00/.test(lee.text), 'pay: text has the invoice and the full amount in AUD');
+  ok(lee && /closed at 11:59pm 10 Dec, so the full amount is due/.test(lee.why), 'pay: $3,000+ contract notes the early payment discount has closed');
+  ok(lee && !/INV-2026-508/.test(lee.why), 'pay: void invoice ignored');
+  const sam = plan.drafts.find(d => d.client === 'Sam Small');
+  ok(!!sam && !/early payment/i.test(sam.why), 'pay: under $3,000 has no early payment note');
+  ok(!plan.drafts.some(d => d.client === 'Held Client') && plan.held.some(h => /Held Client/.test(h)), 'pay: future Next follow up holds the reminder');
+  ok(planFor(pay, '2026-12-21').drafts.some(d => d.client === 'Held Client'), 'pay: reminder drafts once the hold date arrives');
+  ok(!planFor(pay, '2026-12-10').drafts.some(d => d.client === 'No Date'), 'pay: no job date waits for invoice date + 7 + 3');
+  ok(planFor(pay, '2026-12-11').drafts.some(d => d.client === 'No Date'), 'pay: no job date reminder on invoice date + 10');
+  ok(!plan.drafts.some(d => /Gone Lost|Quiet Person|Rosemary|Paid Up/.test(d.client)), 'pay: Lost, Do not contact, Rosemary and paid rows never drafted');
+
+  // Write drafts, then make sure nothing repeats.
+  pay.run('PXD_run'); // load
+  const ctxToday = '2026-12-13';
+  plan.drafts.forEach(d => pay.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, d, ctxToday));
+  const ob = outboxOf(pay);
+  ok(ob.length === plan.drafts.length && ob.every(p => p.properties.Status.status.name === 'Drafted'), 'outbox: drafts written with Status Drafted, never Approved or Sent');
+  ok(ob.every(p => p.properties.Client.relation[0].id), 'outbox: every draft links its client row');
+  ok(planFor(pay, '2026-12-13').drafts.filter(d => d.type === 'Payment reminder' && /Lee|Sam/.test(d.client)).length === 0, 'outbox: same day rerun drafts nothing again');
+  ok(planFor(pay, '2026-12-25').drafts.filter(d => /Lee|Sam/.test(d.client)).length === 0, 'outbox: still Drafted, so no second reminder');
+  ob.forEach(p => { p.properties.Status = { status: { name: 'Sent' } }; });
+  ok(planFor(pay, '2026-12-17').drafts.filter(d => /Lee Payer/.test(d.client)).length === 0, 'outbox: sent 4 days ago, no repeat yet');
+  ok(planFor(pay, '2026-12-20').drafts.filter(d => /Lee Payer/.test(d.client)).length === 1, 'outbox: sent 7 days ago and still unpaid, one new reminder');
+
+  // Contract and deposit check, review, Care Plan, follow ups
+  const life = dailyWorld([
+    { name: 'Gate Both', stage: 'Quoted', keys: 'PXT-1796000002001', phone: '0400 200 100', job: ['2026-12-21', '2026-12-23'] },
+    { name: 'Gate Contract', stage: 'Quoted', keys: 'PXT-1796000002002', phone: '0400 200 200', job: ['2026-12-20'], deposit: true },
+    { name: 'Gate Clear', stage: 'Booked', keys: 'PXT-1796000002003', phone: '0400 200 300', job: ['2026-12-19'], deposit: true, contract: true },
+    { name: 'Review Yes', stage: 'Booked', keys: 'PXT-1796000002004', phone: '0400 200 400', job: ['2026-12-14', '2026-12-16'], review: 'Approved', types: ['Flake'], photos: 'https://drive.google.com/folder/x', contract: true, deposit: true },
+    { name: 'Review Not Asked', stage: 'Booked', keys: 'PXT-1796000002005', phone: '0400 200 500', job: ['2026-12-16'], contract: true, deposit: true },
+    { name: 'Care Due', stage: 'Done', keys: 'PXT-1796000002006', phone: '0400 200 600', job: ['2025-12-10', '2025-12-12'], types: ['Grind and seal'], talkOften: true },
+    { name: 'Care Signed', stage: 'Done', keys: 'PXT-1796000002007', phone: '0400 200 700', job: ['2025-12-10'], carePlan: true },
+    { name: 'Follow Me', stage: 'Quoted', keys: 'PXT-1796000002008', phone: '0400 200 800', sent: '2026-12-05', types: ['Epoxy'] },
+    { name: 'Acme Gym (Jo Smith)', stage: 'Quoted', keys: 'PXT-1796000002009', sent: '2026-12-06' },
+    { name: 'Rosemary Again', stage: 'Quoted', keys: 'PXT-1796000002010', phone: '0400 200 900', job: ['2026-12-18'] }
+  ], [inv('INV-2026-600', 'PXT-1796000002001', 'Deposit', '10/12/2026', 4400, 440, false)]);
+  plan = planFor(life, '2026-12-15');
+  ok(!plan.drafts.some(d => d.client === 'Gate Both'), 'gate: not drafted more than 5 days before the start');
+  plan = planFor(life, '2026-12-16');
+  const both = plan.drafts.find(d => d.client === 'Gate Both');
+  ok(!!both && /signed Work Contract back and the deposit \(\$440\.00\)/.test(both.text), 'gate: 5 days out asks for contract and deposit');
+  const con = plan.drafts.find(d => d.client === 'Gate Contract');
+  ok(!!con && /signed Work Contract back/.test(con.text) && !/deposit \(/.test(con.text), 'gate: deposit paid, asks only for the contract');
+  ok(!plan.drafts.some(d => d.client === 'Gate Clear'), 'gate: contract and deposit in, nothing drafted');
+  ok(!plan.drafts.some(d => /Rosemary/.test(d.client)), 'gate: never Rosemary');
+  const rev = plan.drafts.find(d => d.client === 'Review Yes');
+  ok(!!rev && rev.type === 'Review request' && /g\.page\/r\/CeyLbkWqNQ_hEBM\/review/.test(rev.text) && /flake floor/.test(rev.text), 'review: drafted on the completion day for an Approved client with the review link');
+  ok(rev && rev.photo === 'https://drive.google.com/folder/x', 'review: photo link from the job card attached');
+  ok(!plan.drafts.some(d => d.client === 'Review Not Asked') && plan.notes.some(n => /Review Not Asked/.test(n)), 'review: not Approved means no draft, just a note for Dom');
+  ok(!planFor(life, '2026-12-15').drafts.some(d => d.client === 'Review Yes'), 'review: not drafted before the job finishes');
+  const care = plan.drafts.find(d => d.client === 'Care Due');
+  ok(!!care && care.type === 'Care Plan check in' && /^Hi Care, It's been 12 months/.test(care.text.replace("Hi Care, it", 'Hi Care, It')), 'care: check in at 12 months; Talk often skips the intro');
+  ok(!plan.drafts.some(d => d.client === 'Care Signed'), 'care: already on a Care Plan, nothing drafted');
+  ok(!plan.drafts.some(d => d.type === 'Quote follow up') && plan.held.some(h => /Follow Me/.test(h)), 'follow ups: OFF by default, only listed as held');
+  const on = planFor(life, '2026-12-16', { followUps: true });
+  const fol = on.drafts.find(d => d.client === 'Follow Me');
+  ok(!!fol && /Your quote for the epoxy floor is ready to go/.test(fol.text) && /Dom here from Poxit Flooring/.test(fol.text), 'follow ups: when switched on, drafts a re invite with the intro');
+  const ks = on.drafts.find(d => /Acme Gym/.test(d.client));
+  ok(!!ks && /^Hi Jo,/.test(ks.text) && /No mobile on file/.test(ks.why), 'copy: business row greets the person in brackets; no mobile is flagged');
+
+  // Copy rules over every draft
+  const all = planFor(pay, '2026-12-13').drafts.concat(on.drafts, planFor(pay, '2026-12-21').drafts);
+  ok(all.length >= 8, 'copy: checked ' + all.length + ' drafts');
+  ok(all.every(d => !hasDash(d.text)), 'copy: no hyphens or dashes in any client text');
+  ok(all.every(d => !/sorry|apolog|best price/i.test(d.text)), 'copy: no apologising, no "best price"');
+  ok(all.every(d => !/bsb|account number|acc no|tfn|api key/i.test(d.text)), 'copy: no bank details, TFN or keys in any text');
+  ok(all.every(d => /Thanks, Dom|Cheers, Dom/.test(d.text)), 'copy: every text signs off as Dom');
+  ok(w2names(), 'copy: first names worked out from row titles');
+  function w2names() {
+    const f = life.run('PXD_firstName_');
+    return f('Chris and Dana Sample') === 'Chris and Dana' && f('Acme Gym (Jo Smith)') === 'Jo' &&
+      f('Kim Test (Shiny Detailing)') === 'Kim' && f('Pet Rescue League QLD (Max Ford)') === 'Max' &&
+      f('Omar') === 'Omar' && f("B's Diner (Ivy Chen)") === 'Ivy';
+  }
+
+  // Calendar is the source of truth for dates when an event matches.
+  const cal = dailyWorld([{ name: 'Robin Calendar', stage: 'Done', keys: 'PXT-1796000003001', phone: '0400 300 100', job: ['2026-12-01', '2026-12-02'] }],
+    [inv('INV-2026-700', 'PXT-1796000003001', 'Final', '2/12/2026', 1000, 1000, false)]);
+  const dates = cal.run('PXD_jobDates_')(clientsOf(cal)[0], [{ title: 'Robin Calendar flake garage', start: '2026-12-03', end: '2026-12-05' }], '2026-12-06');
+  ok(dates.source === 'calendar' && dates.end === '2026-12-05' && dates.moved === true, 'calendar: matching event overrides the CRM job date');
+  const p2 = cal.run('PXD_plan_')({ pages: clientsOf(cal), invoices: cal.run('PXD_invoiceList_')(cal.sheets.Invoices.getDataRange().getValues()),
+    events: [{ title: 'Robin Calendar flake garage', start: '2026-12-03', end: '2026-12-05' }], outbox: [], today: '2026-12-07', settings: {} });
+  ok(p2.drafts.length === 0, 'calendar: reminder waits for the calendar last day + 3 (5 Dec + 3 = 8 Dec)');
+
+  // End to end through Apps Script entry points
+  const e2e = dailyWorld([{ name: 'Lee Payer', stage: 'Done', keys: 'PXT-1796000001001', phone: '0400 100 100', total: 4400 }],
+    [inv('INV-2026-500', 'PXT-1796000001001', 'Final', '10/12/2026', 4400, 4000, false)],
+    [{ title: 'Lee Payer garage', start: '2026-01-05', end: '2026-01-06' }]);
+  const dry = e2e.run('PXD_dryRun()');
+  ok(outboxOf(e2e).length === 0 && e2e.sheets['CRM Sync'].rows.some(r => /would draft/.test(r[1])), 'e2e: PXD_dryRun writes nothing, logs what it would draft (' + JSON.stringify(dry) + ')');
+  const msg = e2e.run('PXD_setup()');
+  ok(e2e.triggers.filter(t => t.fn === 'PXD_run').length === 1 && /OFF/.test(msg), 'e2e: setup installs one daily trigger and reports follow ups OFF');
+  e2e.run('PXD_setup()');
+  ok(e2e.triggers.filter(t => t.fn === 'PXD_run').length === 1, 'e2e: running setup twice still leaves one trigger');
+})();
+
+/* ================================================================== 4. phone app API (PoxitCrmApi.gs) */
+(function apiTests() {
+  const w = makeWorld({ sheets: {} });
+  const post = b => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify(b) } }).getContent());
+  const job = clientPage(w, { name: 'Api Person', stage: 'Quoted', keys: 'PXT-1796000004001', phone: '0400 400 100' });
+  job.properties['First contact'] = { date: { start: '2026-06-01' } };
+  job.properties['Care Plan check in'] = { date: { start: '2027-06-01' } };
+  ok(post({ pin: 'nope', action: 'list' }).code === 'pin', 'api: wrong PIN refused');
+  const list = post({ pin: '246810', action: 'list' });
+  ok(list.status === 'ok' && list.jobs.length === 1 && list.jobs[0].firstContact.start === '2026-06-01' && list.jobs[0].careCheckIn.start === '2027-06-01', 'api: list returns First contact and Care Plan check in');
+  const booked = post({ pin: '246810', action: 'update', id: job.id, changes: { stage: 'Booked' } });
+  ok(booked.code === 'booking', 'api: can\'t book without contract and deposit');
+  ok(post({ pin: '246810', action: 'update', id: job.id, changes: { depositPaid: true } }).job.depositPaid === false, 'api: the app can\'t tick Deposit paid');
+  ok(post({ pin: '246810', action: 'update', id: job.id, changes: { firstContact: { start: '2020-01-01' } } }).job.firstContact.start === '2026-06-01', 'api: First contact is read only');
+  ok(post({ pin: '246810', action: 'update', id: job.id, changes: { careCheckIn: { start: '2027-07-01' } } }).job.careCheckIn.start === '2027-07-01', 'api: Care Plan check in can be changed');
+  const rose = post({ pin: '246810', action: 'create', fields: { client: 'Rosemary Somebody' } });
+  ok(rose.job.doNotContact === true, 'api: a new Rosemary row is Do not contact');
+  const dnc = clientPage(w, { name: 'Quiet One', dnc: true });
+  const ob = w.notion.addPage(OUTBOX, { 'Message': title('x'), 'Status': { status: { name: 'Drafted' } }, 'Client': { relation: [{ id: dnc.id }] }, 'Text': rt('hi'), 'Send on': { date: { start: '2026-12-14' } } });
+  ok(/Do not contact/.test(post({ pin: '246810', action: 'outboxSet', id: ob.id, status: 'Approved' }).message), 'api: can\'t approve a text to a Do not contact client');
+  ok(post({ pin: '246810', action: 'outboxSet', id: ob.id, status: 'Sent' }).status === 'error', 'api: the app can\'t mark anything Sent');
+})();
+
+console.log('\n' + passes + ' passed, ' + fails + ' failed');

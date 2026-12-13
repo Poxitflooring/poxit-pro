@@ -60,6 +60,8 @@ var CAPI_FIELDS = {
   photosFolder:  ['Photos folder', 'url'],
   review:        ['Review', 'select'],
   carePlan:      ['Care Plan', 'checkbox'],
+  careCheckIn:   ['Care Plan check in', 'date'],
+  firstContact:  ['First contact', 'date', 'ro'],
   doNotContact:  ['Do not contact', 'checkbox'],
   talkOften:     ['Talk often', 'checkbox'],
   lostReason:    ['Lost reason', 'select'],
