@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 988d781c41a6
+//  Pricing version: 4e291af6e460
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -725,11 +725,9 @@ function epoxyZoneBase(z) {
   if (a.xtopcoat) total += area * PRICE.addons.xtopcoat;
   if (a.glitter) total += area * PRICE.addons.glitter;
   if (a.fastcure) total += area * (PRICE.fastcure[a.fastcureCoats] || 40);
-  if (a.turnup) {
-    total += (a.turnupLm||0) * PRICE.addons.turnup;
-    if (a.silicone) total += (a.silicLm||0) * PRICE.addons.silicone;
-    if (a.coving) total += (a.covingLm||0) * PRICE.addons.coving;
-  }
+  if (a.turnup) total += (a.turnupLm||0) * PRICE.addons.turnup;
+  if (a.silicone) total += (a.silicLm||0) * PRICE.addons.silicone;
+  if (a.coving) total += (a.covingLm||0) * PRICE.addons.coving;
   if (a.border) total += (a.borderLm||0) * PRICE.addons.border;
   if (a.kickboard) total += (a.kickboardLm||0) * (PRICE.addons.kickboard||0);
   if (a.logo) total += parseFloat(a.logoType) || 0;
@@ -745,7 +743,7 @@ function benchtopTopUp(z, total) {
 }
 function epoxyHasExtras(z) {
   const a = (z && z.addons) || {};
-  return (a.turnup && (a.turnupLm > 0 || (a.coving && a.covingLm > 0) || (a.silicone && a.silicLm > 0))) || (a.border && a.borderLm > 0) ||
+  return (a.turnup && a.turnupLm > 0) || (a.coving && a.covingLm > 0) || (a.silicone && a.silicLm > 0) || (a.border && a.borderLm > 0) ||
     (a.kickboard && a.kickboardLm > 0) || !!a.logo || (a.stencil && a.stencilM2 > 0);
 }
 function coatList(z) {
@@ -788,8 +786,8 @@ function epoxyAddonsList(z) {
   if (a.glitter) list.push({ label:'Glitter in the Topcoat', price: area*PRICE.addons.glitter });
   if (a.fastcure) list.push({ label:'Fast-Cure Polyaspartic (' + a.fastcureCoats + ' Coat' + (a.fastcureCoats==='2'?'s':'') + ')', price: area*(PRICE.fastcure[a.fastcureCoats]||40) });
   if (a.turnup && a.turnupLm > 0) list.push({ label:'Turn-ups 100mm (' + a.turnupLm + 'lm)', price: a.turnupLm*PRICE.addons.turnup });
-  if (a.turnup && a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
-  if (a.turnup && a.coving && a.covingLm > 0) list.push({ label:'Coving (' + a.covingLm + 'lm)', price: a.covingLm*PRICE.addons.coving });
+  if (a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
+  if (a.coving && a.covingLm > 0) list.push({ label:'Coving (' + a.covingLm + 'lm)', price: a.covingLm*PRICE.addons.coving });
   if (a.border && a.borderLm > 0) list.push({ label:'Border/Banding (' + a.borderLm + 'lm)', price: a.borderLm*PRICE.addons.border });
   if (a.kickboard && a.kickboardLm > 0) list.push({ label:'Supply and fit kickboards with silicone bead on the top edge (' + a.kickboardLm + 'lm)', price: a.kickboardLm*(PRICE.addons.kickboard||0) });
   if (a.logo) list.push({ label:'Vinyl Logo — ' + (PRICE.logo[a.logoType]||'').split('—')[0].trim(), price: parseFloat(a.logoType)||0 });
@@ -2030,6 +2028,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '988d781c41a6', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '4e291af6e460', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

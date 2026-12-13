@@ -1550,11 +1550,11 @@ function epoxyAddonsHTML(i) {
       '<label class="toggle-switch"><input type="checkbox" ' + (a.turnup?'checked':'') + ' onchange="setA(' + i + ',\'turnup\',this.checked)"><span class="toggle-slider"></span></label></div>' +
       (a.turnup ? '<div style="padding-left:8px;">' +
         '<div class="field"><label>Turn-up Length (lm)</label><input type="number" value="' + a.turnupLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.turnupLm=parseFloat(this.value)||0;calcAll()"></div>' +
-        tgl(i,'silicone','Silicone Bead','+$' + PRICE.addons.silicone + '/lm',a.silicone) +
-        (a.silicone ? '<div class="field"><label>Silicone Length (lm)</label><input type="number" value="' + a.silicLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.silicLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
-        tgl(i,'coving','Coving (Epoxy/Sand Cove, standard)','+$' + PRICE.addons.coving + '/lm',a.coving) +
-        (a.coving ? '<div class="field"><label>Coving Length (lm)</label><input type="number" value="' + a.covingLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.covingLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
         '</div>' : '') +
+      tgl(i,'coving','Coving (Epoxy/Sand Cove, standard)','+$' + PRICE.addons.coving + '/lm',a.coving) +
+      (a.coving ? '<div class="field" style="padding-left:8px;"><label>Coving Length (lm)</label><input type="number" value="' + a.covingLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.covingLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
+      tgl(i,'silicone','Silicone Bead','+$' + PRICE.addons.silicone + '/lm',a.silicone) +
+      (a.silicone ? '<div class="field" style="padding-left:8px;"><label>Silicone Length (lm)</label><input type="number" value="' + a.silicLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.silicLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
       '<div class="toggle-row"><div class="toggle-label">Decorative Border/Banding</div><div class="toggle-price">$' + PRICE.addons.border + '/lm</div>' +
       '<label class="toggle-switch"><input type="checkbox" ' + (a.border?'checked':'') + ' onchange="setA(' + i + ',\'border\',this.checked)"><span class="toggle-slider"></span></label></div>' +
       (a.border ? '<div class="field" style="padding-left:8px;"><label>Border Length (lm)</label><input type="number" value="' + a.borderLm + '" step="0.5" min="0" oninput="S.epoxyZones[' + i + '].addons.borderLm=parseFloat(this.value)||0;calcAll()"></div>' : '') +
@@ -2425,11 +2425,9 @@ function epoxyZoneBase(z) {
   if (a.xtopcoat) total += area * PRICE.addons.xtopcoat;
   if (a.glitter) total += area * PRICE.addons.glitter;
   if (a.fastcure) total += area * (PRICE.fastcure[a.fastcureCoats] || 40);
-  if (a.turnup) {
-    total += (a.turnupLm||0) * PRICE.addons.turnup;
-    if (a.silicone) total += (a.silicLm||0) * PRICE.addons.silicone;
-    if (a.coving) total += (a.covingLm||0) * PRICE.addons.coving;
-  }
+  if (a.turnup) total += (a.turnupLm||0) * PRICE.addons.turnup;
+  if (a.silicone) total += (a.silicLm||0) * PRICE.addons.silicone;
+  if (a.coving) total += (a.covingLm||0) * PRICE.addons.coving;
   if (a.border) total += (a.borderLm||0) * PRICE.addons.border;
   if (a.kickboard) total += (a.kickboardLm||0) * (PRICE.addons.kickboard||0);
   if (a.logo) total += parseFloat(a.logoType) || 0;
@@ -2447,7 +2445,7 @@ function benchtopTopUp(z, total) {
 // Lineal and one-off extras on an epoxy area (priced even when the area has no m², e.g. a benchtop turn-up)
 function epoxyHasExtras(z) {
   const a = (z && z.addons) || {};
-  return (a.turnup && (a.turnupLm > 0 || (a.coving && a.covingLm > 0) || (a.silicone && a.silicLm > 0))) || (a.border && a.borderLm > 0) ||
+  return (a.turnup && a.turnupLm > 0) || (a.coving && a.covingLm > 0) || (a.silicone && a.silicLm > 0) || (a.border && a.borderLm > 0) ||
     (a.kickboard && a.kickboardLm > 0) || !!a.logo || (a.stencil && a.stencilM2 > 0);
 }
 // Existing coating / surface can hold several picks (e.g. paint removal + over existing tiles), stored as 'A + B'
@@ -2513,8 +2511,8 @@ function epoxyAddonsList(z) {
   if (a.glitter) list.push({ label:'Glitter in the Topcoat', price: area*PRICE.addons.glitter });
   if (a.fastcure) list.push({ label:'Fast-Cure Polyaspartic (' + a.fastcureCoats + ' Coat' + (a.fastcureCoats==='2'?'s':'') + ')', price: area*(PRICE.fastcure[a.fastcureCoats]||40) });
   if (a.turnup && a.turnupLm > 0) list.push({ label:'Turn-ups 100mm (' + a.turnupLm + 'lm)', price: a.turnupLm*PRICE.addons.turnup });
-  if (a.turnup && a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
-  if (a.turnup && a.coving && a.covingLm > 0) list.push({ label:'Coving (' + a.covingLm + 'lm)', price: a.covingLm*PRICE.addons.coving });
+  if (a.silicone && a.silicLm > 0) list.push({ label:'Silicone Bead (' + a.silicLm + 'lm)', price: a.silicLm*PRICE.addons.silicone });
+  if (a.coving && a.covingLm > 0) list.push({ label:'Coving (' + a.covingLm + 'lm)', price: a.covingLm*PRICE.addons.coving });
   if (a.border && a.borderLm > 0) list.push({ label:'Border/Banding (' + a.borderLm + 'lm)', price: a.borderLm*PRICE.addons.border });
   if (a.kickboard && a.kickboardLm > 0) list.push({ label:'Supply and fit kickboards with silicone bead on the top edge (' + a.kickboardLm + 'lm)', price: a.kickboardLm*(PRICE.addons.kickboard||0) });
   if (a.logo) list.push({ label:'Vinyl Logo — ' + (PRICE.logo[a.logoType]||'').split('—')[0].trim(), price: parseFloat(a.logoType)||0 });

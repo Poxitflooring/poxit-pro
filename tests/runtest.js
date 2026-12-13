@@ -1467,5 +1467,12 @@ setTimeout(async ()=>{try{
  run("renderDetails();"); var th=run("document.body.innerHTML");
  ok(th.indexOf('setTZ_coat(0')>-1,'TINT surface picks show on the tinted zone');
  run("confirmReset(false);");
+
+ // coving no longer hides under turn-ups
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=50; S.epoxyZones[0].addons.coving=true; S.epoxyZones[0].addons.covingLm=20; calcAll();");
+ var cv=run("buildSections()").filter(function(x){return x.key==='epoxy-0';})[0];
+ ok(cv.addons.some(function(a){return a.label.indexOf('Coving')===0 && Math.abs(a.price-1000)<0.001;}),'COVE coving prices without turn-ups');
+ run("renderDetails();"); ok(run("document.body.innerHTML").indexOf('Coving (Epoxy/Sand Cove, standard)')>-1,'COVE coving toggle shows on the area');
+ run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
