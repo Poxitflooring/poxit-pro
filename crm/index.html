@@ -131,6 +131,38 @@
   .offline.show { display:block; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--border-light); border-top-color:var(--teal); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
+
+  .demo { background:#10302f; color:#bff3f0; font-size:12.5px; padding:7px 14px; text-align:center; }
+  .sum { display:grid; grid-template-columns:1fr auto; gap:6px 10px; padding:8px 0 10px; font-size:14px; }
+  .sum .k { color:var(--muted); }
+  .sum .v { text-align:right; font-variant-numeric:tabular-nums; }
+  .sum .tot { font-weight:700; color:var(--white); border-top:1px solid var(--border); padding-top:6px; }
+  .sum .hl { font-weight:700; color:var(--teal-light); }
+  .est { color:var(--amber); font-size:11.5px; }
+  .line { display:flex; gap:8px; align-items:center; padding:9px 0; border-top:1px solid var(--border); cursor:pointer; }
+  .line .ln { flex:1; min-width:0; font-size:13.5px; line-height:1.35; }
+  .line .lc { font-variant-numeric:tabular-nums; font-size:13.5px; white-space:nowrap; }
+  .line .meta { color:var(--muted); font-size:11.5px; }
+  .ledit { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px 0 10px; }
+  .ledit input, .ledit select { width:100%; background:var(--dark); border:1px solid var(--border-light); border-radius:8px; padding:8px 9px; outline:none; font-size:15px; }
+  .ledit .full { grid-column:1 / -1; }
+  .ledit label { color:var(--muted); font-size:11px; display:block; margin-bottom:2px; }
+  .ledit .chk { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+  .ledit .btn { padding:10px; font-size:14px; }
+  .inv { display:flex; gap:8px; align-items:center; padding:9px 0; border-top:1px solid var(--border); font-size:13.5px; }
+  .inv .ln { flex:1; min-width:0; }
+  .sec h3 + .inv, .sec h3 + .line { border-top:none; }
+  .newbtn { width:100%; margin-bottom:10px; }
+
+  @media (min-width: 1000px) {
+    main { max-width:1500px; }
+    .board { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; align-items:start; }
+    .board .colh { font-family:'Bebas Neue',sans-serif; letter-spacing:1.5px; font-size:19px; color:var(--teal); margin:4px 2px 8px; }
+    .board .colh .n { color:var(--muted); font-family:'DM Sans'; font-size:12px; letter-spacing:0; margin-left:4px; }
+    .board .more { color:var(--muted); font-size:12px; padding:4px 2px; }
+    .sheet main { max-width:760px; }
+    .sheet header { max-width:none; }
+  }
 </style>
 </head>
 <body>
@@ -150,11 +182,13 @@
     <div class="sync" id="syncInfo"></div>
     <button class="iconbtn" id="refreshBtn" aria-label="Refresh">⟳</button>
   </header>
+  <div class="demo" id="demoBar" style="display:none">Demo with made up clients. Nothing here is saved or sent. <a href="./">Use the real CRM</a></div>
   <div class="offline" id="offline">Showing the last saved copy. Pull to refresh when you have signal.</div>
   <main id="view"></main>
   <nav>
     <button data-tab="today" class="on"><span class="ic">◎</span>Today</button>
     <button data-tab="pipeline"><span class="ic">≡</span>Pipeline</button>
+    <button data-tab="leads"><span class="ic">☰</span><span>Leads<span id="ldBadge"></span></span></button>
     <button data-tab="outbox"><span class="ic">✉</span><span>Outbox<span id="obBadge"></span></span></button>
     <button data-tab="add"><span class="ic">＋</span>Add</button>
   </nav>
@@ -177,21 +211,50 @@
   var JOB_TYPES = ['Epoxy', 'Metallic epoxy', 'Flake', 'Grind and seal', 'Tinted sealer', 'Pressure washing', 'Repairs', 'Line marking', 'Other'];
   var LOST = ['Price', 'Went with competitor', 'No response', 'Timing', 'Did it themselves', 'Project cancelled', 'Other'];
   var REVIEW = ['Not yet', 'Approved', 'Requested', 'Left review', 'Skip'];
-  var LS = 'pxcrm.v1';
+  var LEAD_STATUS = ['Contacted', 'Replied', 'Interested', 'Quote requested', 'Converted', 'Not interested', 'Opted out', 'Business'];
+  var LEAD_TYPES = ['Property manager', 'Builder', 'Business', 'Influencer', 'Supplier', 'Charity', 'Homeowner', 'Shopfront', 'Pool', 'Workshop'];
+  var CAMPAIGNS = ['Builder outreach', 'Real estate outreach', 'DA approvals', 'Influencer collab', 'Christmas charity', 'Past client offer'];
+  var PLATFORMS = ['Instagram', 'Facebook', 'Email', 'Phone', 'In person'];
+  var TEMPS = ['Cold', 'Warm', 'Hot'];
+  var KINDS = ['Product', 'Consumable', 'Labour', 'Extra'];
+  var CHARITY_RATE = 0.2;
+  // Known prices ex GST (receipts, Dec 2026). Used when the Supplier Price List in Notion is empty.
+  var QUICK = [
+    { item: 'Hychem GP Epoxy Binder primer (per L, 16 L kit $361.87)', kind: 'Product', unit: 22.62 },
+    { item: 'Hychem Supafloor base coat (per L, 13 L kit $333.85)', kind: 'Product', unit: 25.68 },
+    { item: 'CCS Armourthane topcoat (per L)', kind: 'Product', unit: 25 },
+    { item: 'Xylene (per L, 4 L $39.63)', kind: 'Product', unit: 9.91 },
+    { item: 'Flake 4 kg box (Deep Agate etc.)', kind: 'Product', unit: 144 },
+    { item: 'Flake bulk (per kg, 20 kg $658)', kind: 'Product', unit: 32.9 },
+    { item: 'Cloth tape 48mm (roll)', kind: 'Consumable', unit: 8.66 },
+    { item: 'Roller skin 460mm microfibre', kind: 'Consumable', unit: 17.91 },
+    { item: 'Mixing cup 2240ml', kind: 'Consumable', unit: 2.4 },
+    { item: 'Brush 75mm', kind: 'Consumable', unit: 3.4 },
+    { item: 'Brad wages (per hour)', kind: 'Labour', unit: 36 },
+    { item: 'Fuel', kind: 'Extra', unit: 1 },
+    { item: 'Tip and disposal', kind: 'Extra', unit: 1 }
+  ];
+  var DEMO = /[?&]demo\b/.test(location.search);
+  var LS = DEMO ? 'pxcrm.demo' : 'pxcrm.v1';
 
-  var state = { cfg: null, jobs: [], outbox: [], tab: 'today', stage: 'Quoted', q: '', synced: null, open: null, edits: {} };
+  var state = { cfg: null, jobs: [], outbox: [], leads: [], money: {}, prices: [], tab: 'today', stage: 'Quoted', lstat: 'Due', q: '', lq: '',
+    synced: null, open: null, openLead: null, kind: 'job', edits: {}, detail: null, costs: null, lineOpen: null,
+    board: !!(window.matchMedia && window.matchMedia('(min-width: 1000px)').matches) };
 
   /* ---------------------------------------------------------------- storage */
   function load() {
-    try { var s = JSON.parse(localStorage.getItem(LS) || '{}'); state.cfg = s.cfg || null; state.jobs = s.jobs || []; state.outbox = s.outbox || []; state.synced = s.synced || null; } catch (e) {}
+    if (DEMO) { state.cfg = { demo: true }; return; }
+    try { var s = JSON.parse(localStorage.getItem(LS) || '{}'); state.cfg = s.cfg || null; state.jobs = s.jobs || []; state.outbox = s.outbox || []; state.leads = s.leads || []; state.money = s.money || {}; state.synced = s.synced || null; } catch (e) {}
   }
   function store() {
-    try { localStorage.setItem(LS, JSON.stringify({ cfg: state.cfg, jobs: state.jobs, outbox: state.outbox, synced: state.synced })); } catch (e) {}
+    if (DEMO) return;
+    try { localStorage.setItem(LS, JSON.stringify({ cfg: state.cfg, jobs: state.jobs, outbox: state.outbox, leads: state.leads, money: state.money, synced: state.synced })); } catch (e) {}
   }
 
   /* ---------------------------------------------------------------- api */
   function api(action, extra) {
     var body = Object.assign({ pin: state.cfg && state.cfg.pin, action: action }, extra || {});
+    if (DEMO) return demoApi(body);
     return fetch(state.cfg.url, { method: 'POST', body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -207,9 +270,14 @@
   function refresh(quiet) {
     var btn = $('#refreshBtn');
     btn.innerHTML = '<span class="spin"></span>';
-    return Promise.all([api('list'), api('outbox')]).then(function (res) {
+    // Leads, money and prices are newer backend actions: an older backend still loads jobs and the Outbox.
+    var soft = function (a) { return api(a).catch(function (e) { if (e.code === 'pin' || e.code === 'setup') throw e; return null; }); };
+    return Promise.all([api('list'), api('outbox'), soft('leads'), soft('money'), soft('prices')]).then(function (res) {
       state.jobs = res[0].jobs || [];
       state.outbox = res[1].items || [];
+      if (res[2]) state.leads = res[2].leads || [];
+      if (res[3]) state.money = res[3].jobs || {};
+      if (res[4]) state.prices = (res[4].items || []).filter(function (p) { return p.item && (p.perUnit || p.packEx); });
       state.synced = new Date().toISOString();
       store();
       $('#offline').classList.remove('show');
@@ -240,6 +308,37 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.className = 'toast'; }, err ? 5000 : 2200);
   }
   function jobEnd(j) { return j.jobDate ? (j.jobDate.end || j.jobDate.start) : null; }
+  function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  function idOf(id) { return String(id || '').replace(/-/g, ''); }
+  function sameId(a, b) { return idOf(a) === idOf(b); }
+
+  /* ---------------------------------------------------------------- job costing and charity
+     Charity rule: invoice price ex GST, less travel and disposal fees charged, materials, consumables, fuel and crew wages, then 20%.
+     Dom's own time is not a cost here. Anything not from invoices and checked cost lines is an estimate. */
+  function charity(j, lines, detail) {
+    var m = detail || state.money[j.id] || state.money[idOf(j.id)] || {};
+    var fromInvoices = m.revenueEx !== null && m.revenueEx !== undefined;
+    var revenue = fromInvoices ? m.revenueEx : (Number(j.totalEx) || 0);
+    var fees = Number(val2(j, 'feesEx')) || 0;
+    var by = { Product: 0, Consumable: 0, Labour: 0, Extra: 0 }, cost = 0, unchecked = 0;
+    if (lines) lines.forEach(function (l) { var c = r2((Number(l.qty) || 0) * (Number(l.unit) || 0)); by[l.kind || 'Extra'] = r2((by[l.kind || 'Extra'] || 0) + c); cost += c; if (!l.checked) unchecked++; });
+    else cost = Number(j.realCost) || 0;
+    cost = r2(cost);
+    var profit = r2(revenue - fees - cost);
+    var reasons = [];
+    if (!fromInvoices) reasons.push('revenue from the quote, not invoices');
+    if (lines && !lines.length || !lines && !cost) reasons.push('no cost lines yet');
+    if (unchecked) reasons.push(unchecked + ' cost line' + (unchecked > 1 ? 's' : '') + ' not checked');
+    return { revenue: r2(revenue), fees: r2(fees), by: by, cost: cost, profit: profit,
+      margin: revenue ? Math.round(profit / revenue * 1000) / 10 : null,
+      give: r2(Math.max(0, profit) * CHARITY_RATE), estimate: reasons.length > 0, reasons: reasons, fromInvoices: fromInvoices };
+  }
+  function val2(j, k) { return state.open === j && k in state.edits ? state.edits[k] : j[k]; }
+  function leadDue(l) {
+    var t = todayIso();
+    return !l.doNotContact && l.nextFollowUp && l.nextFollowUp.start && l.nextFollowUp.start <= t &&
+      ['Converted', 'Not interested', 'Opted out'].indexOf(l.status) < 0;
+  }
   function isOpen(j) { return j.stage === 'Lead' || j.stage === 'Quoted'; }
 
   /* ---------------------------------------------------------------- flags for Today */
@@ -274,11 +373,15 @@
     $$('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === state.tab); });
     var waiting = state.outbox.filter(function (o) { return o.status === 'Drafted'; }).length;
     $('#obBadge').innerHTML = waiting ? '<span class="badge">' + waiting + '</span>' : '';
+    var due = state.leads.filter(leadDue).length;
+    $('#ldBadge').innerHTML = due ? '<span class="badge">' + due + '</span>' : '';
+    $('#demoBar').style.display = DEMO ? 'block' : 'none';
     $('#syncInfo').textContent = state.synced ? 'Updated ' + new Date(state.synced).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
     var v = $('#view');
     if (state.tab === 'today') v.innerHTML = renderToday();
     else if (state.tab === 'pipeline') v.innerHTML = renderPipeline();
     else if (state.tab === 'outbox') v.innerHTML = renderOutbox();
+    else if (state.tab === 'leads') v.innerHTML = renderLeads();
     else v.innerHTML = renderAdd();
     bindView();
   }
@@ -314,7 +417,37 @@
       sec('Chase before the job', groups.gate, 'Every job in the next 7 days has its contract and deposit.') +
       sec('Money owed', groups.pay, 'No overdue final invoices.') +
       sec('Follow ups due', groups.follow, 'Nothing due today.') +
-      sec('On site this week', groups.onsite, 'No booked jobs this week.');
+      renderLeadsDue() +
+      sec('On site this week', groups.onsite, 'No booked jobs this week.') +
+      renderCharityCard();
+  }
+
+  function renderLeadsDue() {
+    var due = state.leads.filter(leadDue);
+    if (!due.length) return '';
+    return '<h2>Leads to follow up<span class="n">' + due.length + '</span></h2>' + due.slice(0, 8).map(leadCard).join('') +
+      (due.length > 8 ? '<div class="card" data-goto="leads"><div class="row"><div class="name">See all ' + due.length + '</div><div class="amt">›</div></div></div>' : '');
+  }
+
+  /** Jobs finished this month: the 20% charity calc from invoices, fees and cost lines. Estimates are marked. */
+  function renderCharityCard() {
+    var t = todayIso(), month = t.slice(0, 7);
+    var list = state.jobs.filter(function (j) {
+      var end = jobEnd(j);
+      return j.stage !== 'Lost' && end && end.slice(0, 7) === month && end <= t;
+    });
+    if (!list.length) return '';
+    var total = 0, anyEst = false;
+    var rows = list.map(function (j) {
+      var c = charity(j, null);
+      total += c.give; anyEst = anyEst || c.estimate;
+      return '<div class="inv" data-id="' + esc(j.id) + '" style="cursor:pointer"><div class="ln">' + esc(j.client) + '<div class="meta ro">' + esc(fmtRange(j.jobDate)) +
+        (c.estimate ? ' · <span class="est">estimate</span>' : '') + '</div></div><div class="lc">' + money(c.give) + '</div></div>';
+    }).join('');
+    return '<h2>Charity 20% this month<span class="n">' + list.length + '</span></h2><div class="sec">' + rows +
+      '<div class="sum"><span class="k tot">Calculated total</span><span class="v tot">' + money(r2(total)) + '</span></div>' +
+      '<div class="ro" style="padding-bottom:10px">Calculated from invoices less fees and cost lines' + (anyEst ? '; estimates marked until the cost lines are checked' : '') +
+      '. What you actually donate stays on the Christmas Charity Tally page.</div></div>';
   }
 
   function renderPipeline() {
@@ -336,12 +469,164 @@
       return ka < kb ? -1 : ka > kb ? 1 : 0;
     });
     var total = list.reduce(function (s, j) { return s + (Number(j.totalInc) || 0); }, 0);
+    if (state.board && !q) return renderBoard();
     return '<input class="search" id="search" type="search" placeholder="Search name, suburb, phone, quote…" value="' + esc(state.q) + '">' +
       '<div class="chips">' + STAGES.concat(['All']).map(function (s) {
         return '<button class="chip' + (state.stage === s && !q ? ' on' : '') + '" data-stage="' + s + '">' + s + (s !== 'All' ? ' ' + counts[s] : '') + '</button>';
-      }).join('') + '</div>' +
+      }).join('') + (window.matchMedia ? '<button class="chip" data-board="1">Board</button>' : '') + '</div>' +
       '<div class="sub" style="margin:0 2px 8px">' + list.length + ' job' + (list.length === 1 ? '' : 's') + (total ? ' · ' + money(total) + ' inc GST' : '') + '</div>' +
       (list.length ? list.map(function (j) { return card(j, flags(j).filter(function (f) { return f.k !== 'onsite'; })); }).join('') : '<div class="empty">Nothing here.</div>');
+  }
+
+  function renderBoard() {
+    function recent(j) { return (j.jobDate && j.jobDate.start) || (j.quoteSent && j.quoteSent.start) || (j.firstContact && j.firstContact.start) || ''; }
+    var cols = STAGES.map(function (s) {
+      var list = state.jobs.filter(function (j) { return j.stage === s; }).sort(function (a, b) {
+        var ra = recent(a), rb = recent(b);
+        if (s === 'Booked') return ra < rb ? -1 : ra > rb ? 1 : 0;
+        return ra < rb ? 1 : ra > rb ? -1 : 0;
+      });
+      var tot = list.reduce(function (t, j) { return t + (Number(j.totalInc) || 0); }, 0);
+      var cap = s === 'Done' || s === 'Lost' ? 25 : 60;
+      return '<div><div class="colh">' + s + '<span class="n">' + list.length + (tot ? ' · ' + money(tot) : '') + '</span></div>' +
+        list.slice(0, cap).map(function (j) { return card(j, flags(j).filter(function (f) { return f.k !== 'onsite'; })); }).join('') +
+        (list.length > cap ? '<div class="more">' + (list.length - cap) + ' more. Use List or search.</div>' : '') + '</div>';
+    }).join('');
+    return '<input class="search" id="search" type="search" placeholder="Search name, suburb, phone, quote…" value="' + esc(state.q) + '">' +
+      '<div class="chips"><button class="chip" data-board="0">List</button><button class="chip on">Board</button></div><div class="board">' + cols + '</div>';
+  }
+
+  /* ---------------------------------------------------------------- leads and outreach */
+  function leadCard(l) {
+    var t = todayIso();
+    var tags = '<span class="tag stage">' + esc(l.status || 'No status') + '</span>' +
+      (l.temperature ? '<span class="tag ' + (l.temperature === 'Hot' ? 'bad' : l.temperature === 'Warm' ? 'warn' : '') + '">' + esc(l.temperature) + '</span>' : '') +
+      (l.doNotContact ? '<span class="tag bad">Do not contact</span>' : '') +
+      (leadDue(l) ? '<span class="tag warn">Follow up ' + (l.nextFollowUp.start === t ? 'today' : 'due ' + esc(fmtDate(l.nextFollowUp.start))) + '</span>' : '') +
+      (l.followUps ? '<span class="tag">' + l.followUps + ' follow up' + (l.followUps > 1 ? 's' : '') + '</span>' : '');
+    var sub = [l.type, l.campaign, l.lastContact && l.lastContact.start ? 'Last contact ' + fmtDate(l.lastContact.start) : (l.contacted && l.contacted.start ? 'Contacted ' + fmtDate(l.contacted.start) : '')].filter(Boolean).join(' · ');
+    return '<div class="card" data-lead="' + esc(l.id) + '"><div class="row"><div class="name">' + esc(l.name || 'No name') + '</div><div class="amt" style="color:var(--muted);font-weight:500">' + esc(l.platform || '') + '</div></div>' +
+      (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '<div class="tags">' + tags + '</div></div>';
+  }
+
+  function renderLeads() {
+    var q = state.lq.trim().toLowerCase();
+    var filters = ['Due', 'Hot', 'Contacted', 'Replied', 'Interested', 'Quote requested', 'Converted', 'All'];
+    function pass(l, f) {
+      if (f === 'All') return true;
+      if (f === 'Due') return leadDue(l);
+      if (f === 'Hot') return l.temperature === 'Hot' && !l.doNotContact && ['Converted', 'Not interested', 'Opted out'].indexOf(l.status) < 0;
+      return l.status === f;
+    }
+    var list = state.leads.filter(function (l) {
+      if (q) return [l.name, l.type, l.campaign, l.phone, l.handle, l.notes].join(' ').toLowerCase().indexOf(q) >= 0;
+      return pass(l, state.lstat);
+    });
+    list.sort(function (a, b) {
+      var ka = (a.nextFollowUp && a.nextFollowUp.start) || '9999', kb = (b.nextFollowUp && b.nextFollowUp.start) || '9999';
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    return '<button class="btn primary newbtn" id="newLead">＋ New lead or outreach</button>' +
+      '<input class="search" id="lsearch" type="search" placeholder="Search name, type, campaign, notes…" value="' + esc(state.lq) + '">' +
+      '<div class="chips">' + filters.map(function (f) {
+        var n = state.leads.filter(function (l) { return pass(l, f); }).length;
+        return '<button class="chip' + (state.lstat === f && !q ? ' on' : '') + '" data-lstat="' + esc(f) + '">' + esc(f) + ' ' + n + '</button>';
+      }).join('') + '</div>' +
+      (state.leads.length ? '' : '<div class="empty">No leads loaded. If this stays empty, the CRM backend needs the latest PoxitCrmApi.gs.</div>') +
+      (list.length ? list.map(leadCard).join('') : state.leads.length ? '<div class="empty">Nothing here.</div>' : '');
+  }
+
+  function openLead(id) {
+    var l = id ? state.leads.filter(function (x) { return x.id === id; })[0] : { id: null, name: '', status: 'Contacted', sentBy: 'Dom', doNotContact: false };
+    if (!l) return;
+    state.kind = 'lead'; state.openLead = l; state.open = null; state.edits = {};
+    renderLeadSheet();
+    $('#sheet').classList.add('open'); $('#sheet').scrollTop = 0;
+    document.body.style.overflow = 'hidden';
+  }
+  function lval(k) { return k in state.edits ? state.edits[k] : state.openLead[k]; }
+
+  function renderLeadSheet() {
+    var l = state.openLead, isNew = !l.id;
+    var phone = l.phone ? telHref(l.phone) : '';
+    var handle = String(l.handle || '');
+    var email = /@.+\./.test(handle) && !/^@/.test(handle) ? handle.trim() : '';
+    var social = /^@/.test(handle) ? (l.platform === 'Facebook' ? 'https://facebook.com/' : 'https://instagram.com/') + handle.slice(1) : '';
+    var h = '<header><button class="iconbtn" id="backBtn">‹ Back</button><div class="title">' + esc(isNew ? 'New lead' : l.name) + '</div>' +
+      (l.url ? '<a class="iconbtn" href="' + esc(l.url) + '" target="_blank" rel="noopener">Notion</a>' : '') + '</header><main>';
+    if (l.doNotContact) h += '<div class="gate no" style="padding-top:10px">⚠ Do not contact. No texts, calls, emails or DMs.</div>';
+    if (!isNew) {
+      h += '<div class="actions">' +
+        act('tel:' + phone, '📞', 'Call', !phone || l.doNotContact) +
+        act('sms:' + phone, '💬', 'Text', !phone || l.doNotContact) +
+        act('mailto:' + email, '✉️', 'Email', !email || l.doNotContact) +
+        act(social || l.website || '', '🌐', social ? 'Profile' : 'Website', !(social || l.website)) +
+        '<a class="act' + (l.converted && l.converted.length || l.doNotContact ? ' off' : '') + '" href="#" id="convertBtn"><span class="ic">➜</span>Make client</a></div>';
+      h += '<button class="btn ghost" id="loggedBtn" style="width:100%;margin-top:6px"' + (l.doNotContact ? ' disabled' : '') + '>I followed up today</button>';
+    }
+    var nf = lval('nextFollowUp') || {}, lc = lval('lastContact') || {};
+    h += '<div class="sec"><h3>Lead</h3>' +
+      fld('Name', '<input name="name" value="' + esc(lval('name') || '') + '">') +
+      fld('Status', sel('status', LEAD_STATUS, lval('status'), true)) +
+      fld('Temperature', sel('temperature', TEMPS, lval('temperature'), true)) +
+      fld('Type', sel('type', LEAD_TYPES, lval('type'), true)) +
+      fld('Campaign', sel('campaign', CAMPAIGNS, lval('campaign'), true)) +
+      fld('Platform', sel('platform', PLATFORMS, lval('platform'), true)) + '</div>';
+    h += '<div class="sec"><h3>Contact</h3>' +
+      fld('Phone', '<input name="phone" type="tel" value="' + esc(lval('phone') || '') + '">') +
+      fld('Handle or email', '<input name="handle" autocapitalize="off" value="' + esc(lval('handle') || '') + '">') +
+      fld('Website', '<input name="website" type="url" value="' + esc(lval('website') || '') + '">') +
+      fld('Next follow up', '<input type="date" name="nextFollowUp" value="' + esc(nf.start || '') + '">') +
+      fld('Last contact', '<input type="date" name="lastContact" value="' + esc(lc.start || '') + '">') +
+      (isNew ? '' : fld('Follow ups sent', '<div class="v">' + esc(l.followUps || 0) + '</div>')) +
+      (isNew ? '' : fld('First contacted', '<div class="v">' + esc(l.contacted ? fmtDate(l.contacted.start) : '') + (l.sentBy ? '<div class="ro">by ' + esc(l.sentBy) + '</div>' : '') + '</div>')) +
+      fld('Do not contact', '<input type="checkbox" class="toggle" name="doNotContact"' + (lval('doNotContact') ? ' checked' : '') + (l.doNotContact ? ' disabled' : '') + '>') +
+      '</div>';
+    h += '<div class="sec"><h3>Message sent</h3><div class="f col"><textarea name="message" placeholder="What was sent, so nobody sends it twice">' + esc(lval('message') || '') + '</textarea></div></div>';
+    h += '<div class="sec"><h3>Notes</h3><div class="f col"><textarea name="notes">' + esc(lval('notes') || '') + '</textarea></div></div></main>';
+    $('#sheet').innerHTML = h;
+    bindLeadSheet();
+    updateSavebar();
+  }
+
+  function bindLeadSheet() {
+    var s = $('#sheet'), l = state.openLead;
+    $('#backBtn').onclick = closeJob;
+    $$('input, select, textarea', s).forEach(function (el) {
+      var ev = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(ev, function () {
+        var n = el.name;
+        if (n === 'nextFollowUp' || n === 'lastContact') { setEdit(n, el.value ? { start: el.value, end: null } : null); return; }
+        if (el.type === 'checkbox') { setEdit(n, el.checked); return; }
+        setEdit(n, el.value || (el.tagName === 'SELECT' ? null : ''));
+      });
+    });
+    var lb = $('#loggedBtn');
+    if (lb) lb.onclick = function () {
+      if (Object.keys(state.edits).length && !confirm('Save your other changes too?')) return;
+      state.edits.lastContact = { start: todayIso(), end: null };
+      state.edits.followUps = (Number(l.followUps) || 0) + 1;
+      if (!state.edits.nextFollowUp && !(l.nextFollowUp && l.nextFollowUp.start > todayIso())) state.edits.nextFollowUp = { start: addDays(todayIso(), 7), end: null };
+      save();
+    };
+    var cb = $('#convertBtn');
+    if (cb) cb.onclick = function (e) {
+      e.preventDefault();
+      if (cb.classList.contains('off')) return;
+      if (!confirm('Add ' + l.name + ' to Clients and Jobs as a Lead?')) return;
+      api('leadConvert', { id: l.id }).then(function (res) {
+        state.jobs.unshift(res.job);
+        replaceLead(res.lead); store();
+        toast(l.name + ' is now a client lead');
+        state.edits = {}; closeJob(); openJob(res.job.id);
+      }).catch(function (e2) { toast(e2.message, true); });
+    };
+  }
+  function replaceLead(nl) {
+    var found = false;
+    state.leads = state.leads.map(function (x) { if (x.id === nl.id) { found = true; return nl; } return x; });
+    if (!found) state.leads.unshift(nl);
+    state.openLead = nl;
   }
 
   function renderOutbox() {
@@ -391,15 +676,17 @@
   function openJob(id) {
     var j = state.jobs.filter(function (x) { return x.id === id; })[0];
     if (!j) return;
-    state.open = j; state.edits = {};
+    state.kind = 'job'; state.open = j; state.openLead = null; state.edits = {};
+    state.detail = null; state.costs = null; state.lineOpen = null;
     renderSheet();
+    loadJobExtras(j);
     $('#sheet').classList.add('open');
     $('#sheet').scrollTop = 0;
     document.body.style.overflow = 'hidden';
   }
   function closeJob() {
     if (Object.keys(state.edits).length && !confirm('Leave without saving your changes?')) return;
-    state.open = null; state.edits = {};
+    state.open = null; state.openLead = null; state.edits = {}; state.lineOpen = null;
     $('#sheet').classList.remove('open'); $('#savebar').classList.remove('show');
     document.body.style.overflow = '';
     render();
@@ -463,6 +750,8 @@
         (j.finalInvoice ? '<div class="ro">' + (j.finalPaid ? 'Paid' : 'Not paid') + (j.finalAmount ? ' · ' + money(j.finalAmount) : '') + '</div>' : '') + '</div>') +
       '</div>';
 
+    h += renderInvoices(j) + renderCosting(j);
+
     h += '<div class="sec"><h3>Contact</h3>' +
       fld('Name', '<input name="client" value="' + esc(val('client') || '') + '">') +
       fld('Phone', '<input name="phone" type="tel" value="' + esc(val('phone') || '') + '">') +
@@ -486,19 +775,141 @@
 
     $('#sheet').innerHTML = h;
     bindSheet();
+    bindCosting();
     updateSavebar();
   }
+  /* Invoices and quotes straight from the quote sheet (read only: invoicing stays in the quote tool). */
+  function renderInvoices(j) {
+    var d = state.detail;
+    var h = '<div class="sec"><h3>Invoices and quotes</h3>';
+    if (!d) return h + '<div class="empty" style="padding:4px 0 12px">' + (d === false ? 'Could not load from the quote sheet.' : '<span class="spin"></span> Loading from the quote sheet…') + '</div></div>';
+    if (!d.invoices.length && !d.quotes.length) return h + '<div class="empty" style="padding:4px 0 12px">No quotes or invoices in the quote sheet for this job.</div></div>';
+    d.invoices.forEach(function (v) {
+      var st = v.void ? '<span class="tag">Void</span>' : v.paid ? '<span class="tag ok">Paid' + (v.paidDate ? ' ' + esc(fmtDate(v.paidDate)) : '') + '</span>' : '<span class="tag bad">Not paid</span>';
+      h += '<div class="inv"><div class="ln">' + (v.link ? '<a href="' + esc(v.link) + '" target="_blank" rel="noopener">' + esc(v.no) + '</a>' : esc(v.no)) +
+        '<div class="meta ro">' + esc([v.type, v.date && fmtDate(v.date)].filter(Boolean).join(' · ')) + '</div></div>' +
+        '<div class="lc"' + (v.void ? ' style="text-decoration:line-through;color:var(--muted)"' : '') + '>' + money(v.amountInc) + '</div>' + st + '</div>';
+    });
+    d.quotes.forEach(function (q) {
+      h += '<div class="inv"><div class="ln">' + (q.pdf ? '<a href="' + esc(q.pdf) + '" target="_blank" rel="noopener">' + esc(q.ref || q.key) + '</a>' : esc(q.ref || q.key)) +
+        '<div class="meta ro">Quote' + (q.saved ? ' · ' + esc(fmtDate(q.saved)) : '') + '</div></div><div class="lc">' + money(q.inc) + '</div></div>';
+    });
+    if (d.invoicedInc) {
+      var owing = r2(d.invoicedInc - d.paidInc);
+      h += '<div class="sum"><span class="k">Invoiced inc GST</span><span class="v">' + money(d.invoicedInc) + '</span>' +
+        '<span class="k">Paid</span><span class="v">' + money(d.paidInc) + '</span>' +
+        '<span class="k tot">Still owing</span><span class="v tot"' + (owing > 0 ? ' style="color:var(--amber)"' : '') + '>' + money(owing) + '</span></div>';
+    }
+    return h + '<div class="ro" style="padding-bottom:10px">Paid ticks change in the quote tool only.</div></div>';
+  }
+
+  function priceOptions() {
+    var list = state.prices.length ? state.prices.map(function (p) {
+      return { item: p.item + (p.supplier ? ' (' + p.supplier + ')' : ''), kind: p.category === 'Product' ? 'Product' : 'Consumable', unit: r2(p.perUnit || (p.packEx && p.packSize ? p.packEx / p.packSize : p.packEx)) };
+    }) : QUICK;
+    return '<option value="">Pick from price list…</option>' + list.map(function (p, i) {
+      return '<option value="' + i + '" data-kind="' + esc(p.kind) + '" data-unit="' + esc(p.unit) + '" data-item="' + esc(p.item) + '">' + esc(p.item) + ' · ' + money(p.unit) + '</option>';
+    }).join('');
+  }
+
+  function renderCosting(j) {
+    var lines = state.costs;
+    var h = '<div class="sec"><h3>Job costing and charity</h3>';
+    var c = charity(j, lines || null, state.detail || null);
+    h += '<div class="sum">' +
+      '<span class="k">Revenue ex GST' + (c.fromInvoices ? ' (invoices)' : ' (quote)') + '</span><span class="v">' + money(c.revenue) + '</span>' +
+      '<span class="k">Less travel and disposal fees</span><span class="v">' + money(c.fees) + '</span>' +
+      '<span class="k">Materials</span><span class="v">' + money(c.by.Product) + '</span>' +
+      '<span class="k">Consumables</span><span class="v">' + money(c.by.Consumable) + '</span>' +
+      '<span class="k">Crew wages</span><span class="v">' + money(c.by.Labour) + '</span>' +
+      '<span class="k">Fuel and extras</span><span class="v">' + money(c.by.Extra) + '</span>' +
+      '<span class="k tot">Profit</span><span class="v tot">' + money(c.profit) + (c.margin !== null ? ' <span class="ro">(' + c.margin + '%)</span>' : '') + '</span>' +
+      '<span class="k hl">Charity 20%</span><span class="v hl">' + money(c.give) + '</span></div>' +
+      (c.estimate ? '<div class="est" style="padding-bottom:8px">Estimate: ' + esc(c.reasons.join(', ')) + '.</div>' : '<div class="gate ok">All cost lines checked, revenue from invoices.</div>');
+    h += fld('Fees charged ex GST', '<input name="feesEx" type="number" inputmode="decimal" step="0.01" placeholder="Travel and disposal on the invoice" value="' + esc(val('feesEx') === null || val('feesEx') === undefined ? '' : val('feesEx')) + '">') +
+      fld('Days on site', '<input name="daysOnSite" type="number" inputmode="decimal" step="0.5" value="' + esc(val('daysOnSite') === null || val('daysOnSite') === undefined ? '' : val('daysOnSite')) + '">');
+    if (lines === null) return h + '<div class="empty" style="padding:4px 0 12px"><span class="spin"></span> Loading cost lines…</div></div>';
+    if (lines === false) return h + '<div class="empty" style="padding:4px 0 12px">Could not load cost lines. The CRM backend may need the latest PoxitCrmApi.gs.</div></div>';
+    lines.forEach(function (l) {
+      var open = state.lineOpen === l.id;
+      h += '<div class="line" data-line="' + esc(l.id) + '"><div class="ln">' + esc(l.line) + '<div class="meta">' + esc(l.kind || '') + ' · ' + esc(l.qty === null ? 0 : l.qty) + ' × ' + money(l.unit || 0) +
+        (l.checked ? '' : ' · <span class="est">estimate</span>') + '</div></div><div class="lc">' + money(r2((l.qty || 0) * (l.unit || 0))) + '</div></div>';
+      if (open) h += lineEditor(l);
+    });
+    if (!lines.length) h += '<div class="empty" style="padding:2px 0 8px">No cost lines yet. Add what the job used below.</div>';
+    h += state.lineOpen === 'new' ? lineEditor(null) : '<button class="btn ghost" id="addLine" style="width:100%;margin:6px 0 12px">＋ Add cost line</button>';
+    return h + '</div>';
+  }
+
+  function lineEditor(l) {
+    var isNew = !l; l = l || { line: '', kind: 'Product', qty: '', unit: '', checked: true };
+    return '<div class="ledit" data-ledit="' + esc(isNew ? 'new' : l.id) + '">' +
+      (isNew ? '<div class="full"><select data-pick>' + priceOptions() + '</select></div>' : '') +
+      '<div class="full"><label>Line</label><input data-lf="line" value="' + esc(l.line) + '" placeholder="e.g. Brad wages 8 h"></div>' +
+      '<div><label>Kind</label><select data-lf="kind">' + KINDS.map(function (k) { return '<option' + (k === l.kind ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>' +
+      '<div><label>Qty</label><input data-lf="qty" type="number" inputmode="decimal" step="0.01" min="0" value="' + esc(l.qty === null ? '' : l.qty) + '"></div>' +
+      '<div><label>Unit cost ex GST</label><input data-lf="unit" type="number" inputmode="decimal" step="0.01" min="0" value="' + esc(l.unit === null ? '' : l.unit) + '"></div>' +
+      '<div class="chk"><input type="checkbox" class="toggle" data-lf="checked"' + (l.checked ? ' checked' : '') + '> Checked (real figure)</div>' +
+      '<button class="btn ghost" data-lcancel>Cancel</button><button class="btn primary" data-lsave>' + (isNew ? 'Add line' : 'Save line') + '</button>' +
+      (isNew ? '' : '<div class="full ro">To remove a line, set Qty to 0.</div>') + '</div>';
+  }
+
+  function loadJobExtras(j) {
+    api('money', { id: j.id }).then(function (d) { if (state.open && state.open.id === j.id) { state.detail = d; renderSheetKeep(); } })
+      .catch(function () { if (state.open && state.open.id === j.id) { state.detail = false; renderSheetKeep(); } });
+    api('costs', { id: j.id }).then(function (d) { if (state.open && state.open.id === j.id) { state.costs = d.lines || []; renderSheetKeep(); } })
+      .catch(function () { if (state.open && state.open.id === j.id) { state.costs = false; renderSheetKeep(); } });
+  }
+  function renderSheetKeep() { var y = $('#sheet').scrollTop; renderSheet(); $('#sheet').scrollTop = y; }
+
+  function bindCosting() {
+    var s = $('#sheet'), j = state.open;
+    var add = $('#addLine', s); if (add) add.onclick = function () { state.lineOpen = 'new'; renderSheetKeep(); };
+    $$('.line[data-line]', s).forEach(function (r) { r.onclick = function () { state.lineOpen = state.lineOpen === r.dataset.line ? null : r.dataset.line; renderSheetKeep(); }; });
+    $$('.ledit', s).forEach(function (box) {
+      var id = box.dataset.ledit;
+      var pick = $('[data-pick]', box);
+      if (pick) pick.onchange = function () {
+        var o = pick.options[pick.selectedIndex]; if (!o.value) return;
+        $('[data-lf=line]', box).value = o.dataset.item; $('[data-lf=kind]', box).value = o.dataset.kind; $('[data-lf=unit]', box).value = o.dataset.unit;
+        if (!$('[data-lf=qty]', box).value) $('[data-lf=qty]', box).value = 1;
+        $('[data-lf=qty]', box).focus();
+      };
+      $('[data-lcancel]', box).onclick = function () { state.lineOpen = null; renderSheetKeep(); };
+      $('[data-lsave]', box).onclick = function () {
+        var f = { line: $('[data-lf=line]', box).value.trim(), kind: $('[data-lf=kind]', box).value,
+          qty: $('[data-lf=qty]', box).value === '' ? 0 : Number($('[data-lf=qty]', box).value),
+          unit: $('[data-lf=unit]', box).value === '' ? 0 : Number($('[data-lf=unit]', box).value), checked: $('[data-lf=checked]', box).checked };
+        if (!f.line) { toast('Give the line a name.', true); return; }
+        if (f.qty < 0 || f.unit < 0 || isNaN(f.qty) || isNaN(f.unit)) { toast('Qty and unit cost must be 0 or more.', true); return; }
+        var b = $('[data-lsave]', box); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+        var payload = id === 'new' ? { jobId: j.id, fields: f } : { lineId: id, fields: f };
+        api('costSave', payload).then(function (res) {
+          if (!state.open || state.open.id !== j.id) return;
+          if (id === 'new') state.costs.push(res.line);
+          else state.costs = state.costs.map(function (x) { return x.id === id ? res.line : x; });
+          j.realCost = r2(state.costs.reduce(function (t, x) { return t + (x.qty || 0) * (x.unit || 0); }, 0));
+          state.lineOpen = null; store(); renderSheetKeep(); toast(id === 'new' ? 'Line added' : 'Line saved');
+        }).catch(function (e) { b.disabled = false; b.textContent = 'Save line'; toast(e.message, true); });
+      };
+    });
+  }
+
   function act(href, ic, label, off) {
     return '<a class="act' + (off ? ' off' : '') + '" href="' + esc(href) + '"' + (/^https/.test(href) ? ' target="_blank" rel="noopener"' : '') + '><span class="ic">' + ic + '</span>' + label + '</a>';
   }
 
   function setEdit(k, v) {
-    var orig = state.open[k];
+    var orig = (state.kind === 'lead' ? state.openLead : state.open)[k];
     var same = JSON.stringify(orig === undefined ? null : orig) === JSON.stringify(v === undefined ? null : v);
     if (same) delete state.edits[k]; else state.edits[k] = v;
     updateSavebar();
   }
-  function updateSavebar() { $('#savebar').classList.toggle('show', !!state.open && Object.keys(state.edits).length > 0); }
+  function updateSavebar() {
+    var on = !!(state.open || state.openLead) && (Object.keys(state.edits).length > 0 || (state.openLead && !state.openLead.id));
+    $('#savebar').classList.toggle('show', on);
+    $('#saveBtn').textContent = state.openLead && !state.openLead.id ? 'Add lead' : 'Save changes';
+  }
 
   function bindSheet() {
     var s = $('#sheet');
@@ -514,10 +925,17 @@
         renderSheet();
       };
     });
-    $$('input, select, textarea', s).forEach(function (el) {
+    $$('input[name], select[name], textarea[name]', s).forEach(function (el) {
       var ev = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(ev, function () {
         var n = el.name;
+        if (n === 'feesEx' || n === 'daysOnSite') {
+          setEdit(n, el.value === '' ? null : Number(el.value));
+          // live charity figure without losing the cursor
+          var box = el.closest('.sec'), sum = box && box.querySelector('.sum');
+          if (sum) { var tmp = document.createElement('div'); tmp.innerHTML = renderCosting(state.open); var ns = tmp.querySelector('.sum'); if (ns) sum.innerHTML = ns.innerHTML; }
+          return;
+        }
         if (n === 'jobStart' || n === 'jobEnd') {
           var st = $('[name=jobStart]', s).value, en = $('[name=jobEnd]', s).value;
           setEdit('jobDate', st ? { start: st, end: en && en !== st ? en : null } : null);
@@ -532,6 +950,7 @@
   }
 
   function save() {
+    if (state.kind === 'lead') return saveLead();
     var j = state.open, changes = state.edits;
     if (!Object.keys(changes).length) return;
     var btn = $('#saveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
@@ -541,7 +960,19 @@
       state.open = res.job; state.edits = {};
       store(); renderSheet(); toast('Saved');
     }).catch(function (e) { toast(e.message, true); })
-      .then(function () { btn.disabled = false; btn.textContent = 'Save changes'; });
+      .then(function () { btn.disabled = false; updateSavebar(); });
+  }
+
+  function saveLead() {
+    var l = state.openLead, changes = state.edits, isNew = !l.id;
+    if (!isNew && !Object.keys(changes).length) return;
+    if (isNew && !String(changes.name || '').trim()) { toast('Give the lead a name.', true); return; }
+    var btn = $('#saveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+    api('leadSave', isNew ? { fields: changes } : { id: l.id, fields: changes }).then(function (res) {
+      replaceLead(res.lead); state.edits = {};
+      store(); renderLeadSheet(); toast(isNew ? 'Lead added' : 'Saved');
+    }).catch(function (e) { toast(e.message, true); })
+      .then(function () { btn.disabled = false; updateSavebar(); });
   }
 
   /* ---------------------------------------------------------------- bind main views */
@@ -549,7 +980,17 @@
     var v = $('#view');
     $$('.card[data-id]', v).forEach(function (c) { c.onclick = function () { openJob(c.dataset.id); }; });
     $$('[data-goto]', v).forEach(function (c) { c.onclick = function () { state.tab = c.dataset.goto; render(); }; });
-    $$('[data-stage]', v).forEach(function (c) { c.onclick = function () { state.stage = c.dataset.stage; state.q = ''; render(); }; });
+    $$('[data-stage]', v).forEach(function (c) { c.onclick = function () { state.stage = c.dataset.stage; state.q = ''; state.board = false; render(); }; });
+    $$('[data-board]', v).forEach(function (c) { c.onclick = function () { state.board = c.dataset.board === '1'; state.q = ''; render(); }; });
+    $$('[data-lead]', v).forEach(function (c) { c.onclick = function () { openLead(c.dataset.lead); }; });
+    $$('.inv[data-id]', v).forEach(function (c) { c.onclick = function () { openJob(c.dataset.id); }; });
+    $$('[data-lstat]', v).forEach(function (c) { c.onclick = function () { state.lstat = c.dataset.lstat; state.lq = ''; render(); }; });
+    var nl = $('#newLead', v); if (nl) nl.onclick = function () { openLead(null); };
+    var ls = $('#lsearch', v);
+    if (ls) ls.oninput = function () {
+      state.lq = ls.value; var pos = ls.selectionStart; render();
+      var n = $('#lsearch'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {}
+    };
     var se = $('#search', v);
     if (se) se.oninput = function () {
       state.q = se.value;
@@ -591,6 +1032,105 @@
     });
   }
 
+  /* ---------------------------------------------------------------- demo mode (?demo): made up clients, in memory only */
+  var demoDb = null;
+  function demoData() {
+    var t = todayIso();
+    function j(o) {
+      return Object.assign({ id: 'demo' + Math.random().toString(16).slice(2, 10), url: null, stage: 'Quoted', phone: '0400 000 000', email: null, address: '1 Sample St', suburb: 'Robina',
+        location: 'Internal', leadSource: 'Website', referredBy: null, jobType: ['Flake'], areaM2: 40, quoteRef: 'PXT-2026-900', quoteKey: 'PXT-1', quotePdf: null,
+        quoteSent: { start: addDays(t, -5) }, totalEx: 4090.91, totalInc: 4500, services: 'Epoxy Floor System, flake', jobDate: null, nextFollowUp: null, lastContact: null,
+        contractSigned: false, contractPdf: null, depositPaid: false, depositInvoice: null, finalPaid: false, finalInvoice: null, finalAmount: null, photosFolder: null,
+        review: 'Not yet', carePlan: false, careCheckIn: null, firstContact: { start: addDays(t, -9) }, doNotContact: false, talkOften: false, lostReason: null, weather: null,
+        notes: '', daysOnSite: null, feesEx: null, realCost: 0, wonDate: null, repeatClient: false, bookingCleared: false }, o);
+    }
+    var jobs = [
+      j({ id: 'demo-done', client: 'Sample Garage Owner', stage: 'Done', suburb: 'Burleigh Heads', jobDate: { start: addDays(t, -4), end: addDays(t, -3) }, contractSigned: true, depositPaid: true, bookingCleared: true,
+        depositInvoice: 'INV-2026-990 $500.00 (Paid)', finalInvoice: 'INV-2026-991 $4,000.00 (not paid)', finalAmount: 4000, feesEx: 129.5, daysOnSite: 2, realCost: 1883.38 }),
+      j({ id: 'demo-booked', client: 'Sample Patio Client', stage: 'Booked', location: 'External', suburb: 'Mudgeeraba', jobType: ['Tinted sealer'], totalInc: 3135, totalEx: 2850,
+        jobDate: { start: addDays(t, 3), end: addDays(t, 4) }, contractSigned: true, depositPaid: true, bookingCleared: true, weather: 'Showers forecast day 1' }),
+      j({ id: 'demo-gate', client: 'Sample Shed Build', stage: 'Quoted', suburb: 'Nerang', jobDate: { start: addDays(t, 5), end: addDays(t, 6) }, depositPaid: true, totalInc: 6200, totalEx: 5636.36 }),
+      j({ id: 'demo-follow', client: 'Sample Homeowner', stage: 'Quoted', suburb: 'Varsity Lakes', nextFollowUp: { start: t }, totalInc: 2950, totalEx: 2681.82 }),
+      j({ id: 'demo-lead', client: 'Sample Cafe Floor', stage: 'Lead', suburb: 'Southport', totalInc: null, totalEx: null, quoteRef: null, quoteKey: null, quoteSent: null, leadSource: 'Instagram' }),
+      j({ id: 'demo-lost', client: 'Sample Lost Quote', stage: 'Lost', lostReason: 'Price', totalInc: 8800, totalEx: 8000 })
+    ];
+    return {
+      jobs: jobs,
+      outbox: [{ id: 'demo-ob', message: 'Payment reminder: Sample Garage Owner', text: 'Hi, just a reminder invoice INV-2026-991 for $4,000.00 is now due. The invoice has the payment details. Thanks', status: 'Drafted', type: 'Payment reminder', sendTo: '0400 000 000', sendOn: { start: t }, why: 'Final unpaid 3 days after the job', photo: null, client: ['demo-done'] }],
+      leads: [
+        { id: 'demo-l1', url: null, name: 'Sample Builders Pty Ltd', status: 'Contacted', type: 'Builder', campaign: 'Builder outreach', platform: 'Email', phone: null, handle: 'office@example.com', website: null, temperature: 'Warm', contacted: { start: addDays(t, -8) }, lastContact: { start: addDays(t, -8) }, nextFollowUp: { start: addDays(t, -1) }, followUps: 0, message: 'Intro email with the trade price sheet', sentBy: 'Dom', notes: '', doNotContact: false, optOut: null, converted: [] },
+        { id: 'demo-l2', url: null, name: 'Sample Property Group', status: 'Interested', type: 'Property manager', campaign: 'Real estate outreach', platform: 'Phone', phone: '0400 111 222', handle: null, website: null, temperature: 'Hot', contacted: { start: addDays(t, -3) }, lastContact: { start: addDays(t, -1) }, nextFollowUp: { start: addDays(t, 2) }, followUps: 1, message: '', sentBy: 'Dom', notes: 'Wants pricing for 3 rental garages', doNotContact: false, optOut: null, converted: [] },
+        { id: 'demo-l3', url: null, name: 'Sample Opted Out', status: 'Opted out', type: 'Business', campaign: 'Christmas charity', platform: 'Instagram', phone: null, handle: '@sample', website: null, temperature: 'Cold', contacted: { start: addDays(t, -20) }, lastContact: null, nextFollowUp: null, followUps: 0, message: '', sentBy: 'Outreach Agent', notes: '', doNotContact: true, optOut: { start: addDays(t, -19) }, converted: [] }
+      ],
+      costs: { 'demo-done': [
+        { id: 'c1', line: 'Hychem GP Epoxy Binder primer', kind: 'Product', qty: 6.2, unit: 22.62, checked: true, area: 34 },
+        { id: 'c2', line: 'Hychem Supafloor base coat', kind: 'Product', qty: 6.8, unit: 25.68, checked: true, area: 34 },
+        { id: 'c3', line: 'CCS Armourthane topcoat', kind: 'Product', qty: 12.47, unit: 25, checked: true, area: 34 },
+        { id: 'c4', line: 'Flake 4 kg boxes', kind: 'Product', qty: 3, unit: 144, checked: true, area: 34 },
+        { id: 'c5', line: 'Roller skins and brushes', kind: 'Consumable', qty: 1, unit: 92, checked: false },
+        { id: 'c6', line: 'Brad wages 13.5 h', kind: 'Labour', qty: 13.5, unit: 36, checked: true },
+        { id: 'c7', line: 'Fuel, 2 days (estimate)', kind: 'Extra', qty: 1, unit: 46, checked: false }
+      ] },
+      money: { 'demo-done': { quotes: [{ key: 'PXT-1', ref: 'PXT-2026-900', saved: addDays(t, -12), ex: 4090.91, inc: 4500, pdf: '' }],
+        invoices: [{ no: 'INV-2026-990', type: 'Deposit', date: addDays(t, -10), amountInc: 500, paid: true, paidDate: addDays(t, -9), void: false, link: '' },
+          { no: 'INV-2026-991', type: 'Final', date: addDays(t, -3), amountInc: 4000, paid: false, paidDate: null, void: false, link: '' },
+          { no: 'INV-2026-989', type: 'Void', date: addDays(t, -11), amountInc: 450, paid: false, paidDate: null, void: true, link: '' }],
+        invoicedInc: 4500, paidInc: 500, revenueEx: 4090.91, lastPaid: addDays(t, -9) } }
+    };
+  }
+  function demoApi(b) {
+    if (!demoDb) demoDb = demoData();
+    var d = demoDb, out = { status: 'ok' }, i;
+    var clone = function (x) { return JSON.parse(JSON.stringify(x)); };
+    var fail = function (m) { var e = new Error(m); return Promise.reject(e); };
+    switch (b.action) {
+      case 'ping': break;
+      case 'list': d.jobs.forEach(function (x) { if (d.costs[x.id]) x.realCost = r2(d.costs[x.id].reduce(function (t, l) { return t + l.qty * l.unit; }, 0)); }); out.jobs = clone(d.jobs); break;
+      case 'outbox': out.items = clone(d.outbox.filter(function (o) { return o.status === 'Drafted' || o.status === 'Approved'; })); break;
+      case 'leads': out.leads = clone(d.leads); break;
+      case 'prices': out.items = []; break;
+      case 'money':
+        if (b.id) out = Object.assign({ status: 'ok' }, clone(d.money[b.id] || { quotes: [], invoices: [], revenueEx: null, invoicedInc: 0, paidInc: 0 }));
+        else { out.jobs = {}; Object.keys(d.money).forEach(function (k) { var m = d.money[k]; out.jobs[k] = { invoicedInc: m.invoicedInc, paidInc: m.paidInc, revenueEx: m.revenueEx, lastPaid: m.lastPaid }; }); }
+        break;
+      case 'costs': out.lines = clone(d.costs[b.id] || []); break;
+      case 'costSave':
+        if (b.lineId) { Object.keys(d.costs).forEach(function (k) { d.costs[k].forEach(function (l) { if (l.id === b.lineId) { Object.assign(l, b.fields); out.line = clone(l); } }); }); }
+        else { var nl = Object.assign({ id: 'c' + Date.now() }, b.fields); (d.costs[b.jobId] = d.costs[b.jobId] || []).push(nl); out.line = clone(nl); }
+        out.line.cost = r2(out.line.qty * out.line.unit);
+        break;
+      case 'update':
+        var job = d.jobs.filter(function (x) { return x.id === b.id; })[0];
+        var after = Object.assign({}, job, b.changes);
+        if (b.changes.stage === 'Booked' && job.stage !== 'Booked' && !(after.contractSigned && job.depositPaid)) return fail('Not booked yet. Missing the signed contract or the deposit.');
+        ['client', 'stage', 'phone', 'email', 'address', 'suburb', 'location', 'leadSource', 'referredBy', 'jobType', 'areaM2', 'jobDate', 'nextFollowUp', 'lastContact', 'contractSigned', 'contractPdf',
+          'photosFolder', 'review', 'carePlan', 'careCheckIn', 'doNotContact', 'talkOften', 'lostReason', 'notes', 'daysOnSite', 'feesEx', 'repeatClient'].forEach(function (k) { if (k in b.changes) job[k] = b.changes[k]; });
+        job.bookingCleared = !!(job.contractSigned && job.depositPaid);
+        out.job = clone(job); break;
+      case 'create':
+        var nj = Object.assign(demoData().jobs[4], { id: 'demo' + Date.now(), stage: 'Lead' }, b.fields);
+        d.jobs.unshift(nj); out.job = clone(nj); break;
+      case 'outboxSet':
+        d.outbox.forEach(function (o) { if (o.id === b.id) { if (b.status) o.status = b.status; if (b.text !== undefined) o.text = b.text; } }); break;
+      case 'leadSave':
+        var f = b.fields || {};
+        if (/rosemary/i.test(f.name || '')) f.doNotContact = true;
+        if (f.status === 'Opted out') { f.doNotContact = true; f.optOut = { start: todayIso() }; }
+        if (b.id) { d.leads.forEach(function (l) { if (l.id === b.id) { if (l.doNotContact) delete f.doNotContact; Object.assign(l, f); out.lead = clone(l); } }); }
+        else { var ld = Object.assign({ id: 'demo-l' + Date.now(), url: null, status: 'Contacted', sentBy: 'Dom', contacted: { start: todayIso() }, followUps: 0, doNotContact: false, converted: [] }, f); d.leads.unshift(ld); out.lead = clone(ld); }
+        break;
+      case 'leadConvert':
+        for (i = 0; i < d.leads.length; i++) if (d.leads[i].id === b.id) {
+          var L = d.leads[i];
+          var cj = Object.assign(demoData().jobs[4], { id: 'demo' + Date.now(), client: L.name, phone: L.phone, stage: 'Lead', leadSource: 'Cold outreach', doNotContact: L.doNotContact, notes: [L.type, L.campaign, L.notes].filter(Boolean).join('. ') });
+          d.jobs.unshift(cj); L.status = 'Converted'; L.converted = [cj.id]; out.job = clone(cj); out.lead = clone(L);
+        }
+        break;
+      default: return fail('Unknown action');
+    }
+    return new Promise(function (res) { setTimeout(function () { res(out); }, 120); });
+  }
+
   /* ---------------------------------------------------------------- setup */
   function showSetup(msg) {
     $('#app').style.display = 'none'; $('#setup').style.display = 'block';
@@ -611,15 +1151,18 @@
   $$('nav button').forEach(function (b) { b.onclick = function () { state.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
   $('#refreshBtn').onclick = function () { refresh(); };
   $('#saveBtn').onclick = save;
-  $('#undoBtn').onclick = function () { state.edits = {}; renderSheet(); };
+  $('#undoBtn').onclick = function () {
+    if (state.kind === 'lead' && state.openLead && !state.openLead.id) { state.edits = {}; closeJob(); return; }
+    state.edits = {}; if (state.kind === 'lead') renderLeadSheet(); else renderSheet();
+  };
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && state.cfg && !state.open) refresh(true);
   });
 
   load();
-  if (state.cfg && state.cfg.url) { showApp(); refresh(true); } else showSetup();
+  if (DEMO || (state.cfg && state.cfg.url)) { showApp(); refresh(true); } else showSetup();
 
-  window.__pxcrm = { state: state, flags: flags, render: render, openJob: openJob, save: save };
+  window.__pxcrm = { state: state, flags: flags, render: render, openJob: openJob, openLead: openLead, save: save, charity: charity };
 })();
 </script>
 </body>

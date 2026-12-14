@@ -48,6 +48,7 @@ function makeWorld(opts) {
     if (f.or) return f.or.some(x => matches(p, x));
     if (f.and) return f.and.every(x => matches(p, x));
     if (f.status) { const s = p.properties[f.property]; return !!(s && s.status && s.status.name === f.status.equals); }
+    if (f.relation) { const r = p.properties[f.property]; const want = f.relation.contains.replace(/-/g, ''); return !!(r && r.relation && r.relation.some(x => x.id.replace(/-/g, '') === want)); }
     return true;
   }
   const UrlFetchApp = {
@@ -81,7 +82,7 @@ function makeWorld(opts) {
   const g = {
     console,
     Logger: { log() {} },
-    SpreadsheetApp: { getActive: () => ss },
+    SpreadsheetApp: { getActive: () => ss, openById: () => ss },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
     CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
@@ -431,6 +432,69 @@ function planFor(w, today, settings) {
   const ob = w.notion.addPage(OUTBOX, { 'Message': title('x'), 'Status': { status: { name: 'Drafted' } }, 'Client': { relation: [{ id: dnc.id }] }, 'Text': rt('hi'), 'Send on': { date: { start: '2026-12-14' } } });
   ok(/Do not contact/.test(post({ pin: '246810', action: 'outboxSet', id: ob.id, status: 'Approved' }).message), 'api: can\'t approve a text to a Do not contact client');
   ok(post({ pin: '246810', action: 'outboxSet', id: ob.id, status: 'Sent' }).status === 'error', 'api: the app can\'t mark anything Sent');
+})();
+
+/* ================================================================== 5. API v2: money, job costing, leads */
+(function apiV2Tests() {
+  const INV_HEAD = ['Invoice No', 'Quote Ref', 'Quote Key', 'Client', 'Type', 'Invoice Date', 'Job Total (inc GST)', 'Amount Due (inc GST)', 'GST In Amount Due', 'Paid', 'Paid Date', 'Source', 'Entity', 'File ID'];
+  const sheet1 = [newRow('PXT-1796000005001', 'Money Person', '01/12/2026', 'PXT-2026-901', 4500, { pdf: 'https://drive.google.com/file/d/quotepdf/view' })];
+  const invoices = [INV_HEAD,
+    ['INV-2026-901', 'PXT-2026-901', 'PXT-1796000005001', 'Money Person', 'Deposit', '01/12/2026', '4500', '500', '45.45', true, '02/12/2026', 'Quote tool', 'Company', 'fileid_deposit_000000000001'],
+    ['INV-2026-902', 'PXT-2026-901', 'PXT-1796000005001', 'Money Person', 'Final', '11/12/2026', '4500', '4000', '363.64', 'FALSE', '', 'Quote tool', 'Company', 'fileid_final_00000000000002'],
+    ['INV-2026-903', 'VOID PXT-2026-901', 'PXT-1796000005001', 'Money Person', 'Void', '05/12/2026', '4500', '450', '40.91', 'FALSE', '', 'Quote tool', 'Company', ''],
+    ['INV-2026-904', 'PXT-2026-999', 'PXT-1796000009999', 'Other Person', 'Final', '05/12/2026', '100', '100', '9.09', true, '', 'Quote tool', 'Company', '']];
+  const w = makeWorld({ sheets: { Sheet1: sheet1, Invoices: invoices } });
+  const post = b => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify(Object.assign({ pin: '246810' }, b)) } }).getContent());
+  const job = clientPage(w, { name: 'Money Person', stage: 'Done', keys: 'PXT-1796000005001', job: ['2026-12-10', '2026-12-11'] });
+  job.properties['Real cost ex GST'] = { rollup: { type: 'number', number: 1883.38 } };
+  job.properties['Travel and disposal fees ex GST'] = { number: 129.5 };
+  const before = JSON.stringify(w.sheets.Invoices.rows);
+
+  const m = post({ action: 'money', id: job.id });
+  ok(m.status === 'ok' && m.invoices.length === 3, 'money: only this job\'s invoices (3 of 4 rows)');
+  ok(m.invoices.find(v => v.no === 'INV-2026-903').void === true, 'money: Void invoice flagged');
+  ok(m.invoicedInc === 4500 && m.paidInc === 500, 'money: invoiced and paid skip the Void invoice (' + m.invoicedInc + ', ' + m.paidInc + ')');
+  ok(m.revenueEx === 4090.91, 'money: revenue ex GST from invoices = 4090.91 (' + m.revenueEx + ')');
+  ok(m.invoices[0].link === 'https://drive.google.com/file/d/fileid_deposit_000000000001/view' && m.invoices[0].paidDate === '2026-12-02', 'money: invoice PDF link and paid date');
+  ok(m.quotes.length === 1 && m.quotes[0].ref === 'PXT-2026-901' && m.quotes[0].pdf, 'money: quote with PDF link');
+  ok(JSON.stringify(w.sheets.Invoices.rows) === before, 'money: the quote sheet is never changed');
+  const all = post({ action: 'money' });
+  ok(all.jobs[job.id] && all.jobs[job.id].revenueEx === 4090.91 && all.jobs[job.id].lastPaid === '2026-12-02', 'money: summary for every job');
+
+  const list = post({ action: 'list' });
+  ok(list.jobs[0].realCost === 1883.38 && list.jobs[0].feesEx === 129.5, 'list: real cost rollup and fees come through');
+  ok(post({ action: 'update', id: job.id, changes: { realCost: 1 } }).job.realCost === 1883.38, 'update: real cost is read only');
+  ok(post({ action: 'update', id: job.id, changes: { feesEx: 80 } }).job.feesEx === 80, 'update: fees can be set');
+
+  const add = post({ action: 'costSave', jobId: job.id, fields: { line: 'Deep Agate flake 4 kg box', kind: 'Product', qty: 3, unit: 144, checked: true } });
+  ok(add.status === 'ok' && add.line.cost === 432 && add.line.job[0].replace(/-/g, '') === job.id.replace(/-/g, ''), 'costs: add a line linked to the job');
+  ok(post({ action: 'costSave', jobId: job.id, fields: { line: '' } }).status === 'error', 'costs: a line needs a name');
+  ok(post({ action: 'costSave', jobId: job.id, fields: { line: 'x', qty: -1 } }).status === 'error', 'costs: negative qty refused');
+  ok(post({ action: 'costSave', jobId: job.id, fields: { line: 'x', kind: 'Bogus' } }).status === 'error', 'costs: unknown kind refused');
+  const other = clientPage(w, { name: 'Other Person', stage: 'Done' });
+  post({ action: 'costSave', jobId: other.id, fields: { line: 'Other job line', qty: 1, unit: 5 } });
+  const lines = post({ action: 'costs', id: job.id });
+  ok(lines.lines.length === 1 && lines.lines[0].line === 'Deep Agate flake 4 kg box', 'costs: only this job\'s lines');
+  const upd = post({ action: 'costSave', lineId: add.line.id, fields: { qty: 2.5, checked: false } });
+  ok(upd.line.qty === 2.5 && upd.line.cost === 360 && upd.line.checked === false, 'costs: change qty and untick Checked');
+  ok(!w.notion.calls.some(c => c.method === 'delete'), 'costs: nothing is ever deleted');
+
+  const lead = post({ action: 'leadSave', fields: { name: 'Builder Bob', type: 'Builder', campaign: 'Builder outreach', platform: 'Email', handle: 'bob@example.com' } });
+  ok(lead.status === 'ok' && lead.lead.status === 'Contacted' && lead.lead.sentBy === 'Dom' && lead.lead.contacted, 'leads: new lead defaults (Contacted, Sent by Dom, dated)');
+  const rose = post({ action: 'leadSave', fields: { name: 'Rosemary Lead' } });
+  ok(rose.lead.doNotContact === true, 'leads: Rosemary is always Do not contact');
+  const out = post({ action: 'leadSave', id: lead.lead.id, fields: { status: 'Opted out' } });
+  ok(out.lead.doNotContact === true && out.lead.optOut, 'leads: Opted out ticks Do not contact and dates it');
+  ok(post({ action: 'leadSave', id: lead.lead.id, fields: { doNotContact: false } }).lead.doNotContact === true, 'leads: the app can\'t untick Do not contact');
+  ok(post({ action: 'leads' }).leads.length === 2, 'leads: list');
+  const fresh = post({ action: 'leadSave', fields: { name: 'Pat Manager', type: 'Property manager', campaign: 'Real estate outreach', phone: '0400 111 222' } });
+  const conv = post({ action: 'leadConvert', id: fresh.lead.id });
+  ok(conv.status === 'ok' && conv.job.stage === 'Lead' && conv.job.leadSource === 'Real estate' && conv.lead.status === 'Converted', 'leads: convert makes a CRM Lead and marks the lead Converted');
+  const cp = w.notion.pages[conv.job.id.replace(/-/g, '')] || Object.values(w.notion.pages).find(p => p.id === conv.job.id);
+  ok(cp.properties['Converted from lead'].relation[0].id === fresh.lead.id, 'leads: the new job links back to the lead');
+  const conv2 = post({ action: 'leadConvert', id: lead.lead.id });
+  const cp2 = Object.values(w.notion.pages).find(p => p.id === conv2.job.id);
+  ok(cp2.properties['Do not contact'].checkbox === true, 'leads: converting an opted out lead keeps Do not contact');
 })();
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed');

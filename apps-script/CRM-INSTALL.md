@@ -28,14 +28,27 @@ Optional Script Properties: `CRM_FOLLOWUPS` = `on` restarts quote follow ups. `C
 4. Run `CAPI_check` once and approve the permissions. The log should say OK and the number of jobs.
 5. Deploy > New deployment > type Web app. Execute as: Me. Who has access: Anyone. Deploy and copy the Web app URL.
 
+### Updating the backend (CRM app v2, Dec 2026)
+Version 2 adds job costing and the 20% charity calc per job, invoices and quotes from the quote sheet on each job card,
+and the Leads and Outreach tab. To turn them on:
+1. Open the Poxit CRM API project, select all in Code.gs, paste the new PoxitCrmApi.gs, Save.
+2. Run `CAPI_check` once. Approve the new Google Sheets permission (it only READS the quote sheet).
+3. Deploy > Manage deployments > pencil on the existing deployment > Version: New version > Deploy.
+   Keep the same deployment so the URL on the phone does not change.
+The app still works on the old backend; the new tabs just stay empty until this is done.
+Optional Script Property: `QUOTE_SHEET_ID` if the quote sheet ever moves.
+
 ## 3. Phone
-Open https://poxitflooring.github.io/poxit-pro/crm/ in Safari, paste the Web app URL and the PIN, Connect.
+Try it first with made up clients: add `?demo` to the app link. Open https://poxitflooring.github.io/poxit-pro/crm/ in Safari, paste the Web app URL and the PIN, Connect.
 Then Share > Add to Home Screen.
 
 ## Rules the scripts enforce
 - A job can't be Booked unless Contract signed and Deposit paid are both ticked.
 - Deposit paid and Final paid only come from the Invoices tab (via the sync). Void invoices are ignored.
 - Rosemary is always Do not contact, and Outbox texts to Do not contact clients can't be approved or drafted.
+- The app reads the quote sheet but never writes to it: invoices and Paid ticks stay in the quote tool.
+- Cost lines can be added or changed but never deleted (set Qty to 0). Lines Dom saves are Checked; unticked lines show as estimates.
+- Leads: an Opted out lead is ticked Do not contact and the app can't untick it. The app only logs contacts, it never messages anyone.
 - Nothing sends texts or email. The daily script only writes Drafted rows; approving one in the app only marks it
   Approved for the Mac to send.
 - Client texts: no hyphens or dashes, no apologising, no "best price", no bank details (they point to the invoice).

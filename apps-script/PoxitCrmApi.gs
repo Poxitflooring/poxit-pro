@@ -22,6 +22,11 @@
 var CAPI = {
   CLIENTS: '428d7092f2e7819b928bf42eb99627d5',
   OUTBOX: '435d7092f2e781bc8fe0fa2b83f9e1e4',
+  COSTS: '435d7092f2e78159b3cbc1bb1d17b229',   // Job Cost Lines
+  PRICES: '435d7092f2e78166820df15465b5484b',  // Supplier Price List
+  LEADS: '428d7092f2e78176aac3cccea2de557e',   // Leads and Outreach
+  QUOTE_SHEET: '1-41Kv6dmOyzEYQe60wELvcYCy8_4lXyisGZ-1ol7p1M', // read only; Script Property QUOTE_SHEET_ID overrides
+  CHARITY_RATE: 0.2,
   NOTION_VERSION: '2022-06-28',
   MAX_FAILS: 8,
   NEVER_CONTACT: ['rosemary']
@@ -66,7 +71,57 @@ var CAPI_FIELDS = {
   talkOften:     ['Talk often', 'checkbox'],
   lostReason:    ['Lost reason', 'select'],
   weather:       ['Weather', 'rich_text', 'ro'],
+  daysOnSite:    ['Days on site', 'number'],
+  feesEx:        ['Travel and disposal fees ex GST', 'number'],
+  realCost:      ['Real cost ex GST', 'rollup', 'ro'],
+  wonDate:       ['Won date', 'date', 'ro'],
+  repeatClient:  ['Repeat client', 'checkbox'],
   notes:         ['Notes', 'rich_text']
+};
+
+// Job Cost Lines. No deletes from the app: set Qty to 0 instead.
+var CAPI_COST_FIELDS = {
+  line:     ['Line', 'title'],
+  kind:     ['Kind', 'select'],
+  qty:      ['Qty', 'number'],
+  unit:     ['Unit cost ex GST', 'number'],
+  area:     ['Area m2', 'number'],
+  checked:  ['Checked', 'checkbox'],
+  job:      ['Job', 'relation', 'ro']
+};
+
+var CAPI_PRICE_FIELDS = {
+  item:     ['Item', 'title'],
+  supplier: ['Supplier', 'select'],
+  unit:     ['Unit', 'select'],
+  packSize: ['Pack size', 'number'],
+  packEx:   ['Pack price ex GST', 'number'],
+  perUnit:  ['Price per unit', 'formula'],
+  stdUse:   ['Standard use per m2', 'number'],
+  category: ['Category', 'select']
+};
+
+// Leads and Outreach. The app logs what Dom did; it never messages anyone.
+var CAPI_LEAD_FIELDS = {
+  name:        ['Name', 'title'],
+  status:      ['Status', 'select'],
+  type:        ['Type', 'select'],
+  campaign:    ['Campaign', 'select'],
+  platform:    ['Platform', 'select'],
+  phone:       ['Phone', 'phone_number'],
+  handle:      ['Handle or email', 'rich_text'],
+  website:     ['Website', 'url'],
+  temperature: ['Temperature', 'select'],
+  contacted:   ['Date contacted', 'date'],
+  lastContact: ['Last contact', 'date'],
+  nextFollowUp:['Next follow up', 'date'],
+  followUps:   ['Follow ups sent', 'number'],
+  message:     ['Message sent', 'rich_text'],
+  sentBy:      ['Sent by', 'select'],
+  notes:       ['Notes', 'rich_text'],
+  doNotContact:['Do not contact', 'checkbox'],
+  optOut:      ['Opt out date', 'date', 'ro'],
+  converted:   ['Converted to client', 'relation', 'ro']
 };
 
 var CAPI_OUTBOX_FIELDS = {
@@ -109,6 +164,13 @@ function CAPI_handle_(body) {
     case 'create': return CAPI_create_(body);
     case 'outbox': return { status: 'ok', items: CAPI_listOutbox_() };
     case 'outboxSet': return CAPI_outboxSet_(body);
+    case 'money': return CAPI_money_(body);
+    case 'costs': return CAPI_costs_(body);
+    case 'costSave': return CAPI_costSave_(body);
+    case 'prices': return { status: 'ok', items: CAPI_queryAll_(CAPI.PRICES, {}).map(function (p) { return CAPI_rowOf_(p, CAPI_PRICE_FIELDS); }) };
+    case 'leads': return { status: 'ok', leads: CAPI_queryAll_(CAPI.LEADS, { sorts: [{ timestamp: 'last_edited_time', direction: 'descending' }] }).map(CAPI_toLead_) };
+    case 'leadSave': return CAPI_leadSave_(body);
+    case 'leadConvert': return CAPI_leadConvert_(body);
     default: return { status: 'error', message: 'Unknown action' };
   }
 }
@@ -227,6 +289,179 @@ function CAPI_outboxSet_(body) {
   return { status: 'ok' };
 }
 
+
+/* ------------------------------------------------------------------ money: quotes and invoices from the quote sheet (read only) */
+
+/**
+ * Quotes and invoices from the quote sheet, matched on each job's Quote keys. Read only: never writes to the sheet.
+ * With an id: the full list for that job. Without: a short money summary for every job (for Today and the charity card).
+ */
+function CAPI_money_(body) {
+  var data = CAPI_sheetData_();
+  if (body.id) {
+    var job = CAPI_toJob_(CAPI_notion_('get', '/pages/' + CAPI_id_(body.id)));
+    var m = CAPI_moneyFor_(CAPI_keys_(job.quoteKey), data);
+    m.status = 'ok';
+    return m;
+  }
+  var map = {};
+  CAPI_listJobs_().forEach(function (j) {
+    var keys = CAPI_keys_(j.quoteKey);
+    if (!keys.length) return;
+    var m = CAPI_moneyFor_(keys, data);
+    map[j.id] = { invoicedInc: m.invoicedInc, paidInc: m.paidInc, revenueEx: m.revenueEx, lastPaid: m.lastPaid };
+  });
+  return { status: 'ok', jobs: map };
+}
+
+function CAPI_keys_(s) { return String(s || '').split(/[,;\s]+/).filter(function (k) { return /^PXT-\d+$/.test(k); }); }
+
+function CAPI_sheetData_() {
+  var ss = CAPI_sheet_();
+  var q = ss.getSheetByName('Sheet1'), inv = ss.getSheetByName('Invoices');
+  var rows = inv ? inv.getDataRange().getValues() : [];
+  var head = (rows.shift() || []).map(function (h) { return String(h).trim(); });
+  return { quotes: q ? q.getDataRange().getValues() : [], invoices: rows, col: function (n) { return head.indexOf(n); } };
+}
+
+function CAPI_moneyFor_(keys, data) {
+  var out = { quotes: [], invoices: [], revenueEx: null, invoicedInc: 0, paidInc: 0, lastPaid: null };
+  if (!keys.length) return out;
+  var byKey = {};
+  data.quotes.forEach(function (r) {
+    var k = String(r[0] || '').trim();
+    if (keys.indexOf(k) < 0) return;
+    var pdf = /^https?:\/\//.test(String(r[12] || '')) ? String(r[12]).trim() : '';
+    var ex = CAPI_num_(r[9]) || CAPI_num_(r[3]);
+    var inc = CAPI_num_(r[10]) || (ex ? Math.round(ex * 110) / 100 : 0);
+    byKey[k] = { key: k, ref: String(r[5] || '').trim(), saved: CAPI_cell_(r[4]), ex: ex, inc: inc, pdf: pdf || (byKey[k] && byKey[k].pdf) || '' };
+  });
+  out.quotes = keys.map(function (k) { return byKey[k]; }).filter(Boolean);
+  var c = data.col, liveInc = 0, paidInc = 0;
+  data.invoices.forEach(function (r) {
+    if (keys.indexOf(String(r[c('Quote Key')] || '').trim()) < 0) return;
+    var type = String(r[c('Type')] || '');
+    var paid = r[c('Paid')] === true || /^true$/i.test(String(r[c('Paid')]));
+    var amt = CAPI_num_(r[c('Amount Due (inc GST)')]);
+    var file = String(r[c('File ID')] || '').trim();
+    var v = { no: String(r[c('Invoice No')] || ''), type: type, date: CAPI_cell_(r[c('Invoice Date')]), amountInc: amt,
+      paid: paid, paidDate: CAPI_cell_(r[c('Paid Date')]), void: /void/i.test(type),
+      link: /^[\w-]{20,}$/.test(file) ? 'https://drive.google.com/file/d/' + file + '/view' : '' };
+    if (!v.void) {
+      liveInc += amt;
+      if (paid) { paidInc += amt; if (v.paidDate && (!out.lastPaid || v.paidDate > out.lastPaid)) out.lastPaid = v.paidDate; }
+    }
+    out.invoices.push(v);
+  });
+  out.invoicedInc = CAPI_round2_(liveInc);
+  out.paidInc = CAPI_round2_(paidInc);
+  // Invoice price ex GST, the base of the charity rule. Null until something is invoiced (the app then uses the quote, marked as an estimate).
+  out.revenueEx = liveInc ? CAPI_round2_(liveInc / 1.1) : null;
+  return out;
+}
+
+function CAPI_sheet_() {
+  var id = PropertiesService.getScriptProperties().getProperty('QUOTE_SHEET_ID') || CAPI.QUOTE_SHEET;
+  return SpreadsheetApp.openById(id);
+}
+function CAPI_num_(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[$,\s]/g, '')); return isNaN(n) ? 0 : n; }
+function CAPI_cell_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'Australia/Brisbane', 'yyyy-MM-dd');
+  var m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return String(v || '').trim() || null;
+}
+
+/* ------------------------------------------------------------------ job costing */
+
+function CAPI_costs_(body) {
+  var id = CAPI_id_(body.id);
+  var rows = CAPI_queryAll_(CAPI.COSTS, { filter: { property: 'Job', relation: { contains: id } } });
+  return { status: 'ok', lines: rows.map(function (p) { var o = CAPI_rowOf_(p, CAPI_COST_FIELDS); o.cost = CAPI_round2_((o.qty || 0) * (o.unit || 0)); return o; }) };
+}
+
+/** Add a cost line to a job, or change one. A line Dom saves from the app is Checked unless he unticks it. */
+function CAPI_costSave_(body) {
+  var f = body.fields || {};
+  if (f.qty !== undefined && f.qty !== null && f.qty !== '' && (isNaN(Number(f.qty)) || Number(f.qty) < 0)) return { status: 'error', message: 'Qty must be 0 or more.' };
+  if (f.unit !== undefined && f.unit !== null && f.unit !== '' && (isNaN(Number(f.unit)) || Number(f.unit) < 0)) return { status: 'error', message: 'Unit cost must be 0 or more.' };
+  if (f.kind && ['Product', 'Consumable', 'Labour', 'Extra'].indexOf(f.kind) < 0) return { status: 'error', message: 'Kind must be Product, Consumable, Labour or Extra.' };
+  var props = CAPI_toProps_(f, CAPI_COST_FIELDS);
+  var res;
+  if (body.lineId) {
+    res = CAPI_notion_('patch', '/pages/' + CAPI_id_(body.lineId), { properties: props });
+  } else {
+    if (!f.line || !String(f.line).trim()) return { status: 'error', message: 'Give the line a name.' };
+    props['Job'] = { relation: [{ id: CAPI_id_(body.jobId) }] };
+    if (!props['Kind']) props['Kind'] = { select: { name: 'Product' } };
+    res = CAPI_notion_('post', '/pages', { parent: { database_id: CAPI.COSTS }, properties: props });
+  }
+  var o = CAPI_rowOf_(res, CAPI_COST_FIELDS);
+  o.cost = CAPI_round2_((o.qty || 0) * (o.unit || 0));
+  return { status: 'ok', line: o };
+}
+
+/* ------------------------------------------------------------------ leads and outreach */
+
+function CAPI_toLead_(p) {
+  var o = CAPI_rowOf_(p, CAPI_LEAD_FIELDS);
+  if (CAPI_isNeverContact_(o.name)) o.doNotContact = true;
+  return o;
+}
+
+function CAPI_leadSave_(body) {
+  var f = body.fields || {};
+  var props = CAPI_toProps_(f, CAPI_LEAD_FIELDS);
+  if (f.status === 'Opted out' || f.doNotContact === true) {
+    props['Do not contact'] = { checkbox: true };
+    props['Opt out date'] = { date: { start: CAPI_today_() } };
+  }
+  var res;
+  if (body.id) {
+    var cur = CAPI_toLead_(CAPI_notion_('get', '/pages/' + CAPI_id_(body.id)));
+    // Once someone opts out it sticks: the app can't untick Do not contact.
+    if (cur.doNotContact && f.doNotContact === false) delete props['Do not contact'];
+    if (CAPI_isNeverContact_(f.name || cur.name)) props['Do not contact'] = { checkbox: true };
+    res = CAPI_notion_('patch', '/pages/' + CAPI_id_(body.id), { properties: props });
+  } else {
+    if (!f.name || !String(f.name).trim()) return { status: 'error', message: 'Name is needed.' };
+    if (!props['Status']) props['Status'] = { select: { name: 'Contacted' } };
+    if (!props['Sent by']) props['Sent by'] = { select: { name: 'Dom' } };
+    if (!props['Date contacted']) props['Date contacted'] = { date: { start: CAPI_today_() } };
+    if (CAPI_isNeverContact_(f.name)) props['Do not contact'] = { checkbox: true };
+    res = CAPI_notion_('post', '/pages', { parent: { database_id: CAPI.LEADS }, properties: props });
+  }
+  return { status: 'ok', lead: CAPI_toLead_(res) };
+}
+
+/** Turn a lead into a Clients and Jobs row (stage Lead) and mark the lead Converted. */
+function CAPI_leadConvert_(body) {
+  var id = CAPI_id_(body.id);
+  var lead = CAPI_toLead_(CAPI_notion_('get', '/pages/' + id));
+  if (lead.converted && lead.converted.length) return { status: 'error', message: 'Already converted.' };
+  var handle = String(lead.handle || '');
+  var fields = { client: lead.name, phone: lead.phone || '', notes: [lead.type, lead.campaign, lead.notes].filter(Boolean).join('. ') };
+  if (/@.+\./.test(handle)) fields.email = handle.trim();
+  fields.leadSource = { 'Builder outreach': 'Builder', 'Real estate outreach': 'Real estate', 'DA approvals': 'DA scan' }[lead.campaign] ||
+    ({ Instagram: 'Instagram', Facebook: 'Facebook' }[lead.platform]) || 'Cold outreach';
+  var made = CAPI_create_({ fields: fields });
+  if (made.status !== 'ok') return made;
+  CAPI_notion_('patch', '/pages/' + CAPI_id_(made.job.id), { properties: {
+    'Converted from lead': { relation: [{ id: id }] },
+    'Do not contact': { checkbox: !!(lead.doNotContact || CAPI_isNeverContact_(lead.name)) }
+  } });
+  if (lead.doNotContact) made.job.doNotContact = true;
+  var res = CAPI_notion_('patch', '/pages/' + id, { properties: { 'Status': { select: { name: 'Converted' } } } });
+  return { status: 'ok', job: made.job, lead: CAPI_toLead_(res) };
+}
+
+function CAPI_rowOf_(page, map) {
+  var o = { id: page.id, url: page.url };
+  Object.keys(map).forEach(function (k) { o[k] = CAPI_read_(page.properties[map[k][0]], map[k][1]); });
+  return o;
+}
+function CAPI_round2_(n) { return Math.round(n * 100) / 100; }
+
 /* ------------------------------------------------------------------ Notion property conversion */
 
 function CAPI_read_(p, type) {
@@ -244,6 +479,8 @@ function CAPI_read_(p, type) {
     case 'phone_number': return p.phone_number || null;
     case 'date': return p.date ? { start: p.date.start, end: p.date.end || null } : null;
     case 'relation': return (p.relation || []).map(function (r) { return r.id; });
+    case 'formula': return p.formula ? (p.formula.number !== undefined ? p.formula.number : p.formula.string !== undefined ? p.formula.string : null) : null;
+    case 'rollup': return p.rollup ? (p.rollup.number !== undefined ? p.rollup.number : null) : null;
   }
   return null;
 }
@@ -252,7 +489,7 @@ function CAPI_toProps_(changes, map) {
   var props = {};
   Object.keys(changes).forEach(function (k) {
     var m = map[k];
-    if (!m || m[2] === 'ro') return;
+    if (!m || m[2] === 'ro' || m[1] === 'formula' || m[1] === 'rollup') return;
     var v = changes[k], name = m[0];
     switch (m[1]) {
       case 'title': props[name] = { title: [{ text: { content: String(v || '').slice(0, 200) } }] }; break;
