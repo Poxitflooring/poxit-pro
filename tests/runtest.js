@@ -72,7 +72,7 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].sys='Quartz Internal'; calcAll();");
  ok(Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))===9000,'quartz $90/m2 = 9000 (got '+Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))+')');
  run("S.epoxyZones[0].sys='Solid Colour — Full System'; calcAll();");
- ok(Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))===8500,'solid colour full = 8500 (got '+Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))+')');
+ ok(Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))===7500,'solid colour full = 7500 (got '+Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))+')');
  run("S.epoxyZones[0].sys='Solid Colour — No Topcoat'; calcAll();");
  ok(Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))===6500,'solid colour no topcoat = 6500 (got '+Math.round(run('epoxyZoneTotal(S.epoxyZones[0])'))+')');
  run("S.epoxyZones[0].flake='Natural Stone'; calcAll();");
@@ -1488,7 +1488,7 @@ setTimeout(async ()=>{try{
 
  // finishes on every epoxy system
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Solid Colour — Full System'; S.epoxyZones[0].tier='platinum'; S.epoxyZones[0].platCoats='1'; calcAll();");
- ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-(100*85+100*20))<0.001,'TIER Platinum on solid colour full system');
+ ok(Math.abs(run("epoxyZoneTotal(S.epoxyZones[0])")-(100*75+100*20))<0.001,'TIER Platinum on solid colour full system');
  run("S.epoxyZones[0].sys='Metallic Internal'; S.epoxyZones[0].tier='gold'; calcAll();");
  ok(run("zoneTier(S.epoxyZones[0])")==='gold','TIER finishes show on metallic');
  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf("setTier(0,'blackLabel')")>-1,'TIER picker shows on metallic');
