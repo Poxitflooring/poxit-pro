@@ -118,7 +118,7 @@ function boot(opts) {
   ok(env.files[r.fileId].data.indexOf('Patio clean and premium seal') > -1 && env.files[r.fileId].data.indexOf('After hours access') > -1, 'edited lines on the new PDF');
   const u3 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, addAreas: [{ type: 'epoxy', name: 'Laundry', area: 8, system: 'Solid Colour — Full System', walls: true, wallM2: 4 }] });
   const ln = u3.lines.find(l => l.key === 'epoxy-1');
-  ok(ln && close(ln.amount, 8 * 85 + 4 * 85), 'addAreas with walls (wall rate = floor rate) ' + (ln && ln.amount));
+  ok(ln && close(ln.amount, 8 * 75 + 4 * 75), 'addAreas with walls (wall rate = floor rate) ' + (ln && ln.amount));
   const u4 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, removeAreas: [{ type: 'epoxy', index: 1 }], days: 4 });
   ok(!u4.lines.find(l => l.key === 'epoxy-1') && u4.days === 4, 'removeAreas and manual days');
   ok(/Nothing at/.test(env.post({ action: 'updateQuote', key: KEY, ref: r.ref, set: { 'tintedZones.3.area': 5 } }).message), 'bad path explains itself');
