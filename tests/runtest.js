@@ -1339,7 +1339,14 @@ setTimeout(async ()=>{try{
  var wcClient=wc.split('<div class="sig-title">Client</div>')[1]||'';
  ok(wc.indexOf('Dominic Amsteins, Director')>-1 && wc.indexOf('>12/12/2026<')>-1 && wc.indexOf('&mdash; Director')<0,'CONTRACT contractor side: name, title and date filled in');
  ok((wcClient.match(/sig-line/g)||[]).length===3 && wcClient.indexOf('<img')<0,'CONTRACT client side left blank');
- ok(run("DOM_SIGNATURE")==='' && wc.split('<div class="sig-title">Client</div>')[0].indexOf('<div class="sig-imgwrap"></div>')>-1,'CONTRACT signature spot left blank until the signature is added');
+ var sigCount=function(h){ return (h.match(/class="dom-sig"/g)||[]).length; };
+ ok(sigCount(wc)===1 && sigCount(wcClient)===0 && wc.indexOf(run("DOM_SIGNATURE"))<wc.indexOf('Dominic Amsteins, Director'),'CONTRACT carries the signature once, contractor side, above the name');
+ var qSig=run("quoteDocHtml()"), iSig=run("invoiceDocHtml('final','INV-2026-095',{ledger:[]}).html"), dSig=run("invoiceDocHtml('deposit','INV-2026-096',{ledger:[]}).html");
+ ok(sigCount(qSig)===1 && qSig.indexOf('<strong>Dominic Amsteins</strong><br>Director, Poxit Flooring Pty Ltd')>qSig.indexOf('class="dom-sig"'),'QUOTE signed above Dominic Amsteins, Director, Poxit Flooring Pty Ltd');
+ ok(sigCount(iSig)===1 && iSig.indexOf('<strong>Dominic Amsteins</strong><br>Director, Poxit Flooring Pty Ltd')>-1,'INVOICE signed once');
+ ok(sigCount(dSig)===2,'DEPOSIT INVOICE signed on the invoice and on the contract');
+ ok(/class="dom-sig"[^>]*width="170" height="\d+"/.test(qSig),'SIGNATURE is 45 mm wide (170px at 96 dpi)');
+ ok(run("(function(){ var e=S.client.entity; S.client.entity='Sole Trader'; var h=quoteDocHtml(); S.client.entity=e; return h; })()").indexOf('Sole Trader, Poxit Flooring</div>')>-1,'SIGN OFF on an old sole trader quote keeps the sole trader title');
  ok(run("invoiceDocHtml('deposit','INV-2026-094',{ledger:[]}).html").indexOf('<div class="sig-filled">'+run("fmtAUDate(new Date())")+'</div>')>-1,'CONTRACT on the deposit invoice dated today');
  ok(run("workContractHTML(quoteMoney(), S.client, {client:{name:'X',img:'javascript:alert(1)',at:'1'}})").indexOf('javascript:')<0,'CONTRACT only takes a real image as a signature');
  // QBCC
