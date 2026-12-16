@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 936f37b15041
+//  Pricing version: 7e674a849825
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -21,7 +21,11 @@ const PRICE = {
   micro: 200,
   steelPrep: 250,
   // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
-  qbcc: { licensed:0, domesticLimit:3300 },
+  qbcc: { licensed:0, domesticLimit:3300, number:'' },
+  // Work contract details. The warranty address is typed into the Price Table, never into this file: the repo is public.
+  contract: { warrantyAddress:'', waitingFee:150 },
+  // Workmanship warranty on products outside the standard 5 years (years). Line marking: delamination only.
+  warranty: { micro:3, skim:2, lm:1 },
   regrout: {
     porcelain: { overtop:20, grindout:65 },
     stone: { overtop:25, grindout:85 }
@@ -82,7 +86,7 @@ const PRICE = {
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
             bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
             earlyPct:3, earlyMin:3000, depositCommercialPct:50,
-            domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
+            domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5, domNswPct:10 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
   careBasic: [ {max:30, price:89}, {max:60, price:129}, {max:100, price:169}, {max:150, price:189}, {max:200, price:219} ],
   // Matte topcoat for epoxy: matting agent added to the Armourthane topcoat, priced per m² from the kit cost
@@ -224,11 +228,15 @@ function priceTableSpec() {
     O('promoPct','Promotion: % off the job','%'), O('newServicePct','New service promotion: % off metallic and microcement','%'), O('showcaseFlakeM2','Showcase flake promotion: off per m² of flake','$/m²'),
     O('priceLockDays','Price lock (0 = off)','days'), O('earlyPct','Early payment discount, % of contract inc GST','%'), O('earlyMin','Early payment only on contracts from','$') ]
     .concat((PRICE.careBasic || []).map(function(t, i){ return { path:['careBasic', i, 'price'], label:'Care Plan credit (Basic price) up to ' + t.max + 'm²', unit:'$' }; })) });
-  g.push({ title:'Deposits', note:'Domestic deposits follow the QBCC limits by contract price inc GST.', rows: [ O('depositCommercialPct','Commercial deposit','%'),
+  g.push({ title:'Deposits', note:'Domestic QLD deposits follow the QBCC limits by contract price inc GST. NSW suburbs use the NSW maximum.', rows: [ O('depositCommercialPct','Commercial deposit','%'),
     O('domTier1Max','Domestic tier 1: contracts up to','$'), O('domTier1Pct','Domestic tier 1 maximum deposit','%'),
-    O('domTier2Max','Domestic tier 2: contracts up to','$'), O('domTier2Pct','Domestic tier 2 maximum deposit','%'), O('domTier3Pct','Domestic above tier 2 maximum deposit','%') ] });
+    O('domTier2Max','Domestic tier 2: contracts up to','$'), O('domTier2Pct','Domestic tier 2 maximum deposit','%'), O('domTier3Pct','Domestic above tier 2 maximum deposit','%'), O('domNswPct','Domestic NSW (Tweed suburbs) maximum deposit','%') ] });
   g.push({ title:'Licensing', note:'Until the QBCC licence is issued, signing a domestic job over the limit shows a warning first.', rows: [
-    { path:['qbcc','licensed'], label:'QBCC licence issued (1 = yes, 0 = not yet)', unit:'#' }, { path:['qbcc','domesticLimit'], label:'Domestic jobs need a QBCC licence over (inc GST)', unit:'$' } ] });
+    { path:['qbcc','licensed'], label:'QBCC licence issued (1 = yes, 0 = not yet)', unit:'#' }, { path:['qbcc','domesticLimit'], label:'Domestic jobs need a QBCC licence over (inc GST)', unit:'$' },
+    { path:['qbcc','number'], label:'QBCC licence number (prints on the work contract)', unit:'text', text:true } ] });
+  g.push({ title:'Work contract', note:'The warranty address prints in the warranty section of the contract only, never on the quote or the invoice page.', rows: [
+    { path:['contract','warrantyAddress'], label:'Registered office address for warranty claims', unit:'text', text:true }, { path:['contract','waitingFee'], label:'Waiting fee when held up on site', unit:'$/hr' },
+    { path:['warranty','micro'], label:'Microcement workmanship warranty', unit:'yrs' }, { path:['warranty','skim'], label:'Skim coat workmanship warranty', unit:'yrs' }, { path:['warranty','lm'], label:'Line marking warranty (delamination only)', unit:'yrs' } ] });
   g.push({ title:'Joints & cuts', rows: [
     { path:['joint'], label:'Control joint', unit:'$/lm' }, { path:['routing'], label:'Routing', unit:'$/lm' }, { path:['softcut'], label:'Soft cut', unit:'$/lm' },
     { path:['silJoint'], label:'Silicone joint filling', unit:'$/lm' }, { path:['polyJoint'], label:'Polyurethane joint filling', unit:'$/lm' } ] });
@@ -277,7 +285,7 @@ const SERVICES = [
 ];
 function freshState() {
   return {
-    client: { first:'', last:'', phone:'', email:'', address:'', suburb:'', location:'', entity:'Company', jobType:'Domestic', area:'', date:'', valid:'', ref:'', internalNotes:'', clientNotes:'', businessName:'', abn:'', customDeposit:'', priorityMode:'commence', addendum:false },
+    client: { first:'', last:'', phone:'', email:'', address:'', suburb:'', location:'', entity:'Company', jobType:'Domestic', area:'', date:'', valid:'', ref:'', internalNotes:'', clientNotes:'', businessName:'', abn:'', customDeposit:'', priorityMode:'commence', addendum:false, startDate:'', completionDate:'' },
     services: {},
     docService: '',
     epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [], microZones: [],
@@ -414,6 +422,7 @@ function matteAddon(z) {
   if (!(m2 > 0) || !(r > 0)) return null;
   return { label:'Matte Topcoat (' + m2 + 'm² @ $' + r.toFixed(2) + '/m²)', price: m2 * r };
 }
+function isNswJob() { return !!S.client && (PRICE.nswSuburbs || []).indexOf(S.client.suburb) > -1; }
 function regroutPrice(z) {
   if (!z.regrout || !(z.regroutM2 > 0)) return 0;
   const surf = z.regroutSurface || 'porcelain';
@@ -825,7 +834,11 @@ function buildSections() {
   const onsite = {}; onsiteZones().forEach(function(o){ onsite[o.key] = 1; });
   const yrs = warrantyYears();
   return applyLineEdits(buildSectionsRaw()).filter(function(x){ return !onsite[x.key]; }).map(function(x) {
-    if (WARRANTY_KEY_RE.test(x.key)) x.warranty = 'Workmanship warranty: ' + yrs + ' year' + (yrs > 1 ? 's' : '');
+    const g = warrantyGroup(x.key), W = PRICE.warranty;
+    if (g === 'coat') x.warranty = 'Workmanship warranty: ' + yrs + ' year' + (yrs > 1 ? 's' : '');
+    else if (g === 'micro') x.warranty = 'Workmanship warranty: ' + yearsText(W.micro) + ', on top of the manufacturer\'s product warranty';
+    else if (g === 'skim') x.warranty = 'Workmanship warranty: ' + yearsText(W.skim);
+    else if (g === 'lm') x.warranty = 'Warranty: ' + yearsText(W.lm) + ' against delamination only, normal wear excluded';
     return x;
   });
 }
@@ -1443,7 +1456,7 @@ function quoteDocHtml() {
     '<tr class="total-ex"><td>Total (Ex-GST)</td><td class="price-col">' + fmt(total) + '</td></tr>' +
     '<tr class="total-gst"><td>GST (10%)</td><td class="price-col">' + fmt(gst) + '</td></tr>' +
     '<tr class="total-inc"><td>Quote Total (Inc GST)</td><td class="price-col">' + fmt(incGst) + '</td></tr>' +
-    '<tr class="total-dep"><td>Deposit to confirm booking: ' + (money.deposit.custom ? money.deposit.actualPct + '%' : money.deposit.pct + '%' + (money.deposit.domestic ? ' (QBCC maximum)' : '')) + '</td><td class="price-col">' + fmt(money.deposit.amount) + '</td></tr></table>' +
+    '<tr class="total-dep"><td>Deposit to confirm booking: ' + (money.deposit.custom ? money.deposit.actualPct + '%' : money.deposit.pct + '%' + (money.deposit.domestic ? ' (' + depositLimitName() + ' maximum)' : '')) + '</td><td class="price-col">' + fmt(money.deposit.amount) + '</td></tr></table>' +
     '<div class="disclaimer">This price is based on visible and reasonably assessable conditions at the time of quoting only. Price does not account for hidden subsurface conditions, scope changes, or variations.</div>' +
     commComparisonDocHTML() +
     spallingOptionsDocHTML() +
@@ -1460,6 +1473,157 @@ function quoteDocHtml() {
     '<scr' + 'ipt>window.onload = function(){ window.print(); };</scr' + 'ipt></body></html>';
   return html;
 }
+const WORK_TERMS = [
+  ["S", "ACCEPTANCE OF CONTRACT"],
+  ["H", "19.1 Written Contract Requirement"],
+  ["P", "For domestic building work where the contract price exceeds $3,300 (including GST), this contract must be signed by both parties before work commences. The Client must receive a fully signed copy within 5 business days of signing and before any work starts. This requirement is consistent with the Queensland Building and Construction Commission Act 1991."],
+  ["H", "19.2 How to Accept This Contract"],
+  ["P", "You may accept this contract in any of the following ways:"],
+  ["T", [["Option 1 (Preferred):", "Sign and return this contract by email or post. Both parties must sign before work begins on domestic jobs over $3,300."], ["Option 2 (Electronic):", "Sign electronically using an electronic signature service. Where section 19.1 does not require signatures, you may instead reply to the email or text message delivering this contract with the words \"I accept\". Electronic acceptance carries the same legal effect as a handwritten signature."], ["Option 3 (By Conduct):", "For domestic jobs of $3,300 or less and for commercial jobs: paying the deposit OR allowing work to begin on site means you have accepted all terms in this contract. You must have received this contract before making any payment."]]],
+  ["H", "19.3 No Acceptance, No Deposit, No Start Date"],
+  ["P", "No deposit will be accepted and no start date will be booked until we have received a signed copy of this contract, an electronic signature or, where section 19.2 allows it, a written acceptance by email or text message. We reserve the right to offer your scheduled date to another client until acceptance is received."],
+  ["H", "19.4 Receipt Required Before Payment"],
+  ["P", "By making the deposit payment you confirm that you have received, read, and understood this contract. If you have not received a copy of this contract, do not make any payment. Contact us to request a copy before proceeding."],
+  ["H", "19.5 Domestic Jobs of $20,000 or More"],
+  ["P", "For domestic building work with a contract price of $20,000 or more (including GST), each item below must be completed before this contract is signed and before any deposit is paid:"],
+  ["T", [["[ ]", "The Client has been given the QBCC Consumer Building Guide before signing this contract."], ["[ ]", "The estimated start date and the practical completion date are filled in on the cover page of this contract."], ["[ ]", "The contract price is stated and the deposit is within the limit set out in section 3.1."], ["[ ]", "This contract has been signed by both the Client and Poxit Flooring Pty Ltd."]]],
+  ["P", "Client initials: ____________"],
+  ["S", "1. SCOPE OF WORK"],
+  ["P", "The works to be carried out by Poxit Flooring Pty Ltd (\"Contractor\") are described in the attached Quote or Schedule of Works. Any item not specifically listed in the Quote is excluded from the contract price. The Contractor reserves the right to adjust methods and materials where site conditions reasonably require, provided the agreed outcome is achieved."],
+  ["S", "2. CONTRACT PRICE"],
+  ["P", "The contract price is the amount stated in the attached Quote, inclusive of GST unless otherwise stated. The contract price is based on the site conditions and scope described at the time of quoting. Changes to scope, unforeseen site conditions, or variations requested by the Client may alter the final price in accordance with Sections 4 and 5 of this contract."],
+  ["S", "3. PAYMENT TERMS"],
+  ["H", "3.1 Deposit"],
+  ["P", "A deposit is required before any materials are ordered or a start date is confirmed. The deposit amount is stated in the Quote and on the deposit invoice, and is set by the type of job and the contract price including GST:"],
+  ["T", [["Domestic, Queensland", "Contract price $3,300 or less (inc GST): up to 20% of the contract price"], ["Domestic, Queensland", "Contract price $3,301 to $19,999 (inc GST): no more than 10% of the contract price"], ["Domestic, Queensland", "Contract price $20,000 or more (inc GST): no more than 5% of the contract price"], ["Domestic, New South Wales", "Any contract price: no more than 10% of the contract price"], ["Commercial", "50% of the contract price"]]],
+  ["P", "For domestic jobs, the deposit is applied to the contract price and is dealt with in accordance with this contract and the law of the state where the site is located. For commercial jobs, the deposit is non refundable once materials have been ordered or work has commenced, except as required by law."],
+  ["H", "3.2 Progress Payments"],
+  ["P", "For contracts with a value over $10,000, progress payments will be invoiced at stages agreed in the Quote or Schedule of Works. Each progress payment relates directly to work already carried out on site and is in proportion to it. Each progress payment is due by the due date on its invoice. Work will not continue to the next stage until the preceding progress payment has been received."],
+  ["H", "3.3 Final Payment"],
+  ["P", "The final balance is due and payable on the day of practical completion, prior to the Contractor vacating the site. If payment is not received on the day of completion, the Contractor may keep possession of any uninstalled materials and its own equipment until payment is made. If the final invoice shows a later due date, interest under section 3.4 runs from that later date."],
+  ["H", "3.4 Late Payment"],
+  ["P", "Invoices not paid by the due date will accrue interest at the rate of 10% per annum, calculated daily. The Contractor may suspend works and remove uninstalled materials from site if payment remains outstanding for more than 5 business days after the due date, without liability to the Client for any resulting delay or loss."],
+  ["H", "3.5 GST"],
+  ["P", "All prices include GST unless stated otherwise. Care Plan prices are shown plus GST. A tax invoice will be issued for each payment milestone."],
+  ["H", "3.6 Payment Method"],
+  ["P", "Payment by direct bank transfer to the account stated in the Payment Details section of this contract. Cash payments are not accepted. The Contractor does not accept liability for payments sent to incorrect account details provided by a third party."],
+  ["H", "3.7 Early Payment Discount"],
+  ["P", "This discount applies where the contract total (the contract price plus approved variations, including GST) is $3,000 or more. If the full final balance is received by 11:59pm on the completion date shown on the final invoice, 3% of the contract total comes off that invoice. If the balance is received after that time, the full amount is payable. The discount counts as one of the maximum of two discounts or credits allowed on any job."],
+  ["S", "4. VARIATIONS AND UNFORESEEN WORKS"],
+  ["H", "4.1 Variations"],
+  ["P", "Any change to the scope of work requested by the Client after this contract is accepted constitutes a variation. Variations must be agreed in writing before the varied work commences. The Contractor is not obliged to carry out variation work until a variation agreement is signed or confirmed by both parties."],
+  ["H", "4.2 Unforeseen Site Conditions"],
+  ["P", "If the Contractor encounters site conditions that were not reasonably foreseeable at the time of quoting (including but not limited to: contaminated substrate, hidden structural defects, excessive moisture, or buried services), the Contractor will notify the Client in writing. The cost of addressing these conditions will be agreed as a variation before any additional work proceeds."],
+  ["H", "4.3 Substrate Preparation"],
+  ["P", "The contract price includes standard substrate preparation as described in the Quote. If additional grinding, patching, levelling or repair is required beyond what was reasonably foreseeable, this will be quoted and agreed as a variation before proceeding."],
+  ["H", "4.4 Concealed Services"],
+  ["P", "The Client is responsible for identifying and marking all concealed services (water pipes, electrical conduits, gas lines) prior to work commencing. The Contractor accepts no liability for damage to unmarked services."],
+  ["H", "4.5 Price Increases on Extended Projects"],
+  ["P", "If commencement is delayed by more than 60 days from the original agreed start date due to circumstances outside the Contractor's control, the Contractor may review the contract price to reflect any material price increases incurred during that period. The Contractor will give the Client the revised price in writing first. The Client may accept it or end this contract without penalty, in which case any deposit paid will be refunded less reasonable costs already incurred."],
+  ["H", "4.6 Agreed Variations in Writing"],
+  ["P", "All variations must be documented in writing (including by email or text message) and accepted by both parties before the varied work is performed. The Client will be given a copy within 5 business days of agreeing to it and before the varied work starts. Verbal agreements for variations will not be binding on the Contractor."],
+  ["H", "4.7 Disclosure of Known Issues"],
+  ["P", "The Client must disclose to the Contractor, before work commences, any known issues with the substrate or site that may affect the works, including previous coatings, repairs, moisture ingress, chemical exposure, or structural movement. Failure to disclose known issues may void any warranty applying to the affected area and may give rise to additional costs charged as a variation."],
+  ["S", "5. MOISTURE TESTING AND RETURN VISIT FEES"],
+  ["P", "Concrete substrates must meet acceptable moisture levels before coatings are applied. If moisture testing at commencement reveals readings above the acceptable threshold for the specified product, work will not proceed on that day. A return visit fee to cover travel, labour and mobilisation costs applies only where the amount is stated in the Quote or agreed in writing before the return visit. This fee is payable before the return visit is scheduled. The Contractor will recommend appropriate remediation but does not guarantee moisture levels will reduce within any specific timeframe."],
+  ["S", "6. TIMEFRAMES"],
+  ["H", "6.1 Estimated Dates"],
+  ["P", "Start and completion dates stated in the Quote are estimates only and are not guaranteed unless expressly stated as fixed dates in writing. Dates are subject to receipt of the deposit, acceptable site conditions, and weather."],
+  ["P", "The estimated start date and the practical completion date for the works are recorded on the cover page of this contract. For domestic jobs over $3,300 (including GST), the practical completion date must be filled in before this contract is signed. For domestic jobs of $20,000 or more, both dates must be filled in."],
+  ["H", "6.2 Delays Outside Our Control"],
+  ["P", "The Contractor is not liable for delays caused by weather, supply chain disruptions, acts of government, site access issues, or any cause outside the Contractor's reasonable control. The Contractor will notify the Client of any anticipated delay as soon as practicable."],
+  ["H", "6.3 Practical Completion"],
+  ["P", "Practical completion occurs when the works described in the Quote have been substantially completed to the standard described in this contract, allowing for minor defects that do not prevent normal use of the area. The Contractor will notify the Client in writing when practical completion is reached."],
+  ["S", "7. CLIENT RESPONSIBILITIES"],
+  ["H", "7.1 Site Access"],
+  ["P", "The Client must provide the Contractor with clear, unobstructed access to the work area by the agreed start time on each day of the works. If access is not available by the agreed time, a waiting fee of {{WAITING_FEE}} per hour may apply after a 30 minute grace period."],
+  ["H", "7.2 Furniture and Contents"],
+  ["P", "The Client is responsible for removing all furniture, floor coverings, rugs, and personal items from the work area prior to the Contractor's arrival. The Contractor will not move furniture or personal items unless specifically agreed in the Quote. The Contractor accepts no liability for damage to items left in the work area."],
+  ["H", "7.3 Utilities"],
+  ["P", "The Client must ensure that power and water are available at the site for the duration of the works at no charge to the Contractor."],
+  ["H", "7.4 Travel Fees"],
+  ["P", "If the site is located beyond the standard service area, a travel fee as stated in the Quote will apply. If the Client requests rescheduling within 48 hours of the agreed start date, a call out fee may apply."],
+  ["S", "8. SITE CONDITIONS"],
+  ["P", "The Client warrants that the substrate and surrounding area are in a suitable condition to receive the works as described in the Quote. The Contractor will carry out an inspection before commencement and may decline to commence work if site conditions are, in the Contractor's professional judgement, unsuitable. If work cannot commence due to unsuitable site conditions caused by the Client, a mobilisation fee may be charged."],
+  ["S", "9. CURING AND ACCESS RESTRICTIONS"],
+  ["H", "9.1 Curing Periods"],
+  ["P", "All coatings, epoxies, and polished concrete finishes require a curing period before foot or vehicle traffic is permitted. Minimum curing periods are specified in the product data sheets and will be advised in writing at practical completion. Typical minimum periods are:"],
+  ["T", [["Foot traffic:", "24 to 48 hours (product and temperature dependent)"], ["Light vehicle:", "5 to 7 days"], ["Full vehicle load:", "28 days"], ["Chemical exposure:", "As per product data sheet"]]],
+  ["H", "9.2 Client Responsibility During Curing"],
+  ["P", "The Client is responsible for ensuring the cured area is not accessed before the stated curing period has elapsed. The Contractor accepts no liability for damage to the finish caused by premature access, contamination, or chemical exposure during the curing period."],
+  ["S", "10. WARRANTY"],
+  ["H", "10.1 General Warranty Statement"],
+  ["P", "The Contractor warrants that the works will be carried out in a professional manner using materials suitable for the specified application, and that finishes will substantially conform to the agreed specification at the time of practical completion."],
+  ["H", "10.2 Coating Systems and Grind and Seal"],
+  ["P", "Warranty period: 5 years from practical completion, included in the contract price. This workmanship warranty covers flake, quartz, metallic and solid colour epoxy systems, polyurethane and polyaspartic topcoats, and grind and seal. It covers delamination, peeling (including hot tyre pickup) and bubbling not caused by moisture, contamination, or misuse. This warranty applies only where the substrate met the required preparation standard and moisture readings were within acceptable limits at the time of application."],
+  ["H", "10.3 Polished Concrete"],
+  ["P", "Mechanically polished concrete does not carry a workmanship warranty period, because no product is put down on the concrete. Natural aggregate variation, colour differences between slabs or pours, and minor surface undulations inherent in the original concrete are not defects. The rights in section 10.8 still apply."],
+  ["H", "10.4 Concrete Repairs and Patching"],
+  ["P", "Epoxy mortar repairs: 6 months for structural bonding of the repair mortar to the host concrete. Cementitious repairs: the workmanship warranty does not cover the repaired areas, or any coating failure caused by them. Cracking due to underlying structural movement, thermal expansion, or slab settlement is excluded from warranty."],
+  ["H", "10.5 Grinding and Surface Preparation Only"],
+  ["P", "No coating or finish warranty applies where the Contractor has been engaged solely for grinding and surface preparation, and coatings are to be applied by others."],
+  ["H", "10.6 Warranty Exclusions"],
+  ["P", "The following are expressly excluded from the warranties in this section:"],
+  ["L", "(a) Damage caused by incorrect cleaning products, chemicals, or abrasive tools."],
+  ["L", "(b) Damage caused by impacts, heavy dragging of furniture or equipment, or sharp objects."],
+  ["L", "(c) Deterioration caused by exposure to temperatures outside the product's specified operating range."],
+  ["L", "(d) Defects caused by movement, settlement, or cracking in the underlying structure."],
+  ["L", "(e) Damage arising from flooding, water ingress from external sources, or ongoing moisture migration through the slab."],
+  ["L", "(f) Normal wear and tear consistent with the expected durability of the finish."],
+  ["L", "(g) Any defect that was visible and accepted by the Client at practical completion."],
+  ["H", "10.7 Warranty Claim Process"],
+  ["P", "To make a warranty claim the Client must notify the Contractor in writing within the warranty period, describing the defect and providing photographs. Send claims to Poxit Flooring Pty Ltd, {{WARRANTY_ADDRESS}}, dominic@poxitflooring.com.au, 0478 495 995. The Contractor will inspect within 10 business days of receiving the notice. If the defect is covered, the Contractor will repair or recoat the affected area at no charge, including the cost of the inspection. The Client pays their own cost of sending the claim."],
+  ["H", "10.8 Statutory Warranties"],
+  ["P", "Nothing in this warranty limits any right the Client may have under the Queensland Building and Construction Commission Act 1991, the Australian Consumer Law, or any other applicable legislation that cannot be excluded by contract. The warranties in this section are in addition to those rights."],
+  ["P", "Our goods and services come with guarantees that cannot be excluded under the Australian Consumer Law. For major failures with the service, you are entitled:"],
+  ["L", "(a) to cancel your service contract with us; and"],
+  ["L", "(b) to a refund for the unused portion, or to compensation for its reduced value."],
+  ["P", "You are also entitled to choose a refund or replacement for major failures with goods. If a failure with the goods or a service does not amount to a major failure, you are entitled to have the failure rectified in a reasonable time. If this is not done you are entitled to a refund for the goods and to cancel the contract for the service and obtain a refund of any unused portion. You are also entitled to be compensated for any other reasonably foreseeable loss or damage from a failure in the goods or service."],
+  ["H", "10.9 Sealers"],
+  ["P", "Sealer work (tinted sealer, clean and seal, AquaSeal and other sealer only work) does not carry a workmanship warranty. Grind and seal is the exception and is covered by section 10.2. The rights in section 10.8 still apply."],
+  ["H", "10.10 Microcement, Skim Coats and Line Marking"],
+  ["T", [["Microcement:", "3 years from practical completion for workmanship. This is on top of the manufacturer's product warranty."], ["Skim coats:", "2 years from practical completion for workmanship. The exclusion for cementitious repairs in section 10.4 does not apply to skim coats."], ["Line marking:", "12 months from practical completion against delamination only. Normal wear is not covered."]]],
+  ["P", "The exclusions in section 10.6 apply to this section. The rights in section 10.8 still apply."],
+  ["S", "11. INSURANCE"],
+  ["P", "The Contractor holds current public liability insurance of not less than $20,000,000 per occurrence. Evidence of current insurance will be provided to the Client upon request. The Client is responsible for ensuring that the site and any contents not directly forming part of the works are covered by the Client's own insurance during the works."],
+  ["S", "12. SURFACE FINISH AND COLOUR"],
+  ["P", "Concrete and epoxy finishes are subject to natural variation in colour, texture, and aggregate distribution. The Client acknowledges that:"],
+  ["L", "(a) Samples and photos provided during quoting are indicative only and the final finish may vary due to the characteristics of the specific substrate."],
+  ["L", "(b) Colour and gloss levels may vary between pours, bays, or sections of the same floor."],
+  ["L", "(c) Variations of this nature are inherent in the product and are not considered defects."],
+  ["P", "The Client confirms they have viewed representative samples and accepted the natural variation inherent in the chosen finish prior to signing this contract."],
+  ["S", "12A. PHOTOGRAPHY AND SOCIAL MEDIA CONSENT"],
+  ["P", "The Contractor may photograph or video the works before, during, and after completion for quality assurance, portfolio, and marketing purposes. By accepting this contract the Client consents to the use of these images and videos on the Contractor's website and social media platforms. Images will not include identifying information about the Client or the specific address without separate written consent. The Client may withdraw this consent at any time by written notice to the Contractor."],
+  ["S", "12B. SITE SIGNAGE"],
+  ["P", "The Contractor may erect a company sign or branded board at or near the site entrance during the works. The Client consents to the placement of such signage. The Contractor will remove all signage upon completion of the works or earlier upon written request from the Client."],
+  ["S", "13. CLIENT INTERFERENCE"],
+  ["P", "The Client must not direct or instruct the Contractor's employees or subcontractors on site. All directions regarding the works must be given to the Contractor's nominated site supervisor. The Client must not interfere with the Contractor's methods, materials, or equipment. If the Client directs or performs work on the substrate or finished surface without the Contractor's written consent, all warranties for the affected area will be voided."],
+  ["S", "14. PRICE VALIDITY"],
+  ["P", "The price in the Quote is valid for 14 days from the date of the Quote and is locked in once the deposit is received. If the Client has not accepted and paid the deposit within those 14 days, the Contractor may revise the price before acceptance. The Contractor will notify the Client in writing of any proposed price revision before proceeding. The Client may accept the revised price or withdraw without penalty, in which case any deposit paid will be refunded less reasonable costs already incurred. Delays to the start date after acceptance are covered by section 4.5."],
+  ["S", "15. SUSPENSION AND TERMINATION"],
+  ["H", "15.1 Suspension by Contractor"],
+  ["P", "The Contractor may suspend works immediately if: (a) any payment under this contract is overdue by more than 5 business days; (b) the Client fails to provide site access; (c) the site presents an immediate safety risk; or (d) the Client materially breaches this contract. The Contractor will not be liable for any loss caused by a suspension made on reasonable grounds."],
+  ["H", "15.2 Termination for Non Payment"],
+  ["P", "If any payment under this contract remains unpaid for more than 10 business days after the due date, the Contractor may terminate this contract by written notice. On termination the Client remains liable for the value of all work completed to the date of termination, plus any restocking or demobilisation costs reasonably incurred."],
+  ["H", "15.3 Termination by Client"],
+  ["P", "The Client may terminate this contract by giving written notice to the Contractor. If the Client terminates before work has commenced, any deposit paid will be refunded less reasonable costs already incurred, unless section 3.1 says otherwise for a commercial job. If the Client terminates after work has commenced, the Client is liable for the value of all work and materials supplied to the date of termination, plus a reasonable amount for lost profit on the uncompleted work to a maximum of 10% of the remaining contract value."],
+  ["S", "15A. RETENTION OF TITLE"],
+  ["P", "Title to all materials supplied by the Contractor remains with the Contractor until full payment for those materials has been received. Until title passes, the Client must not sell, encumber, or otherwise deal with the materials. The Contractor may enter the site to recover uninstalled materials if payment is not made by the due date. This clause does not apply to materials that have been incorporated into the substrate in a manner that makes removal impractical."],
+  ["S", "16. LIMITATION OF LIABILITY"],
+  ["P", "To the maximum extent permitted by law:"],
+  ["L", "(a) The Contractor's total liability to the Client under or in connection with this contract is limited to the contract price paid by the Client."],
+  ["L", "(b) The Contractor is not liable for any indirect, consequential, or economic loss, including loss of use, loss of profit, or costs of alternative accommodation."],
+  ["L", "(c) The Contractor is not liable for damage to the substrate caused by existing conditions, including latent defects, concealed moisture, or contamination not disclosed by the Client."],
+  ["P", "Nothing in this section limits the Client's rights under the Queensland Building and Construction Commission Act 1991 or the Australian Consumer Law."],
+  ["S", "17. DISPUTE RESOLUTION"],
+  ["P", "If a dispute arises under or in connection with this contract, the parties agree to first attempt to resolve it by direct negotiation. If the dispute cannot be resolved within 10 business days of one party giving written notice of the dispute to the other, either party may refer the dispute to the Queensland Building and Construction Commission (QBCC) or to mediation. The parties agree not to commence litigation without first exhausting these steps, except where urgent interlocutory relief is required."],
+  ["P", "For an unpaid invoice, a written reminder or letter of demand that states the amount owing counts as written notice under this section. If the Client does not dispute the amount in writing within 10 business days of that notice, the Contractor may take recovery action without taking any further step under this section."],
+  ["S", "18. RECOVERY AND LEGAL COSTS"],
+  ["P", "If an amount under this contract is overdue and is not genuinely in dispute, the Client agrees to pay the reasonable costs the Contractor incurs in recovering it, including debt recovery fees, solicitor fees, and court costs, whether or not court proceedings are started."],
+  ["S", "18A. GOVERNING LAW"],
+  ["P", "This contract is governed by the law of the state where the site is located, being Queensland or New South Wales. The parties submit to the courts and tribunals of that state. Where the site is in New South Wales, references in this contract to Queensland legislation or the QBCC are to be read as references to the equivalent New South Wales legislation and authority, including the Home Building Act 1989 (NSW) and NSW Fair Trading."]
+];
+const COOLING_OFF_NOTICE = "Under the Queensland Building and Construction Commission Act 1991, if this is a regulated domestic building contract, you have a right to a cooling off period of 5 business days. It starts the day after you receive this signed contract and, for contracts of $20,000 or more, the QBCC Consumer Building Guide. During this period you may withdraw from the contract by giving the Contractor a signed written notice saying you are withdrawing under section 35 of Schedule 1B of that Act. If you withdraw, you must pay the Contractor $100 plus any out of pocket expenses the Contractor reasonably incurred before you withdrew, and the Contractor must refund anything you have paid above that amount. The Contractor must not carry out any building work during the cooling off period. Contact the QBCC on 139 333 or visit qbcc.qld.gov.au for information about your rights.";
 function contractSigBox(E, client, c, sig) {
   const esc = function(v){ return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function(ch){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]; }); };
   const cDate = sig.contractorDate || fmtAUDate(new Date());
@@ -1496,40 +1660,55 @@ function workContractHTML(money, c, sig) {
   const client = (c.first + ' ' + c.last).trim() || '—';
   const incGst = money.incGst;
   const dep = money.deposit;
-  const depLine = dep.custom
-    ? 'A deposit of <strong>' + fmt(dep.amount) + ' (inc GST)</strong> is required to confirm booking.'
-    : 'A deposit of <strong>' + dep.pct + '% (' + fmt(dep.amount) + ' inc GST)</strong> is required to confirm booking' + (dep.domestic ? ', in line with QBCC deposit limits for domestic building work' : ', non-refundable') + '.';
-  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .sig-imgwrap{border-bottom:1px solid #333;height:56px;margin-bottom:6px;} .sig-img{display:block;height:54px;max-width:240px;object-fit:contain;object-position:left bottom;} .sig-dom{padding-top:12px;box-sizing:border-box;} .sig-filled{border-bottom:1px solid #333;min-height:22px;padding:6px 0 2px;font-size:11.5px;margin-bottom:6px;color:#111;} .sig-e{font-size:10.5px;color:#333;border-bottom:1px solid #333;padding:8px 0 4px;margin-bottom:6px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
-  const terms = [
-    ['1. Parties', 'This contract is between <strong>' + E.legalName + '</strong> (ABN ' + E.abn + ') ("Contractor") and <strong>' + client + '</strong>' + (c.businessName ? ' of <strong>' + c.businessName + '</strong>' : '') + (c.abn ? ' (ABN ' + c.abn + ')' : '') + ' ("Client").'],
-    ['2. Works', 'The Contractor agrees to carry out the works described in the attached Quote / Scope of Works (reference ' + (c.ref||'—') + ', dated ' + (c.date||'—') + ') at the site address stated in the Quote ("the Works").'],
-    ['3. Price', 'The total price for the Works is <strong>' + fmt(incGst) + ' (inc GST)</strong> as set out in the attached Quote. All prices include GST unless stated otherwise.'],
-    ['4. Deposit', depLine + ' The balance is due on completion of work before Poxit leaves the site' + (dep.domestic ? ', less any progress payments made' : '') + '.'],
-    ['5. Quote Validity', 'This quote is valid for 14 days from the date of issue. After this period pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
-    ['6. Scope Changes', 'Any change to the scope of works must be agreed in writing (email or text is sufficient) before the variation is carried out. Variations are charged at the rates set out in the Quote or, if not listed, at a reasonable rate.'],
-    ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + (PRICE.trip || 80) + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
-    ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
-    ['9. Commencement and Completion', 'The Contractor will make reasonable efforts to start and complete the Works on the agreed dates. Completion dates are estimates only. The Contractor is not liable for delays caused by weather, substrate conditions, access issues, material supply, or events outside its control.'],
-    ['10. Cure and Re-entry', 'Coated floors require a minimum cure period before foot traffic, vehicles or heavy loads are reintroduced. The Contractor will advise the Client of the required cure period on completion. Early entry that damages the finished surface is at the Client\'s risk and is not covered under warranty.'],
-    ['11. Warranty', sealerOnlyQuote() ? SEALER_WARRANTY_NOTE : warrantyText() + '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.'],
-    ['12. Liability', 'The Contractor\'s liability for any claim arising under this contract is limited to the contract price. The Contractor is not liable for any indirect, consequential or economic loss. The Contractor holds current public liability insurance.'],
-    ['13. Dispute Resolution', 'If a dispute arises, both parties agree to attempt resolution by direct negotiation first. If unresolved within 14 days either party may refer the dispute to the Queensland Building and Construction Commission (QBCC) or relevant tribunal.'],
-    ['14. Cancellation', 'If the Client cancels after the deposit is paid and before works commence, the Contractor may retain the deposit as reasonable compensation for lost booking time and preliminary costs. If the Contractor cancels (other than due to substrate or access issues) the deposit will be refunded in full.'],
-    ['15. Electronic Acceptance', 'This contract may be accepted by: (a) signing the signature page below; (b) paying the deposit; or (c) sending written confirmation by email or text to <strong>' + E.email + '</strong> or <strong>' + E.phone + '</strong>. Any of these acts constitutes binding acceptance of these terms.'],
-    ['16. Governing Law', 'This contract is governed by the laws of Queensland, Australia.'],
-  ].map(function(t){ return '<h2>' + t[0] + '</h2><p>' + t[1] + '</p>'; }).join('');
+  const ss = '<style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:0;padding:0;} .wc-page{max-width:780px;margin:0 auto;padding:32px 36px 24px;} h1{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:#0ABAB5;margin:0 0 4px;} .wc-ref{font-size:11px;color:#555;margin-bottom:16px;} h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#333;margin:16px 0 4px;border-bottom:1px solid #ddd;padding-bottom:2px;} p{margin:4px 0 8px;line-height:1.65;} .sig-box{margin-top:32px;display:flex;gap:40px;flex-wrap:wrap;} .sig-party{flex:1;min-width:220px;border-top:2px solid #0ABAB5;padding-top:12px;} .sig-title{font-weight:bold;font-size:11.5px;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;} .sig-line{border-bottom:1px solid #333;height:28px;margin-bottom:6px;} .sig-label{font-size:10px;color:#555;margin-bottom:12px;} .sig-imgwrap{border-bottom:1px solid #333;height:56px;margin-bottom:6px;} .sig-img{display:block;height:54px;max-width:240px;object-fit:contain;object-position:left bottom;} .sig-dom{padding-top:12px;box-sizing:border-box;} .sig-filled{border-bottom:1px solid #333;min-height:22px;padding:6px 0 2px;font-size:11.5px;margin-bottom:6px;color:#111;} .sig-e{font-size:10.5px;color:#333;border-bottom:1px solid #333;padding:8px 0 4px;margin-bottom:6px;} .wc-footer{margin-top:28px;font-size:9.5px;color:#888;text-align:center;border-top:1px solid #eee;padding-top:8px;} h3{font-size:11px;color:#111;margin:10px 0 2px;} .wc-page h2{margin-top:18px;} .wc-page h2,.wc-page h3{page-break-after:avoid;break-after:avoid;} .wc-t{width:100%;border-collapse:collapse;margin:4px 0 10px;} .wc-t td{padding:5px 8px;border-bottom:1px solid #ddd;background:#f6f6f6;vertical-align:top;line-height:1.5;font-size:11px;} .wc-t tr{page-break-inside:avoid;break-inside:avoid;} .wc-t td.wc-k{font-weight:bold;width:150px;} .wc-page .wc-li{margin:2px 0 4px 14px;} @media print{body{margin:0;} .wc-page{padding:24px 28px 16px;}}</style>';
+  const esc = function(v){ return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function(ch){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]; }); };
+  const fill = function(t) {
+    const addr = String(PRICE.contract.warrantyAddress || '').trim();
+    return esc(String(t).replace('{{WARRANTY_ADDRESS}}, ', addr ? addr + ', ' : '').replace('{{WAITING_FEE}}', '$' + PRICE.contract.waitingFee)
+      .replace(/Poxit Flooring Pty Ltd/g, E.legalName));
+  };
+  const table = function(rows) { return '<table class="wc-t">' + rows.map(function(r){ return '<tr><td class="wc-k"' + (/^\[/.test(r[0]) ? ' style="width:30px;white-space:nowrap;"' : '') + '>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>'; };
+  const line = '____________________';
+  const jobType = !isDomestic() ? 'Commercial' : isNswJob() ? 'Domestic NSW' : 'Domestic QLD';
+  const licence = String(PRICE.qbcc.number || '').trim();
+  const site = [c.address, c.suburb].filter(Boolean).join(', ');
+  const cover = '<h2>COVER PAGE</h2>' + table([
+    ['Client', client + (c.businessName ? ', ' + c.businessName : '') + (c.abn ? ' (ABN ' + c.abn + ')' : '')],
+    ['Client phone and email', [c.phone, c.email].filter(Boolean).join(', ') || line],
+    ['Site address', site || line],
+    ['Contract date', esc(sig.contractorDate || fmtAUDate(new Date()))],
+    ['Quote', 'Reference ' + (c.ref || '—') + ', dated ' + (c.date || '—')],
+    ['Contract value', '<strong>' + fmt(incGst) + ' (inc GST)</strong>'],
+    ['Deposit', '<strong>' + fmt(dep.amount) + ' (inc GST)</strong>' + (dep.custom ? '' : ', ' + dep.pct + '% of the contract price')],
+    ['Job type', jobType],
+    ['Estimated start date', esc(c.startDate) || line],
+    ['Practical completion date', esc(c.completionDate) || line],
+    [isNswJob() ? 'Licence No.' : 'QBCC Licence No.', esc(licence) || line]
+  ]) + '<h2>PARTIES TO THIS CONTRACT</h2>' + table([
+    ['Contractor', E.legalName + ', ABN ' + E.abn + (E.acn ? ', ACN ' + E.acn : '')],
+    [E.directorTitle, E.director],
+    ['Contact', E.phone + ', ' + E.email + ', ' + E.web],
+    ['Address', E.office]
+  ]) + '<h2>PAYMENT DETAILS</h2><p>All payments must be made by direct bank transfer to the ' + E.bankAccountName + ' account printed on your Poxit Flooring invoice. Please include your name and job address as the payment reference. Payments are due by the date stated on each invoice. Work will not commence or continue until the required deposit or progress payment has been received and cleared.</p>';
+  const terms = cover + WORK_TERMS.map(function(b) {
+    if (b[0] === 'S') return '<h2>' + fill(b[1]) + '</h2>';
+    if (b[0] === 'H') return '<h3>' + fill(b[1]) + '</h3>';
+    if (b[0] === 'L') return '<p class="wc-li">' + fill(b[1]) + '</p>';
+    if (b[0] === 'T') return table(b[1].map(function(r){ return [fill(r[0]), fill(r[1])]; }));
+    return '<p>' + fill(b[1]) + '</p>';
+  }).join('');
 
   const sigBox = contractSigBox(E, client, c, sig);
 
   const coolingOff = isDomestic()
-    ? '<p style="margin-top:16px;padding:10px;background:#fff8e1;border:1px solid #f0c040;border-radius:4px;font-size:10.5px;line-height:1.65;"><strong>Cooling-Off Period:</strong> You have a 5-business-day cooling-off period after signing. Cancel in writing within this period and no work will commence. A cancellation fee of up to $100 or 0.2% of the contract price (whichever is greater) may apply.</p>'
+    ? '<div class="wc-keep" style="margin-top:16px;padding:10px;background:#fff8e1;border:1px solid #f0c040;border-radius:4px;font-size:10.5px;line-height:1.65;page-break-inside:avoid;break-inside:avoid;"><strong>Important notice to the owner: your cooling off rights.</strong> ' + COOLING_OFF_NOTICE + '</div>'
     : '';
 
   const addendumNote = c.addendum
     ? '<p style="margin-top:14px;border-left:3px solid #0ABAB5;padding-left:10px;font-size:10.5px;">Addendum attached: any addendum provided alongside this document forms part of this contract and, to the extent of any inconsistency, prevails over these terms.</p>'
     : '';
 
-  return '<div style="page-break-before:always;"></div>' +
+  return '<div class="wc-break" style="page-break-before:always;"></div>' +
     '<!---wc--->' +
     '<div class="wc-page">' +
     ss +
@@ -1539,8 +1718,9 @@ function workContractHTML(money, c, sig) {
     '<p style="font-size:11px;color:#555;">The works and price under this contract are as set out in the attached Quote (reference ' + (c.ref||'—') + '). This document and the Quote together form the entire agreement between the parties.</p>' +
     terms +
     addendumNote +
-    coolingOff +
+    '<h2>EXECUTION OF CONTRACT</h2><p>By signing below, the parties agree to be bound by all terms of this contract. For domestic jobs over $3,300 both parties must sign before work commences.</p>' +
     sigBox +
+    coolingOff +
     '<div class="wc-footer">' + E.legalName + ' &middot; ABN ' + E.abn + ' &middot; ' + E.office + ' &middot; ' + E.phone + ' &middot; ' + E.email + '</div>' +
     '</div>';
 }
@@ -1590,11 +1770,58 @@ function warrantyYears() {
   const w = warrantyUpgradeOn() ? offersState().warranty : 'standard';
   return (w === 'extended' || w === 'careplan') ? PRICE.offers.warrantyExtYears : PRICE.offers.warrantyStdYears;
 }
+function warrantyGroup(key) {
+  key = String(key);
+  const ez = key.match(/^epoxy-(\d+)$/);
+  if (/^micro-\d+$/.test(key) || (ez && ((S.epoxyZones || [])[ez[1]] || {}).sys === 'Microcement')) return 'micro';
+  if (key === 'skim' || key === 'lm' || key === 'grind') return key;
+  if (/^polished-\d+$/.test(key)) return 'polished';
+  if (WARRANTY_KEY_RE.test(key)) return 'coat';
+  if (SEALER_KEY_RE.test(key)) return 'sealer';
+  return '';
+}
+function warrantyGroupsOnQuote() {
+  const g = {};
+  buildSections().forEach(function(x){ g[warrantyGroup(x.key) || 'other'] = true; });
+  return g;
+}
+function yearsText(y) { return y === 1 ? '12 months' : y + ' years'; }
+const NO_PRODUCT_WARRANTY = { sealer:'sealer work', polished:'polished concrete', grind:'grinding only work' };
+const NO_WARRANTY_NOTES = {
+  polished: 'Polished concrete does not carry a workmanship warranty because no product is put down. Statutory warranties under Queensland law still apply.',
+  grind: 'Grinding only work does not carry a workmanship warranty because no product is put down. Statutory warranties under Queensland law still apply.'
+};
+const CONTRACT_WARRANTY_TEXT = 'Workmanship warranty as set out in section 10 of the work contract';
+function otherWarranties(g) {
+  const W = PRICE.warranty, out = [];
+  if (g.micro) out.push({ short:'microcement ' + yearsText(W.micro), alone:W.micro + ' year workmanship warranty on microcement' });
+  if (g.skim) out.push({ short:'skim coat ' + yearsText(W.skim), alone:W.skim + ' year workmanship warranty on the skim coat' });
+  if (g.lm) out.push({ short:'line marking ' + yearsText(W.lm) + ' against delamination only', alone:yearsText(W.lm) + ' warranty on line marking against delamination only' });
+  return out;
+}
 function warrantyText() {
-  const sealer = sealerOnQuote();
-  if (sealer && !warrantedOnQuote()) return 'No workmanship warranty on sealer work';
-  const t = warrantyTextBase();
-  return sealer ? t + ', sealer work excluded' : t;
+  const g = warrantyGroupsOnQuote(), others = otherWarranties(g);
+  const none = ['sealer', 'polished', 'grind'].filter(function(k){ return g[k]; }).map(function(k){ return NO_PRODUCT_WARRANTY[k]; });
+  if (g.coat) {
+    return [warrantyTextBase()].concat(others.map(function(o){ return o.short; }), none.filter(function(t){ return t !== NO_PRODUCT_WARRANTY.grind; }).map(function(t){ return t + ' excluded'; })).join(', ');
+  }
+  if (others.length) return others.map(function(o){ return o.alone; }).concat(none.map(function(t){ return t + ' excluded'; })).join(', ');
+  if (none.length) return 'No workmanship warranty on ' + none.join(' or ');
+  return Object.keys(g).length ? CONTRACT_WARRANTY_TEXT : warrantyTextBase();
+}
+function quoteWarrantyHTML() {
+  const g = warrantyGroupsOnQuote(), W = PRICE.warranty, P = PRICE.offers, out = [];
+  if (!Object.keys(g).length) g.coat = true;
+  const mixed = g.sealer || g.micro || g.skim || g.lm || g.polished || g.grind;
+  if (g.coat) out.push((mixed ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : ''));
+  if (g.micro) out.push('Microcement includes a <strong>' + W.micro + ' year workmanship warranty</strong>, on top of the manufacturer\'s product warranty.');
+  if (g.skim) out.push('The skim coat includes a <strong>' + W.skim + ' year workmanship warranty</strong>.');
+  if (g.lm) out.push('Line marking is covered for <strong>' + yearsText(W.lm) + '</strong> against delamination only. Normal wear is not covered.');
+  if (g.sealer) out.push(SEALER_WARRANTY_NOTE);
+  if (g.polished) out.push(NO_WARRANTY_NOTES.polished);
+  if (g.grind && !warrantedOnQuote()) out.push(NO_WARRANTY_NOTES.grind);
+  if (!out.length) out.push(CONTRACT_WARRANTY_TEXT + '.');
+  return out.join(' ');
 }
 function warrantyTextBase() {
   const w = warrantyUpgradeOn() ? offersState().warranty : 'standard', y = warrantyYears();
@@ -1617,12 +1844,11 @@ function careBasicPrice(m2) {
   return tiers[tiers.length - 1].price;
 }
 function careCreditAmount() { return careBasicPrice(coatingFloorM2()); }
-const WARRANTY_KEY_RE = /^(epoxy|gs|polished|sandtop|comm)-\d+$/;
+const WARRANTY_KEY_RE = /^(epoxy|gs|sandtop|comm)-\d+$/;
 const SEALER_KEY_RE = /^(tinted|seal|aqua|shine|care)-\d+$/;
 const SEALER_WARRANTY_NOTE = 'Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.';
-function sealerOnQuote() { return buildSections().some(function(x){ return SEALER_KEY_RE.test(x.key); }); }
-function warrantedOnQuote() { return buildSections().some(function(x){ return WARRANTY_KEY_RE.test(x.key); }); }
-function sealerOnlyQuote() { return sealerOnQuote() && !warrantedOnQuote(); }
+function warrantedOnQuote() { const g = warrantyGroupsOnQuote(); return !!(g.coat || g.micro || g.skim || g.lm); }
+function coatingWarrantyOnQuote() { const g = warrantyGroupsOnQuote(); return !!g.coat || !Object.keys(g).length; }
 function lineName(sec) { return String(sec.zoneName || sec.category || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/^[^A-Za-z0-9]+/, '').trim(); }
 function bundleLines(sections) {
   const elig = sections.filter(function(x){ return subOfKey(x.key) !== 'site' && x.key !== 'coatingMin' && x.key !== 'fitout' && effSub(x) > 0; });
@@ -1646,7 +1872,7 @@ function quoteMoney() {
   const jobEx = base + customItems + adjustment;
   const o = offersState(), P = PRICE.offers;
   const extras = [];
-  if (o.warranty === 'extended' && warrantyUpgradeOn() && !sealerOnlyQuote()) extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
+  if (o.warranty === 'extended' && warrantyUpgradeOn() && coatingWarrantyOnQuote()) extras.push({ key:'warranty', kind:'upgrade', label:P.warrantyExtYears + ' year workmanship warranty (extended from ' + P.warrantyStdYears + ' year)', ex: warrantyPrice(jobEx) });
   if (o.priority) { const _pmode = (S.client && S.client.priorityMode) || 'commence'; extras.push({ key:'priority', kind:'upgrade', label:'Priority booking: ' + (_pmode === 'complete' ? 'complete' : 'commence') + ' within ' + P.priorityDays + ' days of deposit', ex: priorityPrice(jobEx) }); }
   if (discountApplies('bundle')) bundleLines(sections).forEach(function(b){ extras.push(b); });
   if (discountApplies('careCredit')) {
@@ -1670,10 +1896,14 @@ function isDomestic() { return (S.client && S.client.jobType) !== 'Commercial'; 
 function depositPct(contractInc) {
   const P = PRICE.offers;
   if (!isDomestic()) return P.depositCommercialPct;
+  if (isNswJob()) return P.domNswPct; // NSW: one maximum at any price
   if (contractInc <= P.domTier1Max) return P.domTier1Pct;
   if (contractInc < P.domTier2Max + 1) return P.domTier2Pct;  // under $20,000 (tier 2 max is $19,999)
   return P.domTier3Pct;
 }
+function depositLimitName() { return isNswJob() ? 'NSW' : 'QBCC'; }
+function depositLimitText() { return isNswJob() ? 'in line with the NSW deposit limit for home building work' : 'in line with QBCC deposit limits for domestic building work'; }
+const COMMERCIAL_DEPOSIT_TEXT = 'non refundable once materials are ordered or work starts';
 function depositInfo(contractInc) {
   const pct = depositPct(contractInc);
   const defaultAmount = r2(contractInc * pct / 100);
@@ -1688,7 +1918,7 @@ function paymentTermsHTML(m) {
   const d = m.deposit;
   const dep = '<strong>' + (d.custom ? 'deposit of ' + fmt(d.amount) + ' (' + d.actualPct + '% of the contract price)' : d.pct + '% deposit (' + fmt(d.amount) + ')') + '</strong>';
   return 'All quotes are valid for <strong>14 days</strong> from the date of issue. A ' + dep + ' is required to confirm booking and reserve the job date' +
-    (d.domestic ? (d.overQbcc ? '' : ', in line with QBCC deposit limits for domestic building work') : ', non-refundable') +
+    (d.domestic ? (d.overQbcc ? '' : ', ' + depositLimitText()) : ', ' + COMMERCIAL_DEPOSIT_TEXT) +
     '. The balance' + (d.domestic || d.custom ? '' : ' (' + (100 - d.pct) + '%)') + ' is due on <strong>completion of work before Poxit leaves the site</strong>' +
     (d.domestic ? ', less any progress payments made' : '') + '.';
 }
@@ -1710,6 +1940,7 @@ function priceLockText(now) {
   const p = priceLockInfo(now);
   if (!p) return S.client.valid ? 'This quote expires on ' + S.client.valid + '.' : '';
   if (!p.locked) return 'This quote expires on ' + p.expiry + '.';
+  if (p.lockDate === p.expiry) return 'Accept within ' + p.days + ' days (by ' + p.lockDate + ') to lock in this price. This quote expires after that.';
   return 'Accept within ' + p.days + ' days (by ' + p.lockDate + ') to lock in this price. After that, pricing may be reviewed until this quote expires on ' + p.expiry + '.';
 }
 function bookingText() {
@@ -1730,12 +1961,10 @@ function upgradesDocHTML(m) {
     return '<tr><td style="padding:6px 0;font-size:11.5px;color:#333;">' + box(on) + text + '</td><td class="price-col" style="font-size:11.5px;white-space:nowrap;">' + (price || '') + '</td></tr>';
   };
   return '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Warranty &amp; Booking</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + (sealerOnlyQuote() ? SEALER_WARRANTY_NOTE :
-      (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') +
-      (sealerOnQuote() ? ' ' + SEALER_WARRANTY_NOTE : '')) + '</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + quoteWarrantyHTML() + '</p>' +
     fitoutTermsHTML() +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
+    (warrantyUpgradeOn() && coatingWarrantyOnQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') +
     row(o.warranty === 'careplan', 'Or get the ' + P.warrantyExtYears + ' year warranty included with our top Care Plan (includes a maintenance topcoat)', '') : '') +
     row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
     '</table>' +
@@ -1813,15 +2042,16 @@ function invoiceTermsHTML(stage, k, due) {
   if (stage === 'full') t += 'Payment in full is required to confirm your booking.';
   else if (stage === 'deposit') {
     t += 'A <strong>' + (k.depCustom ? 'deposit' : d.pct + '% deposit') + ' of ' + fmt(k.amount) + '</strong> is required to confirm your booking' +
-      (k.depWithinQbcc ? ', in line with the QBCC deposit limits for domestic building work' : '') +
+      (k.depWithinQbcc ? (isNswJob() ? ', ' + depositLimitText() : ', in line with the QBCC deposit limits for domestic building work') : (!isDomestic() ? ', ' + COMMERCIAL_DEPOSIT_TEXT : '')) +
       '. The balance is due on completion, less any progress payments.';
   }
-  else if (stage === 'progress') t += '<strong>Progress payment of ' + fmt(k.amount) + '</strong> is due now. The balance of <strong>' + fmt(k.balanceAfter) + '</strong> is due within 7 days of practical completion.';
+  else if (stage === 'progress') t += '<strong>Progress payment of ' + fmt(k.amount) + '</strong> is due now. The balance of <strong>' + fmt(k.balanceAfter) + '</strong> is due on completion of work before Poxit leaves the site.';
   else if (stage === 'final') t += 'The final balance of <strong>' + fmt(k.amount) + '</strong> is due by <strong>' + fmtAUDate(due) + '</strong>.';
   else t += 'This job has been paid in full. Thank you.';
   return t;
 }
-function invoiceHasContract(stage) { return stage === 'deposit' || !!(S.accepted && S.accepted.date); }
+function acceptedOnOldTerms() { return !!(S.accepted && S.accepted.date && !S.accepted.terms); }
+function invoiceHasContract(stage) { return !acceptedOnOldTerms() && (stage === 'deposit' || !!(S.accepted && S.accepted.date)); }
 const INVOICE_TITLES = { deposit:'Deposit Invoice', progress:'Progress Invoice', final:'Final Invoice', full:'Full Payment Invoice', paid:'Paid Invoice' };
 const INVOICE_TYPES = { deposit:'Deposit', progress:'Progress', final:'Final', full:'Full Payment', paid:'Paid' };
 function invoiceDocHtml(stage, invNo, opts) {
@@ -1844,7 +2074,7 @@ function invoiceDocHtml(stage, invNo, opts) {
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
   // The deposit rule only shows until a deposit invoice exists; after that the history shows what was actually invoiced and paid
   if (!k.history.some(function(h){ return h.type === 'Deposit'; }) && (stage === 'deposit' || !k.history.length))
-    ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (QBCC maximum)' : '')), fmt(m.deposit.amount));
+    ph += hist('Deposit to confirm booking: ' + (m.deposit.custom ? m.deposit.actualPct + '%' : m.deposit.pct + '%' + (m.deposit.domestic ? ' (' + depositLimitName() + ' maximum)' : '')), fmt(m.deposit.amount));
   if (k.variationsInc) ph += hist('Approved variations inc GST', '+' + fmt(k.variationsInc));
   k.history.forEach(function(h) {
     const meta = ' (' + h.invNo + (h.date ? ', ' + h.date : '') + ', ' + (h.paid ? 'paid' : 'unpaid') + ')';
@@ -1882,7 +2112,7 @@ function invoiceDocHtml(stage, invNo, opts) {
     '<div class="section-heading"><span class="section-num">2.</span><span class="section-title">Payment History</span></div>' +
     '<div class="payment-box">' + ph + '</div>' + thisInv +
     '<div class="section-heading"><span class="section-num">3.</span><span class="section-title">Terms &amp; Warranty</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;">' + invoiceTermsHTML(stage, k, due) + ' Warranty: <strong>' + warrantyText() + '</strong>.</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;">' + invoiceTermsHTML(stage, k, due) + ' Warranty: <strong>' + (acceptedOnOldTerms() && S.accepted.warranty ? S.accepted.warranty + '</strong>. The work contract you accepted on ' + S.accepted.date + ' still applies.' : warrantyText() + '</strong>.') + '</p>' +
     pwPlanDocHTML(S.pwPlan && S.pwPlan.showInvoice) +
     '<div class="bank-box"><strong>Bank Transfer:</strong><br>Account Name: <strong>' + docEntity().bankAccountName + '</strong><br>BSB: <strong>' + (docEntity().bankBSB || '[FILL IN]') + '</strong>&nbsp;&nbsp;&nbsp;Account: <strong>' + (docEntity().bankAccount || '[FILL IN]') + '</strong>' + (docEntity().payId ? '<br>PayID: <strong>' + docEntity().payId + '</strong>' : '') + '<br>Reference: <strong>' + invNo + '</strong></div>' +
     (m.sections.some(function(x){ return x.key === 'spallCem'; }) ? cemWarrantyHTML() : '') +
@@ -2028,11 +2258,12 @@ function applyRestoredPayload(payload) {
   }
   return false;
 }
+const QUOTE_VALID_DAYS = 14;
 function stampQuoteDates() {
-  // Quote date is always the day it was last saved or updated; validity runs 30 days from then
+  // Quote date is always the day it was last saved or updated; validity runs for the price lock (14 days) from then
   const today = new Date();
   function f(d) { return d.toLocaleDateString('en-AU'); }
-  const valid = new Date(today); valid.setDate(valid.getDate() + 30);
+  const valid = new Date(today); valid.setDate(valid.getDate() + QUOTE_VALID_DAYS);
   S.client.date = f(today);
   S.client.valid = f(valid);
 }
@@ -2072,6 +2303,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '936f37b15041', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '7e674a849825', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

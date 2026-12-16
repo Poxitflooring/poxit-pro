@@ -494,10 +494,10 @@ setTimeout(async ()=>{try{
  ok((html.match(/11 743 009 073/g)||[]).length===1 && html.indexOf('11743009073')<0 && (html.match(/17789072/g)||[]).length===1,'sole trader ABN and account appear only once, in the SOLE_TRADER block');
  // ===== quote date stamps on every save and update =====
  run("confirmReset(false); S.client.first='Date'; S.client.last='Test'; S.client.date='01/01/2020'; S.client.valid='31/01/2020'; window.__alo3=window.alert; window.alert=function(){}; window.confirm=function(){return false;};");
- var dTod=run("new Date().toLocaleDateString('en-AU')"); var dVal=run("(function(){var v=new Date(); v.setDate(v.getDate()+30); return v.toLocaleDateString('en-AU');})()");
+ var dTod=run("new Date().toLocaleDateString('en-AU')"); var dVal=run("(function(){var v=new Date(); v.setDate(v.getDate()+14); return v.toLocaleDateString('en-AU');})()");
  await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
  ok(run("S.client.date")===dTod,'new save sets quote date to today');
- ok(run("S.client.valid")===dVal,'new save rolls valid until to 30 days out');
+ ok(run("S.client.valid")===dVal,'new save rolls valid until to 14 days out, same as the validity sentence');
  ok(run("document.querySelector('[data-bind=\"client.date\"]').value")===dTod,'date box shows the new date after saving');
  var refKept=run("S.client.ref");
  run("S.client.date='02/02/2021'; S.client.valid='04/03/2021';");
@@ -717,7 +717,7 @@ setTimeout(async ()=>{try{
  ok(d2.indexOf('workmanship warranty does not cover')>=0,'cementitious offered as an option still carries the note');
  ok(!/[—–]/.test(spallBox=d2.slice(d2.indexOf('Spalling Repair Options'), d2.indexOf('Payment Terms'))),'options wording has no dashes');
  await run("makeInvoice('deposit')"); var i2=run("window.__doc");
- ok(i2.indexOf('workmanship warranty does not cover')<0 && i2.indexOf('Spalling Repair Options')<0,'invoice for Option 1 bills epoxy only, no cementitious note');
+ ok(i2.indexOf('<strong>Cementitious repairs:</strong>')<0 && i2.indexOf('Spalling Repair Options')<0,'invoice for Option 1 bills epoxy only, no cementitious note');
  // switch to Option 2 in the total
  run("var sel=document.getElementById('spallIncludeSel'); sel.value='cem'; sel.dispatchEvent(new Event('change',{bubbles:true}));");
  ok(run("S.spallingOpt.include")==='cem' && run("calcAll()")===220,'picking Option 2 puts cementitious in the total instead');
@@ -1175,7 +1175,7 @@ setTimeout(async ()=>{try{
    ok(cd.indexOf('A deposit of $300.00 is required to confirm your booking')>-1 && cd.indexOf('%')<0,'TERMS '+jt+' custom deposit uses the typed amount');
    ok(dom ? /QBCC/.test(cd) : !/QBCC/.test(cd),'TERMS '+jt+' custom deposit QBCC wording only on domestic');
    var pr=terms('progress',2000,[{invNo:'INV-2026-090',type:'Deposit',amount:1000,paid:true}]); TERMS[jt+' progress']=pr;
-   ok(pr.indexOf('Progress payment of $2,000.00 is due now. The balance of '+run("fmt(r2("+tot+"-1000-2000))")+' is due within 7 days of practical completion.')>-1 && !/QBCC|deposit/i.test(pr),'TERMS '+jt+' progress: amount now, balance within 7 days of practical completion');
+   ok(pr.indexOf('Progress payment of $2,000.00 is due now. The balance of '+run("fmt(r2("+tot+"-1000-2000))")+' is due on completion of work before Poxit leaves the site.')>-1 && !/QBCC|deposit/i.test(pr),'TERMS '+jt+' progress: amount now, balance before leaving site, same as the quote');
    ok(Object.keys(TERMS).filter(function(k){return k.indexOf(jt)===0;}).every(function(k){ return /^All quotes are valid for 14 days from the date of issue\. /.test(TERMS[k]); }),'TERMS '+jt+' quote validity sentence unchanged');
    ok(Object.keys(TERMS).every(function(k){ return !/[‐-―]| - /.test(TERMS[k]); }),'TERMS '+jt+' no hyphens or dashes');
  });
@@ -1236,14 +1236,14 @@ setTimeout(async ()=>{try{
  // the invoices
  var inv=function(stage){ return run("invoiceDocHtml('"+stage+"','INV-2026-099',{ledger:[],amount:''}).html"); };
  var di=inv('deposit');
- ok(di.indexOf('WORK CONTRACT')>-1 && di.indexOf('16. Governing Law')>-1 && di.indexOf('1. Parties')>-1 && di.indexOf('sig-box')>-1,'DEPOSIT INVOICE carries the full Work Contract and signature page');
- ok(di.indexOf('Cooling-Off Period:')>-1 && di.indexOf('Addendum attached')>-1 && di.indexOf('Test Pty Ltd')>-1 && di.indexOf('ABN 12 345 678 901')>-1,'DEPOSIT INVOICE contract keeps cooling off, addendum, business name and ABN');
+ ok(di.indexOf('WORK CONTRACT')>-1 && di.indexOf('18A. GOVERNING LAW')>-1 && di.indexOf('PARTIES TO THIS CONTRACT')>-1 && di.indexOf('sig-box')>-1,'DEPOSIT INVOICE carries the full Work Contract and signature page');
+ ok(di.indexOf('your cooling off rights')>-1 && di.indexOf('Addendum attached')>-1 && di.indexOf('Test Pty Ltd')>-1 && di.indexOf('ABN 12 345 678 901')>-1,'DEPOSIT INVOICE contract keeps cooling off, addendum, business name and ABN');
  ok(di.indexOf('Deposit to confirm booking: 10% (QBCC maximum)')>-1 && di.indexOf('A <strong>10% deposit of $1,500.00</strong>')>-1,'DEPOSIT INVOICE shows the deposit amount and percentage');
  SAMPLES.invoiceRow=di.match(/Deposit to confirm booking[^<]*<\/div><div class="p-amount">[^<]*/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
  ok(inv('final').indexOf('WORK CONTRACT')<0,'FINAL INVOICE on a quote not yet accepted has no contract');
  run("setAccepted(true)"); ok(inv('final').indexOf('WORK CONTRACT')>-1 && inv('progress').indexOf('WORK CONTRACT')>-1 && inv('full').indexOf('WORK CONTRACT')>-1,'INVOICES from an accepted quote carry the contract');
  run("setAccepted(false); setJobType('Commercial'); calcAll();"); var ci=inv('deposit');
- ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('Cooling-Off')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
+ ok(ci.indexOf('WORK CONTRACT')>-1 && ci.indexOf('cooling off rights')<0 && ci.indexOf('Deposit to confirm booking: 50%')>-1 && ci.indexOf('QBCC maximum')<0 && ci.indexOf('QBCC deposit limits')<0,'COMMERCIAL deposit invoice: contract, no cooling off, 50%, no QBCC');
  run("S.client.addendum=false; setJobType('Domestic'); calcAll();"); ok(inv('deposit').indexOf('Addendum attached')<0,'ADDENDUM note only when addendum is ticked');
  run("confirmReset(false);");
  // ===================== 4 DEC: Send to Gmail, black header, icons out of the PDF =====================
@@ -1399,7 +1399,7 @@ setTimeout(async ()=>{try{
  var sq=run("quoteDocHtml()");
  ok(sq.indexOf('Workmanship warranty: 5 years')<0 && sq.indexOf('year workmanship warranty</strong>, included')<0 && sq.indexOf('Sealer work is not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.')>-1,'SEALER quote: no 5 year warranty, clear sealer note');
  var sc=run("workContractHTML(quoteMoney(), S.client, {})");
- ok(sc.indexOf('<h2>11. Warranty</h2><p>Sealer work is not covered by a workmanship warranty.')>-1 && sc.indexOf('5 year workmanship warranty')<0,'SEALER contract warranty clause');
+ ok(sc.indexOf('Sealer work (tinted sealer, clean and seal, AquaSeal and other sealer only work) does not carry a workmanship warranty.')>-1 && sc.indexOf('5 year workmanship warranty')<0,'SEALER contract warranty clause');
  ok(run("invoiceDocHtml('deposit','INV-2026-701',{ledger:[]}).html").indexOf('5 year workmanship warranty')<0,'SEALER invoice: no 5 year warranty');
  run("showTab('close');"); ok(run("document.getElementById('closeBox').innerHTML").indexOf('workmanship warranty')<0,'SEALER close screen: no warranty in what is included');
  ['seal','aqua','shine'].forEach(function(k){ run("confirmReset(false); S.services."+k+"=true; addZone('"+k+"'); S."+k+"Zones[0].area=30; calcAll();"); ok(run("sealerOnlyQuote()")===true && run("quoteDocHtml()").indexOf('Workmanship warranty: 5 years')<0,'SEALER '+k+' has no workmanship warranty'); });
@@ -1499,6 +1499,58 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].sys='Metallic Internal'; S.epoxyZones[0].tier='gold'; calcAll();");
  ok(run("zoneTier(S.epoxyZones[0])")==='gold','TIER finishes show on metallic');
  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf("setTier(0,'blackLabel')")>-1,'TIER picker shows on metallic');
+ run("confirmReset(false);");
+
+ // ===================== 16 DEC: the approved work contract, warranty by product, deposits and wording =====================
+ run("applyPriceOverrides({}); confirmReset(false); S.client.first='Con'; S.client.last='Tract'; S.client.location='Internal'; S.client.address='1 Test St'; S.client.suburb='Robina'; S.client.ref='PXT-2026-900'; S.client.date=fmtAUDate(new Date()); setJobType('Domestic'); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=60; calcAll();");
+ var txt=function(h){ return h.replace(/<style[\s\S]*?<\/style>/g,'').replace(/<[^>]+>/g,' ').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' '); };
+ var kc=run("workContractHTML(quoteMoney(), S.client, {contractorDate:'16/12/2026'})"), kt=txt(kc);
+ ok(run("WORK_TERMS.filter(function(b){return b[0]==='S';}).length")===23 && run("WORK_TERMS.filter(function(b){return b[0]!=='T';}).every(function(b){return typeof b[1]==='string' && b[1].length>3;})"),'CONTRACT all 23 sections there');
+ ok(!/[–—]|non-|call-out|Cooling-Off/.test(kt),'CONTRACT no dashes or hyphenated wording');
+ ok(kt.indexOf('{{')<0 && kt.indexOf('a waiting fee of $150 per hour may apply after a 30 minute grace period')>-1 && kt.indexOf('$80')<0,'CONTRACT $150 waiting fee, no $80 call out fee');
+ ok(kt.indexOf('not less than $20,000,000 per occurrence')>-1 && kt.indexOf('$5,000,000')<0,'CONTRACT public liability $20,000,000');
+ ok(kt.indexOf('Warranty period: 5 years from practical completion, included in the contract price. This workmanship warranty covers flake')>-1,'CONTRACT coatings and grind and seal 5 years');
+ ok(kt.indexOf('Mechanically polished concrete does not carry a workmanship warranty period')>-1,'CONTRACT no 5 years on polished concrete');
+ ok(/Microcement: 3 years .* on top of the manufacturer's product warranty\. Skim coats: 2 years .* Line marking: 12 months from practical completion against delamination only\. Normal wear is not covered\./.test(kt),'CONTRACT microcement 3, skim coat 2, line marking 12 months');
+ ok(kt.indexOf('you must pay the Contractor $100 plus any out of pocket expenses')>-1 && kt.indexOf('0.2%')<0,'CONTRACT cooling off fee is $100 plus reasonable costs');
+ ok(kt.indexOf('3% of the contract total comes off that invoice')>-1 && kt.indexOf('valid for 14 days from the date of the Quote')>-1,'CONTRACT early payment discount and 14 day validity');
+ ok(kt.indexOf('any deposit paid will be refunded less reasonable costs already incurred, unless section 3.1')>-1 && kt.indexOf('may retain the deposit')<0,'CONTRACT client cancels before start: deposit back less costs');
+ ok(kt.indexOf('Contract value '+run("fmt(quoteMoney().incGst)")+' (inc GST)')>-1 && kt.indexOf('Job type Domestic QLD')>-1 && kt.indexOf('Site address 1 Test St, Robina')>-1,'CONTRACT cover page filled in from the quote');
+ ok(/Practical completion date _+/.test(kt) && /QBCC Licence No\. _+/.test(kt),'CONTRACT blanks left to fill when not set');
+ ok(run("contractGaps().length")===3 && run("document.getElementById('contractNote').textContent").indexOf('registered office address')>-1,'CONTRACT job page lists what is still blank');
+ run("S.client.startDate='11/01/2027'; S.client.completionDate='13/01/2027'; savePriceTable({'contract|warrantyAddress':'Level 1, 9 Sample Rd, Testville QLD 4000','qbcc|number':'15999999','contract|waitingFee':160});");
+ var kc2=run("workContractHTML(quoteMoney(), S.client, {})"), kt2=txt(kc2);
+ ok(kt2.indexOf('Send claims to Poxit Flooring Pty Ltd, Level 1, 9 Sample Rd, Testville QLD 4000, dominic@poxitflooring.com.au')>-1 && kt2.split('9 Sample Rd').length===2,'CONTRACT warranty address prints in the warranty section only');
+ ok(run("quoteDocHtml()").indexOf('9 Sample Rd')<0 && run("invoiceDocHtml('deposit','INV-2026-900',{ledger:[]}).html").split('WORK CONTRACT')[0].indexOf('9 Sample Rd')<0,'CONTRACT warranty address never on the quote or the invoice page');
+ ok(kt2.indexOf('Estimated start date 11/01/2027')>-1 && kt2.indexOf('Practical completion date 13/01/2027')>-1 && kt2.indexOf('QBCC Licence No. 15999999')>-1 && kt2.indexOf('$160 per hour')>-1 && run("contractGaps().length")===0,'CONTRACT dates, licence and waiting fee fill in');
+ run("savePriceTable({})"); ok(run("PRICE.contract.warrantyAddress")==='' && run("PRICE.contract.waitingFee")===150,'CONTRACT settings go back to the originals');
+ ok(run("S.client.entity='Sole Trader'; var _st=workContractHTML(quoteMoney(), S.client, {}); S.client.entity='Company'; _st").indexOf('Pty Ltd')<0,'CONTRACT on an old sole trader quote never names the company');
+ // jobs accepted on the old contract keep it
+ run("S.accepted={date:'01/11/2026', how:'in person', warranty:'1 year workmanship warranty'}; calcAll();");
+ var oldInv=run("invoiceDocHtml('final','INV-2026-901',{ledger:[]}).html");
+ ok(oldInv.indexOf('WORK CONTRACT')<0 && txt(oldInv).indexOf('Warranty: 1 year workmanship warranty . The work contract you accepted on 01/11/2026 still applies.')>-1,'OLD TERMS a job already accepted never gets the new contract');
+ run("setAccepted(true)"); ok(run("S.accepted.terms")===run("WORK_TERMS_VERSION") && run("invoiceHasContract('final')")===true,'NEW TERMS recorded when a job is accepted'); run("setAccepted(false)");
+ // expiry lines up with the price lock
+ run("stampQuoteDates()"); ok(/^Accept within 14 days \(by (\d\d\/\d\d\/\d{4})\) to lock in this price\. This quote expires after that\.$/.test(run("priceLockText()")) && run("S.client.valid")===run("priceLockInfo().lockDate"),'VALIDITY expiry and price lock are the same day');
+ // NSW deposits
+ run("S.client.jobType='Domestic'; S.client.suburb='Banora Point'; S.epoxyZones[0].area=20; calcAll();");
+ ok(run("depositPct(2000)")===10 && run("depositPct(15000)")===10 && run("depositPct(50000)")===10,'NSW domestic deposit 10% at any price');
+ var nq=txt(run("quoteDocHtml()")), nk=txt(run("workContractHTML(quoteMoney(), S.client, {})")); ok(nq.indexOf('10% (NSW maximum)')>-1 && nq.indexOf('NSW deposit limit for home building work')>-1 && nq.indexOf('QBCC')<0 && nk.indexOf('Job type Domestic NSW')>-1,'NSW wording on the quote and contract');
+ run("S.client.suburb='Robina'; calcAll();"); ok(run("depositPct(2000)")===20 && run("depositPct(15000)")===10 && run("depositPct(50000)")===5,'QLD deposit tiers unchanged');
+ // commercial deposit wording
+ run("setJobType('Commercial'); calcAll();"); ok([run("quoteDocHtml()"), run("invoiceDocHtml('deposit','INV-2026-902',{ledger:[]}).html")].every(function(d){ return d.split('WORK CONTRACT')[0].indexOf('non refundable once materials are ordered or work starts')>-1 && d.indexOf('non-refundable')<0; }),'COMMERCIAL deposit non refundable only once materials are ordered or work starts');
+ run("setJobType('Domestic'); calcAll();");
+ // warranty by product
+ var wq=function(setup){ run("confirmReset(false); S.client.location='Internal'; "+setup+" calcAll();"); return { t:run("warrantyText()"), q:run("quoteDocHtml()") }; };
+ var wp=wq("S.services.polished=true; addZone('polished'); S.polishedZones[0].area=40;");
+ ok(wp.t==='No workmanship warranty on polished concrete' && !/5 years|5 year/.test(txt(wp.q)) && wp.q.indexOf('Polished concrete does not carry a workmanship warranty because no product is put down.')>-1,'WARRANTY polished concrete: 5 years gone');
+ ok(txt(run("invoiceDocHtml('deposit','INV-2026-903',{ledger:[]}).html").split('WORK CONTRACT')[0]).indexOf('Warranty: No workmanship warranty on polished concrete .')>-1,'WARRANTY polished concrete invoice');
+ var wm=wq("S.services.micro=true; addZone('micro'); S.microZones[0].area=20;");
+ ok(wm.t==='3 year workmanship warranty on microcement' && txt(wm.q).indexOf("Workmanship warranty: 3 years, on top of the manufacturer's product warranty")>-1 && txt(wm.q).indexOf('5 year')<0,'WARRANTY microcement 3 years plus the product warranty');
+ var ws=wq("S.skim.area=30;"); ok(ws.t==='2 year workmanship warranty on the skim coat' && txt(ws.q).indexOf('Workmanship warranty: 2 years')>-1 && txt(ws.q).indexOf('5 year')<0,'WARRANTY skim coat 2 years');
+ var wx=wq("S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; S.services.polished=true; addZone('polished'); S.polishedZones[0].area=40; S.services.micro=true; addZone('micro'); S.microZones[0].area=20;");
+ ok(wx.t==='5 year workmanship warranty, microcement 3 years, polished concrete excluded' && (wx.q.match(/Workmanship warranty: 5 years/g)||[]).length===1,'WARRANTY mixed job spells out each one');
+ ok(run("warrantyGroup('lm')")==='lm' && run("yearsText(PRICE.warranty.lm)")==='12 months','WARRANTY line marking 12 months');
  run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

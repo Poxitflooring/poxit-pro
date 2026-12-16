@@ -237,7 +237,7 @@ function boot(opts) {
   const si = env.post({ action: 'signInfo', token: sl.token });
   ok(si.status === 'ok' && si.payload.state.client.internalNotes === '' && JSON.stringify(si).indexOf('gate code') < 0 && si.signed === false && si.incGst > 0 && !!si.prices, 'SIGN info returns the quote without the internal notes');
   const invBefore = env.sheets.Invoices.getLastRow();
-  const ssub = env.post({ action: 'signSubmit', token: sl.token, signer: 'Jane Citizen', signedAt: '12/12/2026 3:05 pm', base64: Buffer.from('%PDF signed').toString('base64'), accepted: { date: '12/12/2026', how: 'x', warranty: '5 year workmanship warranty' } });
+  const ssub = env.post({ action: 'signSubmit', token: sl.token, signer: 'Jane Citizen', signedAt: '12/12/2026 3:05 pm', base64: Buffer.from('%PDF signed').toString('base64'), accepted: { terms: '2026-12-v3', date: '12/12/2026', how: 'x', warranty: '5 year workmanship warranty' } });
   ok(ssub.status === 'ok' && env.files[ssub.fileId].folderId === QF && /Signed Contract/.test(env.files[ssub.fileId].name) && ssub.fileId !== r.fileId, 'SIGN signed contract PDF saved in the Quotes folder, quote PDF untouched');
   const qr = sh1s.rows[qRow];
   ok(qr[17] === 'Accepted' && qr[19] === '12/12/2026 3:05 pm' && qr[20] === ssub.contractLink, 'SIGN quote row: Accepted, date and time, contract link');
@@ -413,7 +413,7 @@ function boot(opts) {
   ir7.getRange(2, 1, 1, 3).setValues([[d7.ref, 'Dep Domestic', 'Deposit']]);
   env7.run('PXI_processInvoiceRequests()');
   const inv7 = env7.files[ir7.rows[1][12]].data;
-  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') > -1 && inv7.indexOf('16. Governing Law') > -1 && inv7.indexOf('Cooling-Off Period:') > -1 && inv7.indexOf('sig-box') > -1, 'Sheet deposit invoice carries the Work Contract, cooling off and signature page');
+  ok(ir7.rows[1][5] === 'Done' && inv7.indexOf('WORK CONTRACT') > -1 && inv7.indexOf('18A. GOVERNING LAW') > -1 && inv7.indexOf('your cooling off rights') > -1 && inv7.indexOf('sig-box') > -1, 'Sheet deposit invoice carries the Work Contract, cooling off and signature page');
   ok(inv7.indexOf('<table class="doc-header-t"') > -1 && /bgcolor="#0a0a0a"/.test(inv7) && pdf7.indexOf('<table class="doc-header-t"') > -1, 'Sheet quote and invoice PDFs both have the black header bar');
   ok(close(ir7.rows[1][9], Math.round(d7.totals.incGst * dep7) / 100), 'Sheet deposit invoice amount is the QBCC maximum');
 

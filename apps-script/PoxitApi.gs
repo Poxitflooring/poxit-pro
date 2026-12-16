@@ -373,7 +373,7 @@ function PXA_serverHtml_(html) {
 function PXA_stampDates_(st) {
   var now = new Date();
   st.client.date = Utilities.formatDate(now, PXI.TZ, 'dd/MM/yyyy');
-  st.client.valid = Utilities.formatDate(new Date(now.getTime() + 30 * 86400000), PXI.TZ, 'dd/MM/yyyy');
+  st.client.valid = Utilities.formatDate(new Date(now.getTime() + 14 * 86400000), PXI.TZ, 'dd/MM/yyyy');
 }
 // Same style as the tool's save stamp, e.g. "17/11/2026 6:32 am"
 function PXA_stamp_() {
