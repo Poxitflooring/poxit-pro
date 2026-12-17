@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 526c4ae77388
+//  Pricing version: 94be2167d81b
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1907,10 +1907,25 @@ function quoteServiceNames(payload) {
   } catch(e) { return []; }
 }
 const DOC_SHORT = { 'Commercial & Chemical Resistant Systems':'Commercial System', 'Epoxy Flooring':'Epoxy', 'Cleaning & Sealing':'Clean and Seal', 'Grind & Seal':'Grind and Seal', 'Concrete Grinding':'Grinding', 'Polished Concrete':'Polished Concrete', 'Care Plan Refresh':'Care Plan', 'Clean Grip & Shine':'Grip and Shine', 'Pressure Clean Plan':'Clean Plan', 'Concrete Cancer':'Concrete Repair' };
+function epoxySystemLabel(sys) {
+  sys = sys || '';
+  if (sys.indexOf('Metallic') === 0) return 'Metallic Epoxy';
+  if (sys.indexOf('Flake') === 0) return 'Flake Epoxy';
+  if (sys.indexOf('Quartz') === 0) return 'Quartz Epoxy';
+  if (sys.indexOf('Solid Colour') === 0) return 'Solid Colour Epoxy';
+  if (sys === 'Microcement') return 'Microcement';
+  return 'Epoxy';
+}
+function epoxySystemsLabel() {
+  const seen = [];
+  (S.epoxyZones || []).forEach(function(z){ if (z && (z.area > 0 || z.name)) { const l = epoxySystemLabel(z.sys); if (seen.indexOf(l) < 0) seen.push(l); } });
+  return seen.join(' and ');
+}
 function docJobLabel() {
   const names = quoteServiceNames({ state:S });
   if (!names.length) return '';
   const pick = names.indexOf(S.docService) > -1 ? S.docService : names[0];
+  if (pick === 'Epoxy Flooring') { const e = epoxySystemsLabel(); if (e) return e; }
   return DOC_SHORT[pick] || pick;
 }
 function docAreaLabel() {
@@ -1934,7 +1949,8 @@ function docFileName(kind, ref) {
 function driveQuoteName() {
   const c = S.client;
   const addr = [c.address, c.suburb].map(function(x){ return String(x || '').trim(); }).filter(Boolean).join(', ');
-  return [c.ref, (c.first + ' ' + c.last).trim(), addr]
+  const what = [docJobLabel(), docAreaLabel()].filter(Boolean).join(' ');
+  return [c.ref, (c.first + ' ' + c.last).trim(), what, addr]
     .map(function(x){ return String(x || '').replace(/[\/\\:*?"<>|]/g,'').replace(/\s+/g,' ').trim(); })
     .filter(Boolean).join(' - ') + '.pdf';
 }
@@ -2067,6 +2083,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '526c4ae77388', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '94be2167d81b', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

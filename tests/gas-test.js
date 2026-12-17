@@ -66,7 +66,7 @@ function boot(opts) {
   ok(row[17] === 'Quoted', 'R: status Quoted');
   const f = env.files[r.fileId];
   ok(f && f.folderId === QF && f.mime === 'application/pdf', 'PDF saved in the Quotes folder');
-  ok(f.name === r.ref + ' - Jane Citizen - 12 Wave St, Burleigh Heads.pdf', 'named "PXT-ref - Client - Address.pdf": ' + f.name);
+  ok(f.name === r.ref + ' - Jane Citizen - Flake Epoxy Garage - 12 Wave St, Burleigh Heads.pdf', 'named "PXT-ref - Client - System Area - Address.pdf": ' + f.name);
   ok(r.link === f.getUrl() && r.fileId === f.id, 'returns the Drive file ID and link');
   ok(!/<script/i.test(f.data) && !/@import/.test(f.data) && /<table class="client-box">/.test(f.data), 'server PDF source has no scripts, no web fonts, client box as a table');
   ok(f.data.indexOf('Quote Total (Inc GST)') > -1 && f.data.indexOf('$' + r.totals.incGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })) > -1, 'PDF shows the Quote Total inc GST');
@@ -95,7 +95,7 @@ function boot(opts) {
   const tr = r2.lines.find(l => l.key === 'travel');
   // 120m² grind & seal = 3 days (2 + 1), billable 135km x 2 x 3 x 1.75
   ok(r2.days === 3 && tr && close(tr.amount, 135 * 2 * 3 * 1.75) && tr.desc.indexOf('Toowoomba') === 0, 'custom location travel: Toowoomba 160km, 3 days = ' + (tr && tr.amount));
-  ok(env.files[r2.fileId].name === r2.ref + ' - Toowoomba Grain Co - 5 Rail St, Toowoomba.pdf', 'custom location in the file name');
+  ok(env.files[r2.fileId].name === r2.ref + ' - Toowoomba Grain Co - Grind and Seal Shed - 5 Rail St, Toowoomba.pdf', 'custom location in the file name');
   let L = env.post({ action: 'listQuotes', key: KEY });
   ok(L.count === 2 && L.quotes[0].ref === r2.ref, 'listQuotes newest first');
   L = env.post({ action: 'listQuotes', key: KEY, client: 'jane' });
