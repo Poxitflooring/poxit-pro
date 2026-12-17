@@ -998,8 +998,9 @@ setTimeout(async ()=>{try{
  ok(!/Over Existing Tiles/.test(run("coatPicker('gsZones',0,S.gsZones[0],'setGSZ_coat')")),'GS picker has no tile overlay option');
  run("S.gsZones=[]; S.services.gs=false; calcAll();");
  run("S.services.gs=true; addZone('gs'); S.gsZones[0].area=40; setOffer('afterHours','evening');");
- ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.15)<0.01 && /After hours works, evening/.test(run("JSON.stringify(quoteMoney().extras)")),'AFTER HOURS evening adds 15%');
- run("setOffer('afterHours','night')"); ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.2)<0.01,'AFTER HOURS overnight adds 20%');
+ ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.2)<0.01 && /After hours works, evening/.test(run("JSON.stringify(quoteMoney().extras)")),'AFTER HOURS evening adds 20%');
+ run("setOffer('afterHours','weekend')"); ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.2)<0.01,'AFTER HOURS weekend adds 20%');
+ run("setOffer('afterHours','night')"); ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.3)<0.01,'AFTER HOURS overnight adds 30%');
  run("setOffer('afterHours','none'); S.gsZones=[]; S.services.gs=false; calcAll();");
  run("S.services.grind=true; addZone('grind'); S.grindZones[0].area=20; S.grindZones[0].coat='Epoxy Removal'; calcAll();");
  ok(Math.abs(JSON.parse(sec('grind')).subtotal-(run("20*(PRICE.grindType[S.grindZones[0].type]||40)")+20*40))<0.01,'GRIND coating removal priced');

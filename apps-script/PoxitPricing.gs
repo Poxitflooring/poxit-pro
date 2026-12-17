@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 952c2b1926e1
+//  Pricing version: 2bb24a971341
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -81,7 +81,7 @@ const PRICE = {
   offers: { warrantyStdYears:5, warrantyExtYears:10, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
             bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
-            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:15, afterNightPct:20,
+            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30,
             domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
   careBasic: [ {max:30, price:89}, {max:60, price:129}, {max:100, price:169}, {max:150, price:189}, {max:200, price:219} ],
@@ -222,7 +222,7 @@ function priceTableSpec() {
     O('priorityPct','Priority booking, % of job ex GST','%'), O('priorityMin','Priority booking minimum','$'), O('priorityMax','Priority booking maximum','$'),
     O('priorityDays','Priority start within','days') ] });
   g.push({ title:'Discounts & credits', note:'At most this many discounts or credits per job (paid upgrades never count).', rows: [ O('maxOffers','Offer limit per job','#'),
-    O('bundlePct','Bundle discount on each area after the first','%'), O('onsitePct','On site add-on discount','%'), O('bookNowPct','Book today, % of total inc GST','%'), O('referralPer','Referral credit per friend who books','$'), O('afterEveningPct','After hours, evening (5pm to midnight)','%'), O('afterNightPct','After hours, overnight (midnight to 6am)','%'), O('referralMax','Referral credit maximum per job','$'),
+    O('bundlePct','Bundle discount on each area after the first','%'), O('onsitePct','On site add-on discount','%'), O('bookNowPct','Book today, % of total inc GST','%'), O('referralPer','Referral credit per friend who books','$'), O('afterEveningPct','After hours, evening (5pm to midnight)','%'), O('afterWeekendPct','After hours, weekends','%'), O('afterNightPct','After hours, overnight (midnight to 6am)','%'), O('referralMax','Referral credit maximum per job','$'),
     O('promoPct','Promotion: % off the job','%'), O('newServicePct','New service promotion: % off metallic and microcement','%'), O('showcaseFlakeM2','Showcase flake promotion: off per m² of flake','$/m²'),
     O('priceLockDays','Price lock (0 = off)','days'), O('earlyPct','Early payment discount, % of contract inc GST','%'), O('earlyMin','Early payment only on contracts from','$') ]
     .concat((PRICE.careBasic || []).map(function(t, i){ return { path:['careBasic', i, 'price'], label:'Care Plan credit (Basic price) up to ' + t.max + 'm²', unit:'$' }; })) });
@@ -1642,6 +1642,7 @@ function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 
 function afterHoursInfo(v) {
   const P = PRICE.offers;
   if (v === 'evening') return { label:'evening (5pm to midnight)', pct:P.afterEveningPct };
+  if (v === 'weekend') return { label:'weekend', pct:P.afterWeekendPct };
   if (v === 'night') return { label:'overnight (midnight to 6am)', pct:P.afterNightPct };
   return null;
 }
@@ -2106,6 +2107,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '952c2b1926e1', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '2bb24a971341', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
