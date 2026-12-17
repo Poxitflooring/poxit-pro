@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 38b7a1637241
+//  Pricing version: fd26f42f59a2
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -118,7 +118,8 @@ const PRICE = {
     double: { '2':850, '3':1000, '4':1150, '5':1350 }
   },
   rampMortarBucketKg: 10, rampMortarBucketCost: 48.74, rampCoverage: 1.4,
-  rampEpoxyBatchKg: 22.2, rampEpoxyBatchCost: 55, rampEpoxyCoverage: 1.8, rampEpoxyMultiplier: 3, rampMin: 250,
+  rampEpoxyBatchKg: 22.2, rampEpoxyBatchCost: 55, rampEpoxyCoverage: 1.8, rampEpoxyMultiplier: 3, rampMin: 450,
+  rampEpoxyRateL: 28, rampMixCostL: 5.6,
   coreDrill: { '25mm (Weep Hole)': 220, 'Up to 75mm': 250, 'Up to 102mm': 300, 'Up to 152mm': 380 },
   coreDrillPvc: 45, coreDrillSilicone: 25,
   care: { 'Level 2 Refresh Coat': {rate:20,min:500}, 'Level 3 Full Rejuvenation': {rate:32,min:900}, 'Level 3 + Reflake': {rate:44,min:900} },
@@ -212,8 +213,8 @@ function priceTableSpec() {
     { path:['spallCem','large'], label:'Spalling cementitious, large', unit:'$ ea' }, { path:['skim'], label:'Skim coat', unit:'$/m²' },
     { path:['skimMin'], label:'Skim coat minimum', unit:'$' }, { path:['cancer','rate'], label:'Concrete cancer', unit:'$/m²' },
     { path:['cancer','min'], label:'Concrete cancer minimum', unit:'$' }, { path:['cancer','rebar'], label:'New rebar', unit:'$/lm' },
-    { path:['rampEpoxyMultiplier'], label:'Ramping epoxy + sand: labour multiplier on batch cost', unit:'×' },
-    { path:['rampEpoxyBatchCost'], label:'Ramping epoxy + sand: material cost per batch', unit:'$' }, { path:['rampMin'], label:'Ramping minimum per ramp', unit:'$' } ] });
+    { path:['rampEpoxyRateL'], label:'Ramping epoxy + sand: price per litre of mortar', unit:'$/L' },
+    { path:['rampMixCostL'], label:'Ramping epoxy + sand: product cost per litre of mortar', unit:'$/L' }, { path:['rampMin'], label:'Ramping minimum per ramp', unit:'$' } ] });
   const O = function(k, label, unit){ return { path:['offers',k], label:label, unit:unit }; };
   g.push({ title:'Upgrades (paid)', rows: [ O('warrantyStdYears','Standard workmanship warranty','yrs'), O('warrantyExtYears','Extended workmanship warranty','yrs'),
     O('warrantyPct','Warranty extension, % of job ex GST','%'), O('warrantyCap','Warranty extension cap (0 = no cap)','$'),
@@ -495,7 +496,7 @@ function coreHolePrice(h) {
 }
 function calcRamp(r) {
   const riseM = (r.rise||0) / 1000;
-  const lengthM = riseM * (r.ratio||12);
+  const lengthM = (r.runM > 0) ? r.runM : riseM * (r.ratio||12);
   const footprintM2 = lengthM * (r.width||0);
   const avgThicknessMm = (r.rise||0) / 2;
   const material = r.material || 'epoxysand';
@@ -505,12 +506,13 @@ function calcRamp(r) {
     const cost = buckets * PRICE.rampMortarBucketCost;
     return { material:material, lengthM:lengthM, footprintM2:footprintM2, kgNeeded:kgNeeded, buckets:buckets, materialsCost:cost, cost:cost };
   }
-  const kgNeeded = PRICE.rampEpoxyCoverage * avgThicknessMm * footprintM2;
-  const batches = kgNeeded > 0 ? Math.ceil(kgNeeded / PRICE.rampEpoxyBatchKg) : 0;
-  const materialsCost = batches * PRICE.rampEpoxyBatchCost;
-  const byBatch = materialsCost * PRICE.rampEpoxyMultiplier;
-  const cost = batches > 0 ? Math.max(byBatch, PRICE.rampMin) : 0;
-  return { minApplied: batches > 0 && byBatch < PRICE.rampMin, material:material, lengthM:lengthM, footprintM2:footprintM2, kgNeeded:kgNeeded, batches:batches, materialsCost:materialsCost, cost:cost };
+  // Epoxy + sand priced per litre of mortar: width x total run x half the rise (wedge taper).
+  // Calibrated on Lawrence's Drewvale ramp: about 25L of mortar = 3L GP binder ($350/13L) + 1 bag each F4 and F6 ($30 each).
+  const litres = footprintM2 * avgThicknessMm;
+  const materialsCost = litres * PRICE.rampMixCostL;
+  const byLitre = litres * PRICE.rampEpoxyRateL;
+  const cost = litres > 0 ? Math.max(byLitre, PRICE.rampMin) : 0;
+  return { minApplied: litres > 0 && byLitre < PRICE.rampMin, material:material, lengthM:lengthM, footprintM2:footprintM2, litres:litres, materialsCost:materialsCost, cost:cost };
 }
 function cancerPatchArea(p) { return ((p.lengthMm||0) * (p.widthMm||0) * (p.qty||1)) / 1e6; }
 function cancerCalc() {
@@ -997,8 +999,8 @@ function buildSectionsRaw() {
     if (!r.rise || !r.width) return;
     const c = calcRamp(r);
     rampSub += c.cost;
-    const matLabel = c.material === 'rapidset' ? (c.buckets + ' × 10kg Rapidset bucket' + (c.buckets===1?'':'s')) : ('Epoxy + Sand Build-Up, ' + c.batches + ' batch' + (c.batches===1?'':'es'));
-    rampAdd.push({ label:(r.name||'Ramp '+(i+1)) + ' — ' + r.rise + 'mm rise × ' + r.width + 'm wide (' + matLabel + ')', price:c.cost });
+    const matLabel = c.material === 'rapidset' ? (c.buckets + ' × 10kg Rapidset bucket' + (c.buckets===1?'':'s')) : 'Epoxy + Sand Build-Up';
+    rampAdd.push({ label:(r.name||'Ramp '+(i+1)) + ' — ' + r.rise + 'mm rise × ' + r.width + 'm wide' + (c.material !== 'rapidset' ? ' × ' + r2(c.lengthM) + 'm run' : '') + ' (' + matLabel + ')', price:c.cost });
   });
   const cancerSec = cancerSection(); if (cancerSec) sections.push(cancerSec);
   if (rampSub > 0) sections.push({ key:'ramping', category:'🛠 Ramping / Build-Up Repair', zoneName:'', desc:'', addons:rampAdd, subtotal:rampSub });
@@ -2061,6 +2063,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '38b7a1637241', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'fd26f42f59a2', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
