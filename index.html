@@ -628,7 +628,7 @@ const PRICE = {
   offers: { warrantyStdYears:5, warrantyExtYears:10, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
             bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
-            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30,
+            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30, shiftMaxHours:10, dayHours:8,
             domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
   careBasic: [ {max:30, price:89}, {max:60, price:129}, {max:100, price:169}, {max:150, price:189}, {max:200, price:219} ],
@@ -4173,11 +4173,32 @@ function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ 
 function showcaseFlakeSave() { return r2(showcaseFlakeM2() * PRICE.offers.showcaseFlakeM2); }
 function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 * PRICE.offers.bookNowPct / 100); }
 
+// Commercial sites: work only while the site is closed. From the closing and opening times, work out the shift
+// (starting at close, up to 10 hours), how much of it falls in each after hours band, and roughly how many shifts the job takes
+function hhmm(t) { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? (parseInt(m[1], 10) + parseInt(m[2], 10) / 60) : null; }
+function timeLabel(h) { h = ((h % 24) + 24) % 24; const hr = Math.floor(h), mi = Math.round((h - hr) * 60); const ap = hr < 12 ? 'am' : 'pm'; const h12 = hr % 12 === 0 ? 12 : hr % 12; return h12 + (mi ? ':' + String(mi).padStart(2, '0') : '') + ap; }
+function tradingHoursInfo() {
+  const P = PRICE.offers, c = S.client || {};
+  const close = hhmm(c.closeTime), open = hhmm(c.openTime);
+  if (close === null || open === null) return null;
+  const windowH = ((open - close) + 24) % 24 || 24;
+  const shiftH = Math.min(windowH, P.shiftMaxHours || 10);
+  let ev = 0, nt = 0, nm = 0;
+  for (let t = 0; t < shiftH - 1e-9; t += 0.25) {
+    const h = (close + t) % 24;
+    if (h >= 17) ev += 0.25; else if (h < 6) nt += 0.25; else nm += 0.25;
+  }
+  const pct = shiftH > 0 ? Math.round((ev * P.afterEveningPct + nt * P.afterNightPct) / shiftH * 10) / 10 : 0;
+  const jobH = Math.max(1, parseInt(S.custom && S.custom.travelDays) || 1) * (P.dayHours || 8);
+  const shifts = Math.ceil(jobH / shiftH);
+  return { label:'to suit trading hours (site closes ' + timeLabel(close) + ', opens ' + timeLabel(open) + ', about ' + shifts + ' shift' + (shifts === 1 ? '' : 's') + ' of ' + r2(shiftH) + ' hours)', pct:pct, shifts:shifts, shiftH:shiftH, eveningH:ev, nightH:nt, normalH:nm };
+}
 // After hours loading on the job price ex GST: evening 5pm to midnight, overnight midnight to 6am
 function afterHoursInfo(v) {
   const P = PRICE.offers;
   if (v === 'evening') return { label:'evening (5pm to midnight)', pct:P.afterEveningPct };
   if (v === 'weekend') return { label:'weekend', pct:P.afterWeekendPct };
+  if (v === 'trading') return tradingHoursInfo();
   if (v === 'night') return { label:'overnight (midnight to 6am)', pct:P.afterNightPct };
   return null;
 }
@@ -4558,8 +4579,12 @@ function renderOffers() {
     '<div class="pt-group"><h4>Booking (paid upgrade)</h4>' +
       tick('priority', 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + P.priorityDays + ' days of deposit', '+' + fmt(priorityPrice(m.jobEx))) + '</div>' +
     '<div class="pt-group"><h4>After hours works</h4>' +
-      ['none','evening','weekend','night'].map(function(v){ const ah = afterHoursInfo(v);
-        return '<label class="offer-row"><input type="radio" name="afterHoursOpt" ' + ((o.afterHours || 'none') === v ? 'checked' : '') + ' onchange="setOffer(\'afterHours\',\'' + v + '\')"> <span>' + (ah ? ah.label.charAt(0).toUpperCase() + ah.label.slice(1) + ', ' + ah.pct + '% loading' : 'Normal hours') + '</span><strong>' + (ah ? '+' + fmt(r2(m.jobEx * ah.pct / 100)) : '') + '</strong></label>'; }).join('') + '</div>' +
+      ['none','evening','weekend','night','trading'].map(function(v){ const ah = afterHoursInfo(v);
+        return '<label class="offer-row"><input type="radio" name="afterHoursOpt" ' + ((o.afterHours || 'none') === v ? 'checked' : '') + ' onchange="setOffer(\'afterHours\',\'' + v + '\')"> <span>' + (v === 'trading' ? 'Work around trading hours (commercial)' + (ah ? ': ' + ah.pct + '% loading, about ' + ah.shifts + ' shift' + (ah.shifts === 1 ? '' : 's') : '') : ah ? ah.label.charAt(0).toUpperCase() + ah.label.slice(1) + ', ' + ah.pct + '% loading' : 'Normal hours') + '</span><strong>' + (ah ? '+' + fmt(r2(m.jobEx * ah.pct / 100)) : '') + '</strong></label>'; }).join('') +
+      (o.afterHours === 'trading' ? '<div class="row" style="margin-top:6px;"><div class="field"><label>Site closes</label><input type="time" value="' + ((S.client && S.client.closeTime) || '') + '" onchange="S.client.closeTime=this.value;renderOffers();calcAll()"></div>' +
+        '<div class="field"><label>Site opens</label><input type="time" value="' + ((S.client && S.client.openTime) || '') + '" onchange="S.client.openTime=this.value;renderOffers();calcAll()"></div></div>' +
+        (function(){ const t = tradingHoursInfo(); return t ? '<div class="text-muted" style="font-size:11px;">Shift ' + r2(t.shiftH) + 'h from close: ' + r2(t.normalH) + 'h normal, ' + r2(t.eveningH) + 'h evening (' + PRICE.offers.afterEveningPct + '%), ' + r2(t.nightH) + 'h overnight (' + PRICE.offers.afterNightPct + '%). Job about ' + (Math.max(1, parseInt(S.custom.travelDays) || 1) * (PRICE.offers.dayHours || 8)) + 'h from days on site, so about ' + t.shifts + ' shift' + (t.shifts === 1 ? '' : 's') + '.</div>' : '<div class="text-muted" style="font-size:11px;">Enter closing and opening times.</div>'; })() : '') +
+      '</div>' +
     '<div class="pt-group"><h4>Discounts &amp; credits (max ' + P.maxOffers + ' per job)</h4>' +
       (offerLimitText() ? '<div class="info-box" style="font-size:11px;">' + offerLimitText() + '</div>' : '') +
       tick('bundle', 'Bundle discount: ' + P.bundlePct + '% off every area after the first', bundleSave > 0 ? '-' + fmt(bundleSave) : '$0', !canAddDiscount('bundle')) +

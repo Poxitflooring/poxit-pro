@@ -1001,6 +1001,9 @@ setTimeout(async ()=>{try{
  ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.2)<0.01 && /After hours works, evening/.test(run("JSON.stringify(quoteMoney().extras)")),'AFTER HOURS evening adds 20%');
  run("setOffer('afterHours','weekend')"); ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.2)<0.01,'AFTER HOURS weekend adds 20%');
  run("setOffer('afterHours','night')"); ok(Math.abs(run("quoteMoney().totalEx")-run("quoteMoney().jobEx")*1.3)<0.01,'AFTER HOURS overnight adds 30%');
+ run("S.client.closeTime='14:00'; S.client.openTime='06:00'; S.custom.travelDays=2; S.auto.days=false; setOffer('afterHours','trading');");
+ var th=JSON.parse(run("JSON.stringify(tradingHoursInfo())")); ok(th.shiftH===10 && th.normalH===3 && th.eveningH===7 && Math.abs(th.pct-14)<0.01 && th.shifts===2,'TRADING HOURS closes 2pm opens 6am: 10h shift, 7h evening, 14% loading, 2 shifts');
+ run("S.client.closeTime='22:00'; S.client.openTime='06:00'; renderOffers();"); th=JSON.parse(run("JSON.stringify(tradingHoursInfo())")); ok(th.shiftH===8 && th.eveningH===2 && th.nightH===6 && Math.abs(th.pct-27.5)<0.01,'TRADING HOURS closes 10pm opens 6am: 27.5% loading');
  run("setOffer('afterHours','none'); S.gsZones=[]; S.services.gs=false; calcAll();");
  run("S.services.grind=true; addZone('grind'); S.grindZones[0].area=20; S.grindZones[0].coat='Epoxy Removal'; calcAll();");
  ok(Math.abs(JSON.parse(sec('grind')).subtotal-(run("20*(PRICE.grindType[S.grindZones[0].type]||40)")+20*40))<0.01,'GRIND coating removal priced');

@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 2bb24a971341
+//  Pricing version: 4e324f6225a0
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -81,7 +81,7 @@ const PRICE = {
   offers: { warrantyStdYears:5, warrantyExtYears:10, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
             bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
-            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30,
+            earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30, shiftMaxHours:10, dayHours:8,
             domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
   careBasic: [ {max:30, price:89}, {max:60, price:129}, {max:100, price:169}, {max:150, price:189}, {max:200, price:219} ],
@@ -1639,10 +1639,29 @@ function newServiceSave(sections) {
 function showcaseFlakeM2() { return (S.epoxyZones || []).reduce(function(t, z){ return t + (!isOnsiteZone(z) && isFlakeSys(z) ? (parseFloat(z.area) || 0) : 0); }, 0); }
 function showcaseFlakeSave() { return r2(showcaseFlakeM2() * PRICE.offers.showcaseFlakeM2); }
 function bookNowInc(runningEx) { return Math.round(Math.max(0, runningEx) * 1.1 * PRICE.offers.bookNowPct / 100); }
+function hhmm(t) { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? (parseInt(m[1], 10) + parseInt(m[2], 10) / 60) : null; }
+function timeLabel(h) { h = ((h % 24) + 24) % 24; const hr = Math.floor(h), mi = Math.round((h - hr) * 60); const ap = hr < 12 ? 'am' : 'pm'; const h12 = hr % 12 === 0 ? 12 : hr % 12; return h12 + (mi ? ':' + String(mi).padStart(2, '0') : '') + ap; }
+function tradingHoursInfo() {
+  const P = PRICE.offers, c = S.client || {};
+  const close = hhmm(c.closeTime), open = hhmm(c.openTime);
+  if (close === null || open === null) return null;
+  const windowH = ((open - close) + 24) % 24 || 24;
+  const shiftH = Math.min(windowH, P.shiftMaxHours || 10);
+  let ev = 0, nt = 0, nm = 0;
+  for (let t = 0; t < shiftH - 1e-9; t += 0.25) {
+    const h = (close + t) % 24;
+    if (h >= 17) ev += 0.25; else if (h < 6) nt += 0.25; else nm += 0.25;
+  }
+  const pct = shiftH > 0 ? Math.round((ev * P.afterEveningPct + nt * P.afterNightPct) / shiftH * 10) / 10 : 0;
+  const jobH = Math.max(1, parseInt(S.custom && S.custom.travelDays) || 1) * (P.dayHours || 8);
+  const shifts = Math.ceil(jobH / shiftH);
+  return { label:'to suit trading hours (site closes ' + timeLabel(close) + ', opens ' + timeLabel(open) + ', about ' + shifts + ' shift' + (shifts === 1 ? '' : 's') + ' of ' + r2(shiftH) + ' hours)', pct:pct, shifts:shifts, shiftH:shiftH, eveningH:ev, nightH:nt, normalH:nm };
+}
 function afterHoursInfo(v) {
   const P = PRICE.offers;
   if (v === 'evening') return { label:'evening (5pm to midnight)', pct:P.afterEveningPct };
   if (v === 'weekend') return { label:'weekend', pct:P.afterWeekendPct };
+  if (v === 'trading') return tradingHoursInfo();
   if (v === 'night') return { label:'overnight (midnight to 6am)', pct:P.afterNightPct };
   return null;
 }
@@ -2107,6 +2126,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '2bb24a971341', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '4e324f6225a0', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
