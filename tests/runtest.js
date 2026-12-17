@@ -993,6 +993,7 @@ setTimeout(async ()=>{try{
  ok(Math.abs(JSON.parse(sec('ramping')).subtotal-450)<0.001,'RAMP 15L at $28/L lifts to the $450 minimum');
  run("S.ramps[0].rise=20; S.ramps[0].width=5.3; S.ramps[0].runM=0.5; calcAll();"); ok(Math.abs(JSON.parse(sec('ramping')).subtotal-742)<0.001,'RAMP 5.3m x 0.5m run x 20mm rise = 26.5L x $28 = $742');
  ok(/× 0.5m run/.test(sec('ramping')),'RAMP quote line shows the run length');
+ run("S.ramps[0].rise=150; S.ramps[0].width=1.85; S.ramps[0].runM=0; calcAll();"); ok(Math.abs(JSON.parse(sec('ramping')).subtotal-(50*28+(1.8*1.85*75-50)*14))<0.01,'RAMP big pour: $28/L first 50L, $14/L after');
  run("S.ramps=[]; calcAll();");
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²
  run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");

@@ -666,7 +666,7 @@ const PRICE = {
   },
   rampMortarBucketKg: 10, rampMortarBucketCost: 48.74, rampCoverage: 1.4,
   rampEpoxyBatchKg: 22.2, rampEpoxyBatchCost: 55, rampEpoxyCoverage: 1.8, rampEpoxyMultiplier: 3, rampMin: 450,
-  rampEpoxyRateL: 28, rampMixCostL: 5.6,
+  rampEpoxyRateL: 28, rampEpoxyTierL: 50, rampEpoxyRateL2: 14, rampMixCostL: 5.6,
   coreDrill: { '25mm (Weep Hole)': 220, 'Up to 75mm': 250, 'Up to 102mm': 300, 'Up to 152mm': 380 },
   coreDrillPvc: 45, coreDrillSilicone: 25,
   care: { 'Level 2 Refresh Coat': {rate:20,min:500}, 'Level 3 Full Rejuvenation': {rate:32,min:900}, 'Level 3 + Reflake': {rate:44,min:900} },
@@ -764,6 +764,7 @@ function priceTableSpec() {
     { path:['skimMin'], label:'Skim coat minimum', unit:'$' }, { path:['cancer','rate'], label:'Concrete cancer', unit:'$/m²' },
     { path:['cancer','min'], label:'Concrete cancer minimum', unit:'$' }, { path:['cancer','rebar'], label:'New rebar', unit:'$/lm' },
     { path:['rampEpoxyRateL'], label:'Ramping epoxy + sand: price per litre of mortar', unit:'$/L' },
+    { path:['rampEpoxyTierL'], label:'Ramping epoxy + sand: litres at the full rate', unit:'L' }, { path:['rampEpoxyRateL2'], label:'Ramping epoxy + sand: price per litre past that', unit:'$/L' },
     { path:['rampMixCostL'], label:'Ramping epoxy + sand: product cost per litre of mortar', unit:'$/L' }, { path:['rampMin'], label:'Ramping minimum per ramp', unit:'$' } ] });
   const O = function(k, label, unit){ return { path:['offers',k], label:label, unit:unit }; };
   g.push({ title:'Upgrades (paid)', rows: [ O('warrantyStdYears','Standard workmanship warranty','yrs'), O('warrantyExtYears','Extended workmanship warranty','yrs'),
@@ -1857,7 +1858,10 @@ function calcRamp(r) {
   // Calibrated on Lawrence's Drewvale ramp: about 25L of mortar = 3L GP binder ($350/13L) + 1 bag each F4 and F6 ($30 each).
   const litres = footprintM2 * avgThicknessMm;
   const materialsCost = litres * PRICE.rampMixCostL;
-  const byLitre = litres * PRICE.rampEpoxyRateL;
+  const tierL = PRICE.rampEpoxyTierL || 0;
+  const byLitre = (tierL > 0 && litres > tierL)
+    ? tierL * PRICE.rampEpoxyRateL + (litres - tierL) * PRICE.rampEpoxyRateL2
+    : litres * PRICE.rampEpoxyRateL;
   const cost = litres > 0 ? Math.max(byLitre, PRICE.rampMin) : 0;
   return { minApplied: litres > 0 && byLitre < PRICE.rampMin, material:material, lengthM:lengthM, footprintM2:footprintM2, litres:litres, materialsCost:materialsCost, cost:cost };
 }
@@ -1880,7 +1884,7 @@ function renderRamps() {
       '<div style="background:var(--dark);border-radius:8px;padding:10px;margin-top:6px;font-size:11px;color:var(--muted);line-height:1.7;">' +
       'Ramp length: <strong style="color:var(--white);">' + c.lengthM.toFixed(2) + 'm</strong> · Footprint: <strong style="color:var(--white);">' + c.footprintM2.toFixed(2) + 'm²</strong><br>' +
       ((r.material||'epoxysand')==='epoxysand'
-        ? 'Mortar needed: <strong style="color:var(--white);">' + c.litres.toFixed(1) + 'L</strong> (about ' + (c.litres*0.12).toFixed(1) + 'L epoxy + ' + (c.litres/12.5).toFixed(1) + ' bags sand)<br>Product cost: <strong style="color:var(--white);">' + fmt(c.materialsCost) + '</strong> · Priced at $' + PRICE.rampEpoxyRateL + '/L, $' + PRICE.rampMin + ' minimum<br>'
+        ? 'Mortar needed: <strong style="color:var(--white);">' + c.litres.toFixed(1) + 'L</strong> (about ' + (c.litres*0.12).toFixed(1) + 'L epoxy + ' + (c.litres/12.5).toFixed(1) + ' bags sand)<br>Product cost: <strong style="color:var(--white);">' + fmt(c.materialsCost) + '</strong> · $' + PRICE.rampEpoxyRateL + '/L first ' + PRICE.rampEpoxyTierL + 'L, $' + PRICE.rampEpoxyRateL2 + '/L after, $' + PRICE.rampMin + ' minimum<br>'
         : 'Mortar needed: <strong style="color:var(--white);">' + c.kgNeeded.toFixed(1) + 'kg</strong> (' + c.buckets + ' × 10kg bucket' + (c.buckets===1?'':'s') + ')<br>') +
       'Ramp price: <strong style="color:var(--gold);">' + fmt(c.cost) + '</strong>' +
       '</div><hr class="divider"></div>';
