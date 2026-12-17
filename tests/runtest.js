@@ -1005,14 +1005,14 @@ setTimeout(async ()=>{try{
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²
  run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");
  ok(Math.abs(total()-4650)<0.001,'OFFERS base job $4,650 ex GST');
- run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()")==='5 year workmanship warranty, sealer work excluded','WARRANTY 5 years standard: an old "extended" choice adds no charge');
- run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('Every coating system on this quote includes a <strong>5 year workmanship warranty</strong>, included in the price. Sealer work is not covered by a workmanship warranty.')>-1 && w5.indexOf('Extend to')<0 && w5.indexOf('Care Plan (includes a maintenance topcoat)')<0,'WARRANTY quote says 5 years included, no paid extension offered');
- ok(run("offersState().warranty")==='extended' && run("document.getElementById('offersBox')?document.getElementById('offersBox').innerHTML.indexOf('Extend to')<0:true"),'WARRANTY extension hidden in the offers card');
+ run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001 && /^10 year workmanship warranty/.test(run("warrantyText()")),'WARRANTY 10 year upgrade adds 10% of the job ex GST');
+ run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('includes a <strong>5 year workmanship warranty</strong>, included in the price.')>-1 && w5.indexOf('Extend to 10 year workmanship warranty')>-1,'WARRANTY quote says 5 years included and offers the 10 year upgrade');
+ ok(run("offersState().warranty")==='extended','WARRANTY extended choice kept');
  run("closeDocOverlay(); savePriceTable({'offers|warrantyStdYears':1}); setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001,'WARRANTY (std set to 1 yr in Price Table) 5 years = 10% of job ex GST ($465)');
  run("savePriceTable({'offers|warrantyStdYears':1,'offers|warrantyCap':300})"); ok(Math.abs(total()-4950)<0.001,'WARRANTY cap setting ($300)');
  run("savePriceTable({'offers|warrantyStdYears':1}); generatePDF();"); var wd=run("window.__doc");
- ok((wd.match(/Workmanship warranty: 5 years/g)||[]).length===1,'WARRANTY printed on the coating system only, not the sealer');
- ok(wd.indexOf('Extend to 5 year workmanship warranty')>-1 && wd.indexOf('Or get the 5 year warranty included with our top Care Plan (includes a maintenance topcoat)')>-1,'WARRANTY both choices on the quote');
+ ok((wd.match(/Workmanship warranty: 10 years/g)||[]).length===1,'WARRANTY printed on the coating system only, not the sealer');
+ ok(wd.indexOf('Extend to 10 year workmanship warranty')>-1 && wd.indexOf('Or get the 10 year warranty included with our top Care Plan (includes a maintenance topcoat)')>-1,'WARRANTY both choices on the quote');
  run("setOffer('warranty','careplan')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()").indexOf('top Care Plan')>-1,'WARRANTY Care Plan option: 5 years, no charge on the job');
  run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===1,'WARRANTY standard 1 year per system (when set to 1)');
  run("closeDocOverlay(); savePriceTable({}); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 5 years</g)||[]).length===1,'WARRANTY default: 5 years per system');
@@ -1073,7 +1073,8 @@ setTimeout(async ()=>{try{
  ok(/Book today and save \$\d/.test(cb) && (cb.match(/close-offer/g)||[]).length===1,'CLOSE opens on the book today offer in dollars');
  run("nextCloseOffer(); nextCloseOffer(); nextCloseOffer(); nextCloseOffer(); nextCloseOffer();"); var cb2=run("document.getElementById('closeBox').innerHTML");
  run("nextCloseOffer();"); cb2=run("document.getElementById('closeBox').innerHTML");
- ok((cb2.match(/close-offer/g)||[]).length===6 && cb2.indexOf('Next offer')<0 && cb2.indexOf('year workmanship warranty:')<0,'CLOSE Next offer reveals bundle, price lock, Care Plan credit, Black Label and priority (no paid warranty now 5 years is standard)');
+ run("nextCloseOffer();"); cb2=run("document.getElementById('closeBox').innerHTML");
+ ok((cb2.match(/close-offer/g)||[]).length===7 && cb2.indexOf('Next offer')<0 && cb2.indexOf('10 year workmanship warranty:')>-1,'CLOSE Next offer reveals bundle, price lock, Care Plan credit, Black Label, priority and the 10 year warranty');
  ok(!/\d+% off<\/h3>/.test(cb2.replace('save 10% on it','')) ,'CLOSE every offer headline is a dollar amount');
  run("toggleCloseOffer('bookNow'); toggleCloseOffer('careCredit'); toggleCloseOffer('bundle');"); ok(run("closeChosenDiscounts().length")===2,'CLOSE respects the two offer maximum');
  run("window.__fo18=window.fetch; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:301,ref:'PXT-2026-301'}));}}); if(b.action==='nextInvoice') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:60,ref:'INV-2026-060'}));}}); return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',invoices:[]}));}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[],jobs:[]});}}); };");
