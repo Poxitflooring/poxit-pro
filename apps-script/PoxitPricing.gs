@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 7c40a7f9b23d
+//  Pricing version: 649b9fcdf4c5
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -446,7 +446,7 @@ function zoneDefaults(type) {
     addons:{ nonslip:false, mvb:false, xtopcoat:false, fastcure:false, fastcureCoats:'2', turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, kickboard:false, kickboardLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' } };
   if (type === 'tinted') return { name:'', prep:'Pressure Wash', colour:'', coats:'2', area:0, finish:'Gloss', walls:false, wallM2:0, wallRate:'' };
   if (type === 'seal') return { name:'', type:'Premium Next-Day Sealer', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'', regrout:false, regroutSurface:'porcelain', regroutOption:'overtop', regroutM2:0 };
-  if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
+  if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, coat:'None', nonslip:false, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
   if (type === 'aqua') return { name:'', area:0, walls:false, wallM2:0, wallRate:'' };
   if (type === 'micro') return { name:'', area:0, coat:'None', finish:'Matte', steel:false, walls:false, wallM2:0, wallRate:'' };
   if (type === 'sandtop') return { name:'', area:0, top:'UV Topcoat', finish:'Gloss', second:false, nonslip:false, pwFirst:false };
@@ -714,8 +714,8 @@ function travelBillableAuto() {
 function wasteAuto() {
   const m2 = jobGrindArea();
   let tier = 'Light';
-  const heavy = S.epoxyZones.some(function(z){ return hasCoat(z, 'Epoxy Removal'); }) || S.grindZones.some(function(z){ return /^Heavy/.test(z.type); });
-  const med = S.epoxyZones.some(function(z){ return hasCoat(z, 'Single Paint') || hasCoat(z, 'Multi-Paint'); }) || S.grindZones.some(function(z){ return /^Medium/.test(z.type); });
+  const heavy = S.epoxyZones.concat(S.gsZones || [], S.grindZones || [], S.polishedZones || [], S.tintedZones || []).some(function(z){ return hasCoat(z, 'Epoxy Removal'); }) || S.grindZones.some(function(z){ return /^Heavy/.test(z.type); });
+  const med = S.epoxyZones.concat(S.gsZones || [], S.grindZones || [], S.polishedZones || [], S.tintedZones || []).some(function(z){ return hasCoat(z, 'Single Paint') || hasCoat(z, 'Multi-Paint'); }) || S.grindZones.some(function(z){ return /^Medium/.test(z.type); });
   if (heavy) tier = 'Heavy'; else if (med) tier = 'Medium';
   return { m2: m2, tier: tier, runs: Math.max(1, Math.ceil(m2 / 150)) };
 }
@@ -874,7 +874,10 @@ function buildSectionsRaw() {
     var min = PRICE.gsMin[z.type] || 0;
     var sub = area > 0 ? Math.max(area*rate, min) : 0;
     var wa = wallAddon('gsZones', z);
-    sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:wa ? [wa] : [], subtotal:sub + (wa?wa.price:0) });
+    var gsAdd = coatLines(z).filter(function(x){ return !/^Over existing tiles/.test(x.label); });
+    if (z.nonslip && area > 0) gsAdd.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
+    if (wa) gsAdd.push(wa);
+    sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:gsAdd, subtotal:sub + gsAdd.reduce(function(t, x){ return t + x.price; }, 0) });
   });
   (S.microZones || []).forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -914,13 +917,15 @@ function buildSectionsRaw() {
     gSub += base;
     gAdd.push({ label:z.type + ' — ' + (z.name||'Zone '+(i+1)) + ' (' + z.area + 'm²)', price:base });
     if (z.mvb) { const m = z.area*PRICE.grindMvb; gSub += m; gAdd.push({ label:'MVB — ' + (z.name||'Zone '+(i+1)), price:m }); }
+    coatLines(z).forEach(function(x){ if (/^Over existing tiles/.test(x.label)) return; gSub += x.price; gAdd.push({ label:x.label + ' — ' + (z.name||'Zone '+(i+1)), price:x.price }); });
   });
   if (S.grindExtras.trip > 0) { const t = S.grindExtras.trip*PRICE.trip; gSub += t; gAdd.push({ label:'Trip Hazard Removal × ' + S.grindExtras.trip, price:t }); }
   if (S.grindExtras.lip > 0) { const l = S.grindExtras.lip*PRICE.lip; gSub += l; gAdd.push({ label:'Expansion Joint Lip Grind × ' + S.grindExtras.lip, price:l }); }
   if (gSub > 0) sections.push({ key:'grind', category:'⚙️ Concrete Grinding', zoneName:'', desc:'', addons:gAdd, subtotal:gSub });
   S.polishedZones.forEach(function(z,i) {
     if (!z.area) return;
-    sections.push({ key:'polished-'+i, category:'✨ Polished Concrete', zoneName:z.name||('Zone '+(i+1)), desc:'Mechanical Polish · ' + z.gloss + ' · ' + z.area + 'm²', addons:[], subtotal:z.area*PRICE.polished });
+    const plAdd = coatLines(z).filter(function(x){ return !/^Over existing tiles/.test(x.label); });
+    sections.push({ key:'polished-'+i, category:'✨ Polished Concrete', zoneName:z.name||('Zone '+(i+1)), desc:'Mechanical Polish · ' + z.gloss + ' · ' + z.area + 'm²', addons:plAdd, subtotal:z.area*PRICE.polished + plAdd.reduce(function(t, x){ return t + x.price; }, 0) });
   });
   S.careZones.forEach(function(z,i) {
     if (!z.area) return;
@@ -2086,6 +2091,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '7c40a7f9b23d', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '649b9fcdf4c5', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

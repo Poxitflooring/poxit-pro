@@ -993,6 +993,13 @@ setTimeout(async ()=>{try{
  ok(Math.abs(JSON.parse(sec('ramping')).subtotal-450)<0.001,'RAMP 15L at $28/L lifts to the $450 minimum');
  run("S.ramps[0].rise=20; S.ramps[0].width=5.3; S.ramps[0].runM=0.5; calcAll();"); ok(Math.abs(JSON.parse(sec('ramping')).subtotal-742)<0.001,'RAMP 5.3m x 0.5m run x 20mm rise = 26.5L x $28 = $742');
  ok(/× 0.5m run/.test(sec('ramping')),'RAMP quote line shows the run length');
+ run("S.services.gs=true; addZone('gs'); S.gsZones[0].area=30; S.gsZones[0].coat=toggleCoat('None','Multi-Paint'); S.gsZones[0].nonslip=true; calcAll();");
+ ok(Math.abs(JSON.parse(sec('gs-0')).subtotal-(30*85+30*20+30*10))<0.01,'GS coating removal and non slip priced on the zone');
+ ok(!/Over Existing Tiles/.test(run("coatPicker('gsZones',0,S.gsZones[0],'setGSZ_coat')")),'GS picker has no tile overlay option');
+ run("S.gsZones=[]; S.services.gs=false; calcAll();");
+ run("S.services.grind=true; addZone('grind'); S.grindZones[0].area=20; S.grindZones[0].coat='Epoxy Removal'; calcAll();");
+ ok(Math.abs(JSON.parse(sec('grind')).subtotal-(run("20*(PRICE.grindType[S.grindZones[0].type]||40)")+20*40))<0.01,'GRIND coating removal priced');
+ run("S.grindZones=[]; S.services.grind=false; calcAll();");
  run("S.ramps[0].rise=150; S.ramps[0].width=1.85; S.ramps[0].runM=0; calcAll();"); ok(Math.abs(JSON.parse(sec('ramping')).subtotal-(50*28+(1.8*1.85*75-50)*14))<0.01,'RAMP big pour: $28/L first 50L, $14/L after');
  run("S.ramps=[]; calcAll();");
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²

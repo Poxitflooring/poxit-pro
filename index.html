@@ -1401,6 +1401,9 @@ function gsSection() {
       '<div class="field"><label>Tier</label>' + pills(Object.keys(PRICE.gs), z.type, 'setGSZ_type', i) + '</div>' +
       '<div class="info-box" style="font-size:10px;margin-bottom:10px;">' + desc + ' · <strong>$' + rate + '/m²</strong> · min $' + min + '</div>' +
       areaField('gsZones', i) +
+      coatPicker('gsZones', i, z, 'setGSZ_coat') +
+      '<div class="toggle-row"><div class="toggle-label">Non-slip Aggregate</div><div class="toggle-price">+$' + PRICE.addons.nonslip + '/m²</div>' +
+      '<label class="toggle-switch"><input type="checkbox" ' + (z.nonslip?'checked':'') + ' onchange="S.gsZones[' + i + '].nonslip=this.checked;calcAll()"><span class="toggle-slider"></span></label></div>' +
       finishField('gsZones', i) + wallsBlock('gsZones', i) +
       '<div class="zone-total-line"><div class="zt-label">Zone Total</div><div class="zt-value" id="zt-gs-' + i + '">$0</div></div></div>';
   });
@@ -1408,6 +1411,7 @@ function gsSection() {
   return h;
 }
 function setGSZ_type(i,v){ S.gsZones[i].type=v; renderDetails(); calcAll(); }
+function setGSZ_coat(i,v){ S.gsZones[i].coat=toggleCoat(S.gsZones[i].coat, v); renderDetails(); calcAll(); }
 
 const SANDTOP_TYPES = ['UV Topcoat','Polyaspartic Topcoat'];
 function setST(i, k, v) { S.sandtopZones[i][k] = v; renderDetails(); calcAll(); }
@@ -1486,6 +1490,7 @@ function grindSection() {
       '<div class="field"><label>Zone Name</label><input type="text" data-bind="grindZones.' + i + '.name" placeholder="e.g. Workshop"></div>' +
       '<div class="field"><label>Grind Type</label>' + pills(Object.keys(PRICE.grindType), z.type, 'setGZ_type', i) + '</div>' +
       areaField('grindZones', i) +
+      coatPicker('grindZones', i, z, 'setGZ_coat') +
       '<div class="toggle-row"><div class="toggle-label">Moisture Vapour Barrier (MVB)</div><div class="toggle-price">+$20/m²</div>' +
       '<label class="toggle-switch"><input type="checkbox" ' + (z.mvb?'checked':'') + ' onchange="S.grindZones[' + i + '].mvb=this.checked;calcAll()"><span class="toggle-slider"></span></label></div>' +
       '<div class="zone-total-line"><div class="zt-label">Zone Total</div><div class="zt-value" id="zt-grind-' + i + '">$0</div></div></div>';
@@ -1496,6 +1501,8 @@ function grindSection() {
   return h;
 }
 function setGZ_type(i,v){ S.grindZones[i].type=v; renderDetails(); calcAll(); }
+function setGZ_coat(i,v){ S.grindZones[i].coat=toggleCoat(S.grindZones[i].coat, v); renderDetails(); calcAll(); }
+function setPLZ_coat(i,v){ S.polishedZones[i].coat=toggleCoat(S.polishedZones[i].coat, v); renderDetails(); calcAll(); }
 
 function polishedSection() {
   let h = '<div class="card"><div class="card-header"><div class="card-title">✨ Polished Concrete <span class="badge" id="badge-polished">$0</span></div></div><div class="card-body"><div class="info-box" style="font-size:11px;">Mechanically polished concrete. $120/m².</div>';
@@ -1504,6 +1511,7 @@ function polishedSection() {
       '<div class="field"><label>Zone Name</label><input type="text" data-bind="polishedZones.' + i + '.name" placeholder="e.g. Living area"></div>' +
       '<div class="row"><div class="field"><label>Gloss Level</label><select data-bind="polishedZones.' + i + '.gloss"><option>Matte</option><option>Satin</option><option>Semi-Gloss</option><option>High Gloss</option></select></div>' +
       areaField('polishedZones', i) + '</div>' +
+      coatPicker('polishedZones', i, z, 'setPLZ_coat') +
       '<div class="zone-total-line"><div class="zt-label">Zone Total</div><div class="zt-value" id="zt-polished-' + i + '">$0</div></div></div>';
   });
   h += '<button class="btn-add" onclick="addZone(\'polished\')">＋ Add Polished Zone</button></div></div>';
@@ -1542,7 +1550,7 @@ function zoneDefaults(type) {
     addons:{ nonslip:false, mvb:false, xtopcoat:false, fastcure:false, fastcureCoats:'2', turnup:false, turnupLm:0, silicone:false, silicLm:0, coving:false, covingLm:0, border:false, borderLm:0, kickboard:false, kickboardLm:0, logo:false, logoType:'150', stencil:false, stencilM2:0, stencilDiff:'25' } };
   if (type === 'tinted') return { name:'', prep:'Pressure Wash', colour:'', coats:'2', area:0, finish:'Gloss', walls:false, wallM2:0, wallRate:'' };
   if (type === 'seal') return { name:'', type:'Premium Next-Day Sealer', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'', regrout:false, regroutSurface:'porcelain', regroutOption:'overtop', regroutM2:0 };
-  if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
+  if (type === 'gs') return { name:'', type:'Premium Grind & Seal', area:0, coat:'None', nonslip:false, finish:'Matte', walls:false, wallM2:0, wallRate:'' };
   if (type === 'aqua') return { name:'', area:0, walls:false, wallM2:0, wallRate:'' };
   if (type === 'micro') return { name:'', area:0, coat:'None', finish:'Matte', steel:false, walls:false, wallM2:0, wallRate:'' };
   if (type === 'sandtop') return { name:'', area:0, top:'UV Topcoat', finish:'Gloss', second:false, nonslip:false, pwFirst:false };
@@ -2233,8 +2241,8 @@ function travelBillableAuto() {
 function wasteAuto() {
   const m2 = jobGrindArea();
   let tier = 'Light';
-  const heavy = S.epoxyZones.some(function(z){ return hasCoat(z, 'Epoxy Removal'); }) || S.grindZones.some(function(z){ return /^Heavy/.test(z.type); });
-  const med = S.epoxyZones.some(function(z){ return hasCoat(z, 'Single Paint') || hasCoat(z, 'Multi-Paint'); }) || S.grindZones.some(function(z){ return /^Medium/.test(z.type); });
+  const heavy = S.epoxyZones.concat(S.gsZones || [], S.grindZones || [], S.polishedZones || [], S.tintedZones || []).some(function(z){ return hasCoat(z, 'Epoxy Removal'); }) || S.grindZones.some(function(z){ return /^Heavy/.test(z.type); });
+  const med = S.epoxyZones.concat(S.gsZones || [], S.grindZones || [], S.polishedZones || [], S.tintedZones || []).some(function(z){ return hasCoat(z, 'Single Paint') || hasCoat(z, 'Multi-Paint'); }) || S.grindZones.some(function(z){ return /^Medium/.test(z.type); });
   if (heavy) tier = 'Heavy'; else if (med) tier = 'Medium';
   return { m2: m2, tier: tier, runs: Math.max(1, Math.ceil(m2 / 150)) };
 }
@@ -2532,7 +2540,7 @@ function coatLines(z) {
   return list;
 }
 function coatPicker(list, i, z, setter) {
-  return '<div class="field"><label>Existing Coating / Surface <span style="font-weight:400;opacity:.7;">(pick all that apply)</span></label><div class="radio-group">' + Object.keys(PRICE.coat).filter(function(o){ return list === 'epoxyZones' || o !== 'Poxit Overlay'; }).map(function(o) {
+  return '<div class="field"><label>Existing Coating / Surface <span style="font-weight:400;opacity:.7;">(pick all that apply)</span></label><div class="radio-group">' + Object.keys(PRICE.coat).filter(function(o){ if (list === 'gsZones' || list === 'grindZones' || list === 'polishedZones') return o !== 'Poxit Overlay' && o !== 'Over Existing Tiles'; return list === 'epoxyZones' || o !== 'Poxit Overlay'; }).map(function(o) {
     const on = o === 'None' ? !coatList(z).length : hasCoat(z, o);
     return '<div class="radio-pill ' + (on ? 'selected' : '') + '" onclick="' + setter + '(' + i + ',\'' + o.replace(/'/g, "\\'") + '\')">' + o + '</div>';
   }).join('') + '</div></div>' +
@@ -2623,7 +2631,10 @@ function buildSectionsRaw() {
     var min = PRICE.gsMin[z.type] || 0;
     var sub = area > 0 ? Math.max(area*rate, min) : 0;
     var wa = wallAddon('gsZones', z);
-    sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:wa ? [wa] : [], subtotal:sub + (wa?wa.price:0) });
+    var gsAdd = coatLines(z).filter(function(x){ return !/^Over existing tiles/.test(x.label); });
+    if (z.nonslip && area > 0) gsAdd.push({ label:'Non-slip Aggregate', price: area*PRICE.addons.nonslip });
+    if (wa) gsAdd.push(wa);
+    sections.push({ key:'gs-'+i, category:'🪓 Grind &amp; Seal', zoneName:z.name||('Zone '+(i+1)), desc:z.type + ' · ' + area + 'm²' + (area > 0 && area*rate < min ? ' (min charge $' + min + ')' : '') + finishText(z), addons:gsAdd, subtotal:sub + gsAdd.reduce(function(t, x){ return t + x.price; }, 0) });
   });
   (S.microZones || []).forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -2663,13 +2674,15 @@ function buildSectionsRaw() {
     gSub += base;
     gAdd.push({ label:z.type + ' — ' + (z.name||'Zone '+(i+1)) + ' (' + z.area + 'm²)', price:base });
     if (z.mvb) { const m = z.area*PRICE.grindMvb; gSub += m; gAdd.push({ label:'MVB — ' + (z.name||'Zone '+(i+1)), price:m }); }
+    coatLines(z).forEach(function(x){ if (/^Over existing tiles/.test(x.label)) return; gSub += x.price; gAdd.push({ label:x.label + ' — ' + (z.name||'Zone '+(i+1)), price:x.price }); });
   });
   if (S.grindExtras.trip > 0) { const t = S.grindExtras.trip*PRICE.trip; gSub += t; gAdd.push({ label:'Trip Hazard Removal × ' + S.grindExtras.trip, price:t }); }
   if (S.grindExtras.lip > 0) { const l = S.grindExtras.lip*PRICE.lip; gSub += l; gAdd.push({ label:'Expansion Joint Lip Grind × ' + S.grindExtras.lip, price:l }); }
   if (gSub > 0) sections.push({ key:'grind', category:'⚙️ Concrete Grinding', zoneName:'', desc:'', addons:gAdd, subtotal:gSub });
   S.polishedZones.forEach(function(z,i) {
     if (!z.area) return;
-    sections.push({ key:'polished-'+i, category:'✨ Polished Concrete', zoneName:z.name||('Zone '+(i+1)), desc:'Mechanical Polish · ' + z.gloss + ' · ' + z.area + 'm²', addons:[], subtotal:z.area*PRICE.polished });
+    const plAdd = coatLines(z).filter(function(x){ return !/^Over existing tiles/.test(x.label); });
+    sections.push({ key:'polished-'+i, category:'✨ Polished Concrete', zoneName:z.name||('Zone '+(i+1)), desc:'Mechanical Polish · ' + z.gloss + ' · ' + z.area + 'm²', addons:plAdd, subtotal:z.area*PRICE.polished + plAdd.reduce(function(t, x){ return t + x.price; }, 0) });
   });
   S.careZones.forEach(function(z,i) {
     if (!z.area) return;
@@ -3227,7 +3240,7 @@ function calcAll() {
       if (el) el.textContent = '$' + Math.round(secByKey[t + '-' + i] ? secByKey[t + '-' + i].subtotal : 0).toLocaleString();
     });
   });
-  S.grindZones.forEach(function(z,i){ const el = document.getElementById('zt-grind-'+i); if (el) { let t = (z.area||0)*(PRICE.grindType[z.type]||40); if (z.mvb) t += (z.area||0)*PRICE.grindMvb; el.textContent = '$' + Math.round(t).toLocaleString(); } });
+  S.grindZones.forEach(function(z,i){ const el = document.getElementById('zt-grind-'+i); if (el) { let t = (z.area||0)*(PRICE.grindType[z.type]||40); if (z.mvb) t += (z.area||0)*PRICE.grindMvb; coatLines(z).forEach(function(x){ if (!/^Over existing tiles/.test(x.label)) t += x.price; }); el.textContent = '$' + Math.round(t).toLocaleString(); } });
 
   function badge(id, val) { const el = document.getElementById(id); if (el) el.textContent = '$' + Math.round(val).toLocaleString(); }
   function sumKeys(prefix) { let t = 0; sections.forEach(function(s){ if (s.key.indexOf(prefix) === 0) t += s.subtotal; }); return t; }
