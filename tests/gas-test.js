@@ -401,7 +401,7 @@ function boot(opts) {
   const pdf7 = env7.files[d7.fileId].data;
   const dep7 = d7.totals.incGst < 20000 ? (d7.totals.incGst <= 3300 ? 20 : 10) : 5;
   ok(d7.status === 'ok' && pdf7.indexOf('WORK CONTRACT') < 0 && pdf7.indexOf('sig-box') < 0, 'API quote PDF has no Work Contract ' + (d7.message || ''));
-  ok(pdf7.indexOf('5 year workmanship warranty') > -1 && pdf7.indexOf('Extend to') < 0, 'API quote: 5 year warranty included, no paid extension');
+  ok(pdf7.indexOf('5 year workmanship warranty') > -1 && pdf7.indexOf('Extend to 10 year workmanship warranty') > -1, 'API quote: 5 year warranty included, 10 year upgrade offered');
   ok(pdf7.indexOf('Deposit to confirm booking: ' + dep7 + '% (QBCC maximum)') > -1, 'API quote shows the QBCC maximum deposit (' + dep7 + '% on $' + d7.totals.incGst + ')');
   const c7 = mk7('Dep Commercial', 'Commercial', 120);
   ok(env7.files[c7.fileId].data.indexOf('Deposit to confirm booking: 50%') > -1, 'API commercial quote keeps the 50% deposit');
