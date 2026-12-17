@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 94be2167d81b
+//  Pricing version: 7c40a7f9b23d
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1918,7 +1918,10 @@ function epoxySystemLabel(sys) {
 }
 function epoxySystemsLabel() {
   const seen = [];
-  (S.epoxyZones || []).forEach(function(z){ if (z && (z.area > 0 || z.name)) { const l = epoxySystemLabel(z.sys); if (seen.indexOf(l) < 0) seen.push(l); } });
+  (S.epoxyZones || []).forEach(function(z){ if (z && (z.area > 0 || z.name)) {
+    const t = (typeof zoneTier === 'function') ? zoneTier(z) : z.tier;
+    const l = epoxySystemLabel(z.sys) + (t && t !== 'classic' && /^(Flake|Quartz)/.test(z.sys || '') ? ' ' + tierName(t) : '');
+    if (seen.indexOf(l) < 0) seen.push(l); } });
   return seen.join(' and ');
 }
 function docJobLabel() {
@@ -2083,6 +2086,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '94be2167d81b', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '7c40a7f9b23d', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

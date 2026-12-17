@@ -5076,7 +5076,10 @@ function epoxySystemLabel(sys) {
 }
 function epoxySystemsLabel() {
   const seen = [];
-  (S.epoxyZones || []).forEach(function(z){ if (z && (z.area > 0 || z.name)) { const l = epoxySystemLabel(z.sys); if (seen.indexOf(l) < 0) seen.push(l); } });
+  (S.epoxyZones || []).forEach(function(z){ if (z && (z.area > 0 || z.name)) {
+    const t = (typeof zoneTier === 'function') ? zoneTier(z) : z.tier;
+    const l = epoxySystemLabel(z.sys) + (t && t !== 'classic' && /^(Flake|Quartz)/.test(z.sys || '') ? ' ' + tierName(t) : '');
+    if (seen.indexOf(l) < 0) seen.push(l); } });
   return seen.join(' and ');
 }
 function docJobLabel() {
