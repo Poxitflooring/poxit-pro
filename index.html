@@ -5362,9 +5362,41 @@ async function findDuplicateQuote(name, total) {
              Math.abs((parseFloat(q.total) || 0) - total) < 1;
     }) || null;
 }
+// Save guard: a slow save can't be tapped twice, and saving again with nothing changed
+// goes into the same quote (same key, same ref) instead of making a duplicate.
+let SAVE_BUSY = false;
+let LAST_SAVED_SIG = '';
+function quoteSig() {
+  try {
+    const c = JSON.parse(JSON.stringify(S));
+    delete c.saveKey;
+    if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
+    return JSON.stringify({ s: c, m: measureShapes || [] });
+  } catch (e) { return ''; }
+}
+function setSaveButtonsBusy(busy) {
+  ['btnSaveNew','btnSaveNew2','btnUpdate','btnUpdate2'].forEach(function(id) {
+    const b = document.getElementById(id);
+    if (!b) return;
+    if (busy) { if (!b.dataset.label) b.dataset.label = b.textContent; b.textContent = '⏳ Saving...'; b.disabled = true; }
+    else { b.disabled = false; if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; } }
+  });
+}
 async function saveQuote(mode) {
+  if (SAVE_BUSY) return; // already saving: ignore the extra tap
+  SAVE_BUSY = true;
+  setSaveButtonsBusy(true);
+  try { await saveQuoteInner(mode); }
+  finally { SAVE_BUSY = false; setSaveButtonsBusy(false); refreshSaveButtons(); }
+}
+async function saveQuoteInner(mode) {
   mode = mode || 'new';
   syncBoundInputs();
+  let sameAsSaved = false;
+  if (mode !== 'update' && S.saveKey && LAST_SAVED_SIG && quoteSig() === LAST_SAVED_SIG) {
+    mode = 'update'; // nothing changed since the last save: save into the same quote
+    sameAsSaved = true;
+  }
   if (LOCATIONS.indexOf(S.client.location) < 0) {
     alert('Pick a Location (Internal, External or Both) on the Job Details page (Client tab, page 2) before saving.'); showTab('client'); showClientPage(2);
     showTab('client');
@@ -5397,9 +5429,7 @@ async function saveQuote(mode) {
   const key = S.saveKey;
   const date = stampNow();
   const payload = { state: S, measureShapes: measureShapes };
-  const btn = document.getElementById(isUpdate ? (currentTab === 'save' ? 'btnUpdate2' : 'btnUpdate') : (currentTab === 'save' ? 'btnSaveNew2' : 'btnSaveNew'));
-  const btnLabel = isUpdate ? '♻️ Update' : '💾 Save New';
-  if (btn) { btn.textContent = '⏳ Saving...'; btn.disabled = true; }
+  const sigNow = quoteSig();
   try {
     if (isUpdate) {
       try { await fetch(SHEET_URL + '?action=delete&key=' + encodeURIComponent(key)); } catch(e) {}
@@ -5407,8 +5437,8 @@ async function saveQuote(mode) {
     const params = new URLSearchParams({ action:'save', key:key, name:name, address:S.client.address, total:total, date:date, ref:S.client.ref, location:S.client.location, payload: JSON.stringify(payload) });
     const res = await fetch(SHEET_URL + '?' + params.toString());
     const data = await res.json();
-    if (data.status === 'saved') sendQuoteMeta();
-    if (data.status === 'saved') alert(isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
+    if (data.status === 'saved') { LAST_SAVED_SIG = sigNow; sendQuoteMeta(); }
+    if (data.status === 'saved') alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
     else throw new Error(data.message || 'Unknown error');
   } catch(e) {
     localStorage.setItem(key, JSON.stringify(payload));
@@ -5417,10 +5447,8 @@ async function saveQuote(mode) {
     const at = saves.findIndex(function(x){ return x.key === key; });
     if (at > -1) saves[at] = row; else saves.push(row);
     localStorage.setItem('poxit_saves', JSON.stringify(saves));
+    LAST_SAVED_SIG = sigNow;
     alert(isUpdate ? '♻️ Updated locally (offline mode)' : '✅ Saved locally (offline mode)');
-  } finally {
-    if (btn) { btn.textContent = btnLabel; btn.disabled = false; }
-    refreshSaveButtons();
   }
 }
 function refreshSaveButtons() {
@@ -5561,6 +5589,7 @@ function applyRestoredPayload(payload) {
     (S.epoxyZones || []).forEach(normalizeEpoxyZone);
     S.sealZones.forEach(function(z){ if (z.regrout === undefined) { z.regrout=false; z.regroutSurface='porcelain'; z.regroutOption='overtop'; z.regroutM2=0; } });
     measureShapes = payload.measureShapes || [];
+    LAST_SAVED_SIG = quoteSig();
   } else if (payload.client) {
     const old = payload;
     S = freshState();
@@ -5601,6 +5630,7 @@ function confirmReset(keepClient) {
   } : null;
   const keptTravel = keep && S.travel ? JSON.parse(JSON.stringify(S.travel)) : null;
   S = freshState();
+  LAST_SAVED_SIG = '';
   if (saved) {
     Object.keys(saved).forEach(function(k){ S.client[k] = saved[k]; });
     if (keptTravel) S.travel = keptTravel;

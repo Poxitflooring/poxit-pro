@@ -125,8 +125,23 @@ setTimeout(async ()=>{try{
  ok(run('S.saveKey')===key1,'Update keeps same save key');
  ok(run("localStorage.getItem('poxit_quote_num')")==='101','Update does not burn a quote number (got '+run("localStorage.getItem('poxit_quote_num')")+')');
  ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===1,'Update overwrites row, no duplicate (got '+run("JSON.parse(localStorage.getItem('poxit_saves')).length")+')');
- // second quote for same client
+ // Save New with nothing changed saves into the same quote (no duplicate)
  await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ ok(run('S.client.ref')===ref1,'unchanged Save New keeps the same ref (got '+run('S.client.ref')+')');
+ ok(run('S.saveKey')===key1,'unchanged Save New keeps the same save key');
+ ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===1,'unchanged Save New makes no duplicate');
+ // double tap while a save is still running: only one save happens
+ await run("S.client.notesDoubleTap='x'; Promise.all([saveQuote('new'), saveQuote('new'), saveQuote('new')])");
+ ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===2,'double tap on Save New makes one quote, not three (got '+run("JSON.parse(localStorage.getItem('poxit_saves')).length")+')');
+ ok(run("localStorage.getItem('poxit_quote_num')")==='102','double tap burns one quote number');
+ run("delete S.client.notesDoubleTap; confirmReset(true); S.client.first='Bob'; S.client.last='Jones';");
+ ok(run("localStorage.getItem('poxit_quote_num')")==='102','reset keeps the counter');
+ run("localStorage.setItem('poxit_quote_num','101'); localStorage.setItem('poxit_saves', JSON.stringify(JSON.parse(localStorage.getItem('poxit_saves')).slice(0,1)));");
+ // a changed quote for the same client is a genuinely new quote
+ run("S.client.first='Bob'; S.client.last='Jones'; S.client.notes='second job';");
+ w.confirm = () => false; // 'already have a quote at this total?' -> save as new anyway
+ await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ w.confirm = () => true;
  ok(run('S.client.ref')!==ref1,'Save New for same client mints a different ref (got '+run('S.client.ref')+')');
  ok(run("localStorage.getItem('poxit_quote_num')")==='102','second Save New increments to 102');
  ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===2,'two separate saved quotes');

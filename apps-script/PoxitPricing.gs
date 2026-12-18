@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 10aad29d9305
+//  Pricing version: f9c51c9935d8
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -2028,6 +2028,15 @@ function quoteSnapshot() {
            client: { name: (c.first + ' ' + c.last).replace(/\s+/g, ' ').trim(), phone: c.phone, email: c.email,
                      address: c.address, suburb: c.suburb, area: c.area } };
 }
+let LAST_SAVED_SIG = '';
+function quoteSig() {
+  try {
+    const c = JSON.parse(JSON.stringify(S));
+    delete c.saveKey;
+    if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
+    return JSON.stringify({ s: c, m: measureShapes || [] });
+  } catch (e) { return ''; }
+}
 function applyRestoredPayload(payload) {
   if (payload.state) {
     S = Object.assign(freshState(), payload.state);
@@ -2068,6 +2077,7 @@ function applyRestoredPayload(payload) {
     (S.epoxyZones || []).forEach(normalizeEpoxyZone);
     S.sealZones.forEach(function(z){ if (z.regrout === undefined) { z.regrout=false; z.regroutSurface='porcelain'; z.regroutOption='overtop'; z.regroutM2=0; } });
     measureShapes = payload.measureShapes || [];
+    LAST_SAVED_SIG = quoteSig();
   } else if (payload.client) {
     const old = payload;
     S = freshState();
@@ -2129,6 +2139,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '10aad29d9305', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'f9c51c9935d8', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
