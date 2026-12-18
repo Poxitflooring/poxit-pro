@@ -472,9 +472,14 @@ function planFor(w, today, settings) {
   // End to end through Apps Script entry points
   const e2e = dailyWorld([{ name: 'Lee Payer', stage: 'Done', keys: 'PXT-1796000001001', phone: '0400 100 100', total: 4400 }],
     [inv('INV-2026-500', 'PXT-1796000001001', 'Final', '10/12/2026', 4400, 4000, false)],
-    [{ title: 'Lee Payer garage', start: '2026-01-05', end: '2026-01-06' }]);
+    [{ title: 'Lee Payer garage', start: '2026-01-05', end: '2026-01-06' }], { CRM_PAYMENTS: 'on' });
   const dry = e2e.run('PXD_dryRun()');
   ok(outboxOf(e2e).length === 0 && e2e.sheets['CRM Sync'].rows.some(r => /would draft/.test(r[1])), 'e2e: PXD_dryRun writes nothing, logs what it would draft (' + JSON.stringify(dry) + ')');
+  const offW = dailyWorld([{ name: 'Lee Payer', stage: 'Done', keys: 'PXT-1796000001001', phone: '0400 100 100', total: 4400 }],
+    [inv('INV-2026-500', 'PXT-1796000001001', 'Final', '10/12/2026', 4400, 4000, false)],
+    [{ title: 'Lee Payer garage', start: '2026-01-05', end: '2026-01-06' }]);
+  const offDry = offW.run('PXD_dryRun()');
+  ok(offDry['Payment reminder'] === 0, 'e2e: payment reminders off by default now that Xero chases payments');
   const msg = e2e.run('PXD_setup()');
   ok(e2e.triggers.filter(t => t.fn === 'PXD_run').length === 1 && /OFF/.test(msg), 'e2e: setup installs one daily trigger and reports follow ups OFF');
   e2e.run('PXD_setup()');
