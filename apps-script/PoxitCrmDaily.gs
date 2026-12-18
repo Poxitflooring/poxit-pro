@@ -98,6 +98,8 @@ function PXD_settings_(props) {
   var n = function (k, d) { var v = Number(props.getProperty(k)); return v > 0 ? v : d; };
   return {
     followUps: String(props.getProperty('CRM_FOLLOWUPS') || 'off').toLowerCase() === 'on',
+    // Payment reminders moved to Xero (Dec 2026). Off unless Script Property CRM_PAYMENTS = on.
+    payments: String(props.getProperty('CRM_PAYMENTS') || 'off').toLowerCase() === 'on',
     payDays: n('CRM_PAY_DAYS', PXD.PAY_DAYS),
     gateDays: n('CRM_GATE_DAYS', PXD.GATE_DAYS),
     calendar: props.getProperty('CRM_CALENDAR') || PXD.CALENDAR
@@ -151,7 +153,7 @@ function PXD_plan_(input) {
 
     /* ---- payment reminders */
     var finals = invs.filter(function (v) { return /final|full payment|progress/i.test(v.type) && !v.paid; });
-    if (finals.length) {
+    if (finals.length && s.payments !== false) {
       var trigger = null, why;
       if (dates.end) {
         trigger = PXD_addDays_(dates.end, payDays);
