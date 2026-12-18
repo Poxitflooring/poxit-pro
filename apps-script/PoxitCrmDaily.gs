@@ -39,6 +39,8 @@ var PXD = {
   CARE_WINDOW: 60,
   FOLLOW_UP_MAX_AGE: 60,
   REPEAT_DAYS: 7,
+  INVOICE_TERMS: 7,
+  PHONE: '0478 495 995',
   EARLY_PAY_MIN: 3000,
   EARLY_PAY_PCT: 3,
   BUSINESS_WORDS: /\b(pty|ltd|inc|club|league|detailing|stone|tiles|constructions?|cafe|diner|gym|solar|kitchen|qld|group|services|homes|builders?|flooring|concrete|pools?|landscaping)\b/i
@@ -136,7 +138,8 @@ function PXD_plan_(input) {
     var invs = [];
     keys.forEach(function (k) { invs = invs.concat(invByKey[k] || []); });
     var dates = PXD_jobDates_(p, input.events || [], today);
-    var base = { pageId: p.id, client: title, sendTo: PXC_phone_(p), first: PXD_firstName_(title), talkOften: PXC_checkbox_(p, 'Talk often') };
+    var base = { pageId: p.id, client: title, sendTo: PXC_phone_(p), first: PXD_firstName_(title), talkOften: PXC_checkbox_(p, 'Talk often'),
+      email: PXC_email_(p), accounts: PXC_prop_(p, 'Accounts email').email || '' };
     var hold = PXC_date_(p, 'Next follow up');
 
     /* ---- payment reminders */
@@ -163,7 +166,8 @@ function PXD_plan_(input) {
         if (hold && hold > today) {
           held.push(title + ': payment reminder held until ' + PXD_nice_(hold) + ' (Next follow up on the row).');
         } else if (canDraft(tag, PXD.REPEAT_DAYS)) {
-          drafts.push(PXD_draft_(base, 'Payment reminder', PXD_payText_(base, finals), why + early + ' ' + tag));
+          if (base.email || base.accounts) drafts.push(PXD_payEmail_(base, finals, today, why + early + ' ' + tag));
+          else drafts.push(PXD_draft_(base, 'Payment reminder', PXD_payText_(base, finals), why + early + ' ' + tag));
         }
       }
     }
@@ -234,6 +238,33 @@ function PXD_plan_(input) {
 function PXD_hi_(b) {
   var hi = 'Hi' + (b.first ? ' ' + b.first : '') + ', ';
   return b.talkOften ? hi : hi + 'Dom here from Poxit Flooring. ';
+}
+
+/**
+ * Payment reminder as an email, to the client with their accounts team copied in when the CRM row
+ * has an Accounts email. Overdue days count from the invoice date plus the invoice's 7 day terms.
+ * Still only a draft: it waits in the Outbox (Status Drafted) until Dom approves it.
+ */
+function PXD_payEmail_(b, finals, today, why) {
+  var oldest = finals.map(function (v) { return v.date; }).filter(Boolean).sort()[0];
+  var over = oldest ? PXD_daysBetween_(PXD_addDays_(oldest, PXD.INVOICE_TERMS), today) : 0;
+  var list = finals.map(function (v) { return 'invoice ' + v.no + ' for ' + PXD_money_(v.due); });
+  var one = finals.length === 1;
+  var to = b.email || b.accounts;
+  var cc = b.email && b.accounts && b.accounts.toLowerCase() !== b.email.toLowerCase() ? b.accounts : '';
+  var hello = 'Hi ' + (b.first || 'there') + (cc ? ' and the accounts team' : '') + ',';
+  var status = over > 0 ? (' as ' + (one ? 'it\'s' : 'they\'re') + ' now ' + over + ' day' + (over === 1 ? '' : 's') + ' overdue')
+                        : (' as ' + (one ? 'it\'s' : 'they\'re') + ' still showing as unpaid');
+  var body = hello + '\n\n' +
+    'Just wanted to check in on ' + PXD_join_(list) + status + ', and ' + (one ? 'it hasn\'t' : 'they haven\'t') + ' come through on our end yet.\n\n' +
+    'The payment details are on the invoice. Could you please let me know when it\'s going out?\n\n' +
+    'Thanks,\nDominic\nPoxit Flooring\n' + PXD.PHONE;
+  var d = PXD_draft_(b, 'Payment reminder', body, why);
+  d.channel = 'Email';
+  d.emailTo = to;
+  d.emailCc = cc;
+  d.subject = (one ? 'Invoice ' + finals[0].no : 'Invoices ' + finals.map(function (v) { return v.no; }).join(', ')) + ', Poxit Flooring';
+  return d;
 }
 
 function PXD_payText_(b, finals) {
@@ -427,7 +458,15 @@ function PXD_writeDraft_(ctx, d, today) {
     'Why flagged': PXC_rt_(d.why),
     'Client': { relation: [{ id: d.pageId }] }
   };
-  if (d.sendTo) props['Send to'] = { phone_number: d.sendTo };
+  if (d.channel === 'Email') {
+    props['Channel'] = { select: { name: 'Email' } };
+    props['Email to'] = { email: d.emailTo };
+    props['Email cc'] = PXC_rt_(d.emailCc || '');
+    props['Subject'] = PXC_rt_(d.subject || '');
+  } else {
+    props['Channel'] = { select: { name: 'Text' } };
+  }
+  if (d.sendTo && d.channel !== 'Email') props['Send to'] = { phone_number: d.sendTo };
   if (d.photo) props['Photo'] = { url: d.photo };
   return PXC_notion_(ctx, 'post', '/pages', { parent: { database_id: PXD.OUTBOX_DB }, properties: props });
 }

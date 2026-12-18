@@ -155,7 +155,8 @@ function clientPage(w, p) {
     'Job date': { date: p.job ? { start: p.job[0], end: p.job[1] || null } : null },
     'Next follow up': { date: p.next ? { start: p.next } : null }, 'Quote sent': { date: p.sent ? { start: p.sent } : null },
     'Care Plan check in': { date: p.care ? { start: p.care } : null }, 'Job type': { multi_select: (p.types || []).map(n => ({ name: n })) },
-    'Photos folder': { url: p.photos || null }, 'Won date': { date: null }, 'First contact': { date: null } };
+    'Photos folder': { url: p.photos || null }, 'Won date': { date: null }, 'First contact': { date: null },
+    'Accounts email': { email: p.accounts || null } };
   return w.notion.addPage(CLIENTS, props);
 }
 const clientsOf = w => Object.values(w.notion.pages).filter(p => p.db === CLIENTS);
@@ -324,6 +325,32 @@ function planFor(w, today, settings) {
   ok(!planFor(pay, '2026-12-10').drafts.some(d => d.client === 'No Date'), 'pay: no job date waits for invoice date + 7 + 3');
   ok(planFor(pay, '2026-12-11').drafts.some(d => d.client === 'No Date'), 'pay: no job date reminder on invoice date + 10');
   ok(!plan.drafts.some(d => /Gone Lost|Quiet Person|Rosemary|Paid Up/.test(d.client)), 'pay: Lost, Do not contact, Rosemary and paid rows never drafted');
+
+  // Email reminders: client with an email gets an email draft, accounts team copied in.
+  const em = dailyWorld([
+    { name: 'Suszie Mail (Kieser)', stage: 'Done', keys: 'PXT-1796000009001', phone: '0400 900 900', email: 'suszie@example.com.au', accounts: 'accounts@example.com.au', job: ['2026-12-03'], total: 1550.04 },
+    { name: 'Only Email', stage: 'Done', keys: 'PXT-1796000009002', email: 'only@example.com', job: ['2026-12-03'], total: 800 }
+  ], [
+    inv('INV-2026-059', 'PXT-1796000009001', 'Final', '4/12/2026', 1550.04, 1550.04, false),
+    inv('INV-2026-060', 'PXT-1796000009002', 'Final', '4/12/2026', 800, 800, false)
+  ]);
+  const ep = planFor(em, '2026-12-19');
+  const ke = ep.drafts.find(d => /Kieser/.test(d.client));
+  ok(!!ke && ke.channel === 'Email', 'email: client with an email gets an email reminder, not a text');
+  ok(ke && ke.emailTo === 'suszie@example.com.au' && ke.emailCc === 'accounts@example.com.au', 'email: to the client, accounts team copied in');
+  ok(ke && /^Hi Suszie and the accounts team,/.test(ke.text), 'email: greets the client and the accounts team');
+  ok(ke && /INV-2026-059 for \$1,550\.04 as it's now 8 days overdue/.test(ke.text), 'email: full invoice number, amount and days overdue (4 Dec + 7 day terms)');
+  ok(ke && /Could you please let me know when it's going out\?/.test(ke.text) && /Thanks,\nDominic\nPoxit Flooring/.test(ke.text), 'email: asks when it is going out and signs off as Dominic');
+  ok(ke && !/bank|BSB|account number/i.test(ke.text), 'email: no bank details in the email');
+  ok(ke && ke.subject === 'Invoice INV-2026-059, Poxit Flooring', 'email: subject names the invoice');
+  ok(ke && !/[‒–—―]/.test(ke.text), 'email: no dashes');
+  const oe = ep.drafts.find(d => d.client === 'Only Email');
+  ok(oe && oe.emailCc === '' && /^Hi Only,/.test(oe.text), 'email: no accounts email, no cc');
+  em.run('PXD_run');
+  ep.drafts.forEach(d => em.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, d, '2026-12-19'));
+  const eo = outboxOf(em).find(p => /Kieser/.test(titleOf ? (p.properties.Message.title[0].plain_text || p.properties.Message.title[0].text.content) : ''));
+  ok(eo && eo.properties.Channel.select.name === 'Email' && eo.properties['Email to'].email === 'suszie@example.com.au' && text(eo, 'Email cc') === 'accounts@example.com.au', 'email: Outbox row has Channel Email, Email to and Email cc');
+  ok(eo && eo.properties.Status.status.name === 'Drafted', 'email: still only a draft, waits for Dom');
 
   // Write drafts, then make sure nothing repeats.
   pay.run('PXD_run'); // load
