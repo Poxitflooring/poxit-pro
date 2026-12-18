@@ -4062,8 +4062,11 @@ function workContractHTML(money, c, sig) {
 //  OFFERS, UPGRADES, DEPOSITS, VARIATIONS AND PAYMENTS
 //  Pure money logic first (the sheet API uses the same code), screen bits after.
 // ===================================================================
+// Commercial jobs show after hours as an option and no referral line; residential the other way round
+function isCommercialJob() { try { return !!(S && S.client && S.client.jobType === 'Commercial'); } catch (e) { return false; } }
 function freshOffers() {
-  return { afterHours:'none', ahOption:'none', referral:true, warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, promo:false, newService:false, showcaseFlake:false, carePlan:'Basic' };
+  const com = isCommercialJob();
+  return { afterHours:'none', ahOption: com ? 'evening' : 'none', referral: !com, warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, promo:false, newService:false, showcaseFlake:false, carePlan:'Basic' };
 }
 function offersState() {
   if (!S.offers || typeof S.offers !== 'object') S.offers = freshOffers();
@@ -4532,7 +4535,7 @@ function setOffer(key, val) {
   calcAll();
   if (key === 'priority' && S.saveKey) syncJobTrack();
 }
-function setJobType(v) { S.client.jobType = v; renderJobType(); renderOffers(); calcAll(); }
+function setJobType(v) { S.client.jobType = v; const o = offersState(); o.referral = v !== 'Commercial'; o.ahOption = v === 'Commercial' ? 'evening' : 'none'; renderJobType(); renderOffers(); calcAll(); }
 function renderJobType() {
   document.querySelectorAll('.jobtype-pill').forEach(function(p){ p.classList.toggle('selected', p.getAttribute('data-v') === (S.client.jobType || 'Domestic')); });
 }
