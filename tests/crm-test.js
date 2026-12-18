@@ -285,7 +285,7 @@ function dailyWorld(pages, invRows, events, props) {
 function planFor(w, today, settings) {
   const invoices = w.run('PXD_invoiceList_')(w.sheets.Invoices.getDataRange().getValues());
   const outbox = outboxOf(w).map(p => ({ why: text(p, 'Why flagged'), status: p.properties.Status.status.name, sendOn: p.properties['Send on'].date.start }));
-  return w.run('PXD_plan_')({ pages: JSON.parse(JSON.stringify(clientsOf(w))), invoices, events: [], outbox, today, settings: Object.assign({ followUps: false, payDays: 3, gateDays: 5 }, settings || {}) });
+  return w.run('PXD_plan_')({ pages: JSON.parse(JSON.stringify(clientsOf(w))), invoices, events: w.__events || [], outbox, today, settings: Object.assign({ followUps: false, payDays: 3, gateDays: 5 }, settings || {}) });
 }
 
 (function dailyTests() {
@@ -352,6 +352,49 @@ function planFor(w, today, settings) {
   ok(eo && eo.properties.Channel.select.name === 'Email' && eo.properties['Email to'].email === 'suszie@example.com.au' && text(eo, 'Email cc') === 'accounts@example.com.au', 'email: Outbox row has Channel Email, Email to and Email cc');
   ok(eo && eo.properties.Status.status.name === 'Drafted', 'email: still only a draft, waits for Dom');
 
+  // Appointment confirmation, reminder, aftercare, site visit, review note
+  const appt = dailyWorld([
+    { name: 'Tess Booked', stage: 'Booked', keys: 'PXT-1796000010001', phone: '0400 300 100', address: '12 Reef Ct', suburb: 'Mermaid Waters', job: ['2026-12-23', '2026-12-24'], types: ['Flake'], contract: true, deposit: true },
+    { name: 'Monty Monday', stage: 'Booked', keys: 'PXT-1796000010002', phone: '0400 300 200', job: ['2026-12-28'], talkOften: true, contract: true, deposit: true },
+    { name: 'Quinn Quoted', stage: 'Quoted', keys: 'PXT-1796000010003', phone: '0400 300 300', job: ['2026-12-23'] },
+    { name: 'Dee Nocontact', stage: 'Booked', keys: 'PXT-1796000010004', phone: '0400 300 400', job: ['2026-12-23'], dnc: true },
+    { name: 'Rosemary Booked', stage: 'Booked', keys: 'PXT-1796000010005', phone: '0400 300 500', job: ['2026-12-23'] },
+    { name: 'Lou Lost', stage: 'Lost', keys: 'PXT-1796000010006', phone: '0400 300 600', job: ['2026-12-23'] },
+    { name: 'Emma Mailonly', stage: 'Booked', keys: 'PXT-1796000010007', email: 'emma@example.com', job: ['2026-12-23'], contract: true, deposit: true },
+    { name: 'Paid Pete', stage: 'Done', keys: 'PXT-1796000010008', phone: '0400 300 800', job: ['2026-12-14'], finalPaid: true },
+    { name: 'Vera Visit', stage: 'Lead', keys: 'PXT-1796000010009', phone: '0400 300 900', address: '5 Sun St' }
+  ], []);
+  appt.__events = [{ title: 'Site visit Vera Visit', start: '2026-12-21', end: '2026-12-21' }];
+  let a1 = planFor(appt, '2026-12-19');
+  const conf = a1.drafts.find(d => d.client === 'Tess Booked' && d.type === 'Appointment confirmation');
+  ok(!!conf && /Just confirming your booking with us for Wednesday 23 December to Thursday 24 December at 12 Reef Ct, Mermaid Waters/.test(conf.text), 'confirm: Booked job ahead gets a confirmation with dates and address');
+  ok(conf && /clear the area/.test(conf.text) && /power and water/.test(conf.text) && /pets and kids/.test(conf.text) && /reply here/.test(conf.text), 'confirm: prep asks and reply if anything changes');
+  ok(conf && /Dom here from Poxit Flooring/.test(conf.text) && !/[\u2012-\u2015-]/.test(conf.text), 'confirm: intro for a new client and no dashes');
+  const mon = a1.drafts.find(d => d.client === 'Monty Monday' && d.type === 'Appointment confirmation');
+  ok(mon && !/Dom here/.test(mon.text), 'confirm: Talk often skips the intro');
+  ok(!a1.drafts.some(d => /Quinn|Dee|Rosemary|Lou/.test(d.client) && /Appointment/.test(d.type)), 'confirm: not for Quoted, Do not contact, Rosemary or Lost rows');
+  const em2 = a1.drafts.find(d => d.client === 'Emma Mailonly' && d.type === 'Appointment confirmation');
+  ok(em2 && em2.channel === 'Email' && em2.emailTo === 'emma@example.com' && /Your Poxit Flooring booking/.test(em2.subject), 'confirm: no mobile but an email goes by email');
+  ok(!a1.drafts.some(d => d.type === 'Appointment reminder'), 'remind: nothing before the day before');
+  appt.run('PXD_run');
+  a1.drafts.forEach(d => appt.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, d, '2026-12-19'));
+  ok(!planFor(appt, '2026-12-20').drafts.some(d => d.type === 'Appointment confirmation'), 'confirm: drafted once, never again for the same start');
+  const r22 = planFor(appt, '2026-12-22').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Appointment reminder');
+  ok(!!r22 && /Quick reminder we're starting tomorrow at 12 Reef Ct/.test(r22.text) && /in the morning/.test(r22.text), 'remind: day before, tomorrow, morning arrival');
+  ok(!planFor(appt, '2026-12-25').drafts.some(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder'), 'remind: Monday start not reminded on Friday');
+  const r26 = planFor(appt, '2026-12-26').drafts.find(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder');
+  ok(!!r26 && /starting Monday 28 December/.test(r26.text), 'remind: Monday start reminded on the Saturday');
+  const after = planFor(appt, '2026-12-24').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Aftercare');
+  ok(!!after && /thanks for having us out\. Your flake floor is all done/.test(after.text) && /24 hours/.test(after.text) && /72 hours/.test(after.text) && /final invoice is on its way/.test(after.text), 'aftercare: last job day thanks, care basics and invoice note');
+  ok(!planFor(appt, '2026-12-23').drafts.some(d => d.client === 'Tess Booked' && d.type === 'Aftercare'), 'aftercare: not before the last day');
+  const n17 = planFor(appt, '2026-12-17');
+  ok(n17.notes.some(n => /Paid Pete: job finished 14 Dec and the final is paid\. Set Review to Approved/.test(n)) && !n17.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request'), 'review note: paid job 3 days on, note for Dom, no draft');
+  ok(!planFor(appt, '2026-12-16').notes.some(n => /Paid Pete: job finished/.test(n)), 'review note: not before 3 days');
+  const vis = a1.drafts.find(d => d.client === 'Vera Visit' && d.type === 'Site visit confirmation');
+  ok(!!vis && /Just confirming I'll come out on Monday 21 December to 5 Sun St to measure up/.test(vis.text), 'visit: calendar site visit within 3 days gets a confirmation');
+  ok(!planFor(appt, '2026-12-17').drafts.some(d => d.type === 'Site visit confirmation'), 'visit: not more than 3 days out');
+  ok(!planFor(appt, '2026-12-20').drafts.some(d => d.type === 'Site visit confirmation'), 'visit: drafted once only');
+
   // Write drafts, then make sure nothing repeats.
   pay.run('PXD_run'); // load
   const ctxToday = '2026-12-13';
@@ -385,13 +428,13 @@ function planFor(w, today, settings) {
   ok(!!both && /signed Work Contract back and the deposit \(\$440\.00\)/.test(both.text), 'gate: 5 days out asks for contract and deposit');
   const con = plan.drafts.find(d => d.client === 'Gate Contract');
   ok(!!con && /signed Work Contract back/.test(con.text) && !/deposit \(/.test(con.text), 'gate: deposit paid, asks only for the contract');
-  ok(!plan.drafts.some(d => d.client === 'Gate Clear'), 'gate: contract and deposit in, nothing drafted');
+  ok(!plan.drafts.some(d => d.client === 'Gate Clear' && d.type === 'Contract and deposit'), 'gate: contract and deposit in, nothing drafted');
   ok(!plan.drafts.some(d => /Rosemary/.test(d.client)), 'gate: never Rosemary');
-  const rev = plan.drafts.find(d => d.client === 'Review Yes');
+  const rev = plan.drafts.find(d => d.client === 'Review Yes' && d.type === 'Review request');
   ok(!!rev && rev.type === 'Review request' && /g\.page\/r\/CeyLbkWqNQ_hEBM\/review/.test(rev.text) && /flake floor/.test(rev.text), 'review: drafted on the completion day for an Approved client with the review link');
   ok(rev && rev.photo === 'https://drive.google.com/folder/x', 'review: photo link from the job card attached');
-  ok(!plan.drafts.some(d => d.client === 'Review Not Asked') && plan.notes.some(n => /Review Not Asked/.test(n)), 'review: not Approved means no draft, just a note for Dom');
-  ok(!planFor(life, '2026-12-15').drafts.some(d => d.client === 'Review Yes'), 'review: not drafted before the job finishes');
+  ok(!plan.drafts.some(d => d.client === 'Review Not Asked' && d.type === 'Review request') && plan.notes.some(n => /Review Not Asked/.test(n)), 'review: not Approved means no draft, just a note for Dom');
+  ok(!planFor(life, '2026-12-15').drafts.some(d => d.client === 'Review Yes' && d.type === 'Review request'), 'review: not drafted before the job finishes');
   const care = plan.drafts.find(d => d.client === 'Care Due');
   ok(!!care && care.type === 'Care Plan check in' && /^Hi Care, It's been 12 months/.test(care.text.replace("Hi Care, it", 'Hi Care, It')), 'care: check in at 12 months; Talk often skips the intro');
   ok(!plan.drafts.some(d => d.client === 'Care Signed'), 'care: already on a Care Plan, nothing drafted');

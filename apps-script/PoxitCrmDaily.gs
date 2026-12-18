@@ -16,6 +16,13 @@
  *  - Contract and deposit check: GATE_DAYS before a booked start when the signed contract or the
  *    deposit is still missing.
  *  - Quote follow ups: built, but OFF until Dom restarts them (Script Property CRM_FOLLOWUPS = on).
+ *  - Appointment confirmation: once per start date, for Booked rows with a start date ahead.
+ *  - Appointment reminder: the day before the start (the Saturday for a Monday start).
+ *  - Aftercare: on the last job day, thanks plus curing basics and that the final invoice is coming.
+ *  - Site visit confirmation: up to 3 days before a calendar event with the client's name and
+ *    "site visit", "measure", "quote visit" or "inspection" in the title (Lead or Quoted rows).
+ *  - Review note (no draft): job finished 3+ days ago, final paid, Review not Approved.
+ *  Rows with no mobile but an email get the email channel instead of a text.
  *
  * Every draft carries a tag in Why flagged, e.g. [auto pay INV-2026-072], so a second run on the
  * same day, or the next day, never drafts the same thing twice.
@@ -172,6 +179,37 @@ function PXD_plan_(input) {
       }
     }
 
+    /* ---- appointment confirmation and day before reminder (Booked jobs with a start date ahead) */
+    var addr = PXD_address_(p);
+    if (stage === 'Booked' && dates.start && today < dates.start) {
+      var atag = '[auto confirm ' + PXD_shortId_(p.id) + ' ' + dates.start + ']';
+      if (canDraft(atag, 0)) {
+        drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Appointment confirmation', PXD_confirmText_(base, dates, addr),
+          'Booked to start ' + PXD_nice_(dates.start) + (dates.source === 'calendar' ? ' (from the calendar).' : ' (from the CRM job date).') + ' ' + atag),
+          'Your Poxit Flooring booking, ' + PXD_dayName_(dates.start)));
+      }
+      var remindOn = PXD_remindDay_(dates.start);
+      if (today >= remindOn) {
+        var mtag = '[auto remind ' + PXD_shortId_(p.id) + ' ' + dates.start + ']';
+        if (canDraft(mtag, 0)) {
+          drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Appointment reminder', PXD_remindText_(base, dates, addr),
+            'Starts ' + PXD_dayName_(dates.start) + ', reminder goes out ' + PXD_nice_(remindOn) + '. ' + mtag),
+            'Reminder: we start ' + PXD_dayName_(dates.start)));
+        }
+      }
+    }
+
+    /* ---- site visit confirmation (calendar event with the client's name and site visit or measure in the title) */
+    if (stage === 'Lead' || stage === 'Quoted') {
+      PXD_siteVisits_(p, input.events || [], today).forEach(function (v) {
+        var vtag = '[auto visit ' + PXD_shortId_(p.id) + ' ' + v.start + ']';
+        if (canDraft(vtag, 0)) {
+          drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Site visit confirmation', PXD_visitText_(base, v.start, addr),
+            'Calendar has "' + v.title + '" on ' + PXD_nice_(v.start) + '. ' + vtag), 'Confirming your site visit, ' + PXD_dayName_(v.start)));
+        }
+      });
+    }
+
     /* ---- contract and deposit check before the start */
     if (dates.start && stage !== 'Done' && today <= dates.start && PXD_daysBetween_(today, dates.start) <= gateDays) {
       var needContract = !PXC_checkbox_(p, 'Contract signed');
@@ -183,6 +221,15 @@ function PXD_plan_(input) {
           drafts.push(PXD_draft_(base, 'Contract and deposit', PXD_gateText_(base, dates.start, needContract, needDeposit, dep),
             'Starts ' + PXD_nice_(dates.start) + ' with no ' + [needContract ? 'signed contract' : '', needDeposit ? 'deposit ticked Paid' : ''].filter(Boolean).join(' and no ') + '. ' + gtag));
         }
+      }
+    }
+
+    /* ---- thank you and aftercare on the last job day */
+    if (dates.end && (stage === 'Booked' || stage === 'Done') && today >= dates.end && PXD_daysBetween_(dates.end, today) <= 1) {
+      var ktag = '[auto aftercare ' + PXD_shortId_(p.id) + ' ' + dates.end + ']';
+      if (canDraft(ktag, 0)) {
+        drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Aftercare', PXD_aftercareText_(base, p),
+          'Job finished ' + PXD_nice_(dates.end) + '. ' + ktag), 'Looking after your new floor'));
       }
     }
 
@@ -200,6 +247,10 @@ function PXD_plan_(input) {
       } else if (!review && dates.end === today) {
         notes.push(title + ' finishes today. Not marked Approved for a review request, so nothing drafted.');
       }
+    }
+    if ((!review || review === 'Not yet') && dates.end && PXC_checkbox_(p, 'Final paid') &&
+        PXD_daysBetween_(dates.end, today) >= 3 && PXD_daysBetween_(dates.end, today) <= 30) {
+      notes.push(title + ': job finished ' + PXD_nice_(dates.end) + ' and the final is paid. Set Review to Approved if you want a review request drafted.');
     }
 
     /* ---- Care Plan check in at 12 months */
@@ -227,7 +278,8 @@ function PXD_plan_(input) {
     if (!d.sendTo) d.why = 'No mobile on file: send by email or add the number before approving. ' + d.why;
   });
   var counts = { drafts: drafts.length, held: held.length, notes: notes.length };
-  ['Payment reminder', 'Contract and deposit', 'Review request', 'Care Plan check in', 'Quote follow up'].forEach(function (t) {
+  ['Payment reminder', 'Contract and deposit', 'Review request', 'Care Plan check in', 'Quote follow up',
+   'Appointment confirmation', 'Appointment reminder', 'Aftercare', 'Site visit confirmation'].forEach(function (t) {
     counts[t] = drafts.filter(function (d) { return d.type === t; }).length;
   });
   return { drafts: drafts, notes: notes, held: held, counts: counts };
@@ -265,6 +317,70 @@ function PXD_payEmail_(b, finals, today, why) {
   d.emailCc = cc;
   d.subject = (one ? 'Invoice ' + finals[0].no : 'Invoices ' + finals.map(function (v) { return v.no; }).join(', ')) + ', Poxit Flooring';
   return d;
+}
+
+/** Use email when the row has no mobile but does have an email. Drafts only; nothing is sent from here. */
+function PXD_viaEmail_(b, d, subject) {
+  if (d.sendTo || !b.email) return d;
+  d.channel = 'Email';
+  d.emailTo = b.email;
+  d.emailCc = '';
+  d.subject = subject;
+  return d;
+}
+
+function PXD_address_(p) {
+  var a = PXC_clean_(PXC_text_(p, 'Job address')), sub = PXC_clean_(PXC_text_(p, 'Suburb'));
+  if (sub && a.toLowerCase().indexOf(sub.toLowerCase()) < 0) a = a ? a + ', ' + sub : sub;
+  return a;
+}
+
+function PXD_when_(dates) {
+  if (!dates.end || dates.end === dates.start) return PXD_dayName_(dates.start);
+  return PXD_dayName_(dates.start) + ' to ' + PXD_dayName_(dates.end);
+}
+
+/** Day before the start; a Monday start is reminded on the Saturday. */
+function PXD_remindDay_(start) {
+  var dow = new Date(PXD_isoToUtc_(start)).getUTCDay();
+  return PXD_addDays_(start, dow === 1 ? -2 : -1);
+}
+
+function PXD_confirmText_(b, dates, addr) {
+  return PXD_clean_(PXD_hi_(b) + 'Just confirming your booking with us for ' + PXD_when_(dates) + (addr ? ' at ' + addr : '') + '. ' +
+    'Before we arrive, can you please clear the area, make sure we\'ve got power and water available, and keep pets and kids off the floor while we work. ' +
+    'If anything changes, just reply here and we\'ll sort it out. Thanks, Dom');
+}
+
+function PXD_remindText_(b, dates, addr) {
+  var day = PXD_daysBetween_(PXD_remindDay_(dates.start), dates.start) === 1 ? 'tomorrow' : PXD_dayName_(dates.start);
+  return PXD_clean_(PXD_hi_(b) + 'Quick reminder we\'re starting ' + day + (addr ? ' at ' + addr : '') + '. We\'ll be there in the morning. ' +
+    'Please have the area cleared, power and water on, and pets and kids kept off the floor. See you then. Thanks, Dom');
+}
+
+function PXD_aftercareText_(b, p) {
+  var what = PXD_jobWords_(p) || 'floor';
+  return PXD_clean_('Hi' + (b.first ? ' ' + b.first : '') + ', thanks for having us out. Your ' + what + ' is all done. ' +
+    'For the next 24 hours keep it to light foot traffic only with clean shoes or socks, and keep it dry. ' +
+    'Give it 72 hours before any cars, heavy furniture or rolling anything across it. ' +
+    'Your final invoice is on its way. Any questions at all, just give me a call. Thanks, Dom');
+}
+
+function PXD_visitText_(b, day, addr) {
+  return PXD_clean_(PXD_hi_(b) + 'Just confirming I\'ll come out on ' + PXD_dayName_(day) + (addr ? ' to ' + addr : '') +
+    ' to measure up and have a look. Let me know if that still works for you. Thanks, Dom');
+}
+
+/** Upcoming calendar events (next 3 days) with the client's name and "site visit", "measure" or "quote" in the title. */
+function PXD_siteVisits_(p, events, today) {
+  var names = PXD_nameTokens_(PXC_title_(p));
+  if (!names.length) return [];
+  return events.filter(function (e) {
+    var t = PXC_normName_(e.title || '');
+    if (!/site visit|measure|quote visit|inspection/.test(t)) return false;
+    if (!names.every(function (n) { return t.indexOf(n) >= 0; })) return false;
+    return e.start > today && PXD_daysBetween_(today, e.start) <= 3;
+  });
 }
 
 function PXD_payText_(b, finals) {
