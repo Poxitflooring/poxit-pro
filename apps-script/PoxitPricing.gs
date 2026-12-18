@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 4e324f6225a0
+//  Pricing version: 226c53f9bd1d
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1546,7 +1546,7 @@ function workContractHTML(money, c, sig) {
     '</div>';
 }
 function freshOffers() {
-  return { afterHours:'none', warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, promo:false, newService:false, showcaseFlake:false, carePlan:'Basic' };
+  return { afterHours:'none', ahOption:'none', referral:true, warranty:'standard', priority:false, bundle:false, careCredit:false, bookNow:false, promo:false, newService:false, showcaseFlake:false, carePlan:'Basic' };
 }
 function offersState() {
   if (!S.offers || typeof S.offers !== 'object') S.offers = freshOffers();
@@ -1768,12 +1768,13 @@ function upgradesDocHTML(m) {
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
     row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
     (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') : '') +
+    (function(){ const ao = (o.afterHours || 'none') === 'none' ? afterHoursInfo(o.ahOption) : null; return ao && m.jobEx > 0 ? row(false, 'After hours works if needed: ' + ao.label + ' (' + ao.pct + '% loading)', '+' + fmt(r2(m.jobEx * ao.pct / 100)) + ' ex GST') : ''; })() +
     (careCreditAmount() > 0 ? row(o.warranty === 'careplan' || !!o.careCredit, 'Poxit Care Plan: scheduled maintenance visits to keep your floor looking brand new' + (warrantyUpgradeOn() && !sealerOnlyQuote() ? ', with the ' + P.warrantyExtYears + ' year warranty included on our top plan' : ''), 'from ' + fmt(careCreditAmount()).replace('.00', '') + ' a visit') : '') +
     '</table>' +
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Ways to save</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
     row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
-    row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') +
+    (o.referral !== false ? row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') : '') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
     (S.accepted && S.accepted.date ? '<p style="font-size:11.5px;color:#333;"><strong>Accepted ' + S.accepted.date + '</strong> (' + (S.accepted.how || 'in person') + '). Warranty: ' + (S.accepted.warranty || warrantyText()) + '.</p>' : '');
@@ -2126,6 +2127,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '4e324f6225a0', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '226c53f9bd1d', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
