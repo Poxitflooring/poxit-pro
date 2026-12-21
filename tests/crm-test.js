@@ -273,7 +273,12 @@ const hasDash = s => /[-‒–—―]/.test(s);
   w.sheets.Invoices = w.sheets.Invoices; // unchanged
   w.run('PXC_syncAll()');
   const syncWrites = w.notion.calls.slice(c2).filter(c => c.method === 'patch' || c.path === '/pages');
-  ok(syncWrites.length === 0, 'backfill + sync: the live sync makes no changes after a backfill');
+  const nonStage = syncWrites.filter(c => Object.keys((c.body || {}).properties || {}).some(k => k !== 'Stage' && k !== 'Job date'));
+  ok(nonStage.length === 0, 'backfill + sync: after a backfill the live sync changes nothing except moving stages (' + syncWrites.length + ' stage moves)');
+  ok(!clientsOf(w).some(x => x.properties.Stage.status.name === 'Done' && (x.properties['Final paid'] || {}).checkbox === true), 'backfill + sync: old Done rows with Final paid ticked become Paid');
+  const c3 = w.notion.calls.length;
+  w.run('PXC_syncAll()');
+  ok(w.notion.calls.slice(c3).filter(c => c.method === 'patch' || c.path === '/pages').length === 0, 'backfill + sync: the next run moves nothing more');
 })();
 
 /* ================================================================== 3. daily Outbox drafts (PoxitCrmDaily.gs) */
@@ -570,6 +575,92 @@ function planFor(w, today, settings) {
   const conv2 = post({ action: 'leadConvert', id: lead.lead.id });
   const cp2 = Object.values(w.notion.pages).find(p => p.id === conv2.job.id);
   ok(cp2.properties['Do not contact'].checkbox === true, 'leads: converting an opted out lead keeps Do not contact');
+})();
+
+/* ================================================================== 6. stages move on their own (22 Dec) */
+(function stageTests() {
+  const w0 = makeWorld({ sheets: { Sheet1: [], Invoices: [INV_HEAD] } });
+  const S = f => w0.run('PXC_stageFor_')(f);
+  ok(S({ stage: 'Lead' }) === 'Lead', 'stage: a lead with nothing else stays a Lead');
+  ok(S({ stage: 'Lead', visit: true }) === 'Site visit', 'stage: a site visit on the calendar > Site visit');
+  ok(S({ stage: 'Site visit', hasQuote: true }) === 'Quoted', 'stage: quote sent > Quoted');
+  ok(S({ stage: 'Quoted', hasQuote: true, depInvoice: true }) === 'Accepted', 'stage: deposit invoice raised > Accepted');
+  ok(S({ stage: 'Accepted', depInvoice: true, depPaid: true }) === 'Accepted', 'stage: deposit paid but no signed contract stays Accepted');
+  ok(S({ stage: 'Accepted', depInvoice: true, contract: true }) === 'Accepted', 'stage: contract signed but deposit unpaid stays Accepted');
+  ok(S({ stage: 'Accepted', depInvoice: true, depPaid: true, contract: true }) === 'Booked', 'stage: contract signed and deposit paid > Booked');
+  ok(S({ stage: 'Booked', depInvoice: true, depPaid: true, contract: true, hasDates: true, jobStarted: false }) === 'Booked', 'stage: booked job that has not started stays Booked');
+  ok(S({ stage: 'Booked', depInvoice: true, depPaid: true, contract: true, hasDates: true, jobStarted: true }) === 'In progress', 'stage: job dates have started > In progress');
+  ok(S({ stage: 'Accepted', depInvoice: true, depPaid: true, hasDates: true, jobStarted: true }) === 'In progress', 'stage: a job that started without the contract back still shows In progress');
+  ok(S({ stage: 'Quoted', hasQuote: true, hasDates: true, jobStarted: true }) === 'Quoted', 'stage: a date alone never moves a quote that was not accepted');
+  ok(S({ stage: 'In progress', depInvoice: true, finals: 1, finalsPaid: false, hasDates: true, jobStarted: true }) === 'Invoiced', 'stage: final invoice raised > Invoiced');
+  ok(S({ stage: 'Invoiced', depInvoice: true, finals: 1, finalsPaid: true, hasDates: true, jobStarted: true }) === 'Paid', 'stage: final invoice paid > Paid');
+  ok(S({ stage: 'Quoted', hasQuote: true, finals: 1, finalsPaid: false }) === 'Invoiced', 'stage: a final invoice with no dates on file > Invoiced');
+  ok(S({ stage: 'Quoted', hasQuote: true, finals: 1, finalsPaid: false, hasDates: true, jobStarted: false }) === 'Accepted', 'stage: an invoice for the whole job before the start date works like a deposit invoice (Accepted)');
+  ok(S({ stage: 'Quoted', hasQuote: true, finals: 1, finalsPaid: true, contract: true, hasDates: true, jobStarted: false }) === 'Booked', 'stage: paid up front with the contract signed, before the start > Booked');
+  ok(S({ stage: 'Paid', hasQuote: true }) === 'Paid' && S({ stage: 'Booked', hasQuote: true }) === 'Booked', 'stage: never moves backwards');
+  ok(S({ stage: 'Done', finalTick: true }) === 'Paid' && S({ stage: 'Done', finals: 1, finalsPaid: true }) === 'Paid', 'stage: old Done with the final paid > Paid');
+  ok(S({ stage: 'Done', finals: 1, finalsPaid: false }) === 'Invoiced', 'stage: old Done with an unpaid final > Invoiced');
+  ok(S({ stage: 'Done' }) === 'Done', 'stage: old Done with nothing to go on is left for Dom');
+  ok(S({ stage: 'Lost', hasQuote: true }) === 'Lost' && S({ stage: 'Lost', depInvoice: true }) === 'Accepted', 'stage: Lost stays Lost unless a deposit invoice is raised');
+  ok(S({ stage: '', hasQuote: true }) === 'Quoted', 'stage: a row with no stage gets one');
+
+  const C = (t, ev, today) => w0.run('PXC_calendarFacts_')(t, ev, today);
+  const evs = [{ title: 'Jonah Bightly - pool area - tinted sealer', start: '2026-12-14', end: '2026-12-16' },
+    { title: 'Devon harish - pool area - tinted sealant', start: '2026-12-21', end: '2026-12-24' },
+    { title: 'Arlo Testoni: site visit, paving', start: '2026-12-17', end: '2026-12-17' },
+    { title: 'Morgan Hale - pool area grind and seal - 143m2', start: '2027-01-04', end: '2027-01-08' },
+    { title: 'Call with Sample marketing', start: '2026-12-19', end: '2026-12-19' }];
+  ok(C('Jonah Brightly', evs, '2026-12-22').jobStart === '2026-12-14', 'calendar: "Jonah Bightly" on the calendar still matches Jonah Brightly');
+  ok(C('Devon Harrish', evs, '2026-12-22').jobStart === '2026-12-21' && C('Devon Harrish', evs, '2026-12-22').jobEnd === '2026-12-24', 'calendar: "Devon harish" matches Devon Harrish, with the job dates');
+  ok(C('Arlo Testoni', evs, '2026-12-22').visit === true && !C('Arlo Testoni', evs, '2026-12-22').jobStart, 'calendar: a site visit is a visit, not a job');
+  ok(C('Morgan Hale', evs, '2026-12-22').jobStart === '2027-01-04', 'calendar: a future job gives its start date');
+  ok(!C('Morgan Bale', evs, '2026-12-22').jobStart && !C('Sample Smith', evs, '2026-12-22').jobStart && !C('Mary Hale', evs, '2026-12-22').jobStart, 'calendar: short surnames must match exactly and the first name must be there');
+  ok(C('Shiny Detailing (Jonah Brightly)', evs, '2026-12-22').jobStart === '2026-12-14', 'calendar: business rows match on the person in brackets');
+
+  // end to end through the 10 minute sync
+  const w = makeWorld({ props: { CRM_SYNC_FROM: '01/12/2026' }, events: evs.concat([{ title: 'Vera Visit quote', start: '2026-12-23', end: '2026-12-23' }]), sheets: { Sheet1: [], Invoices: [INV_HEAD,
+    inv('INV-2026-400', 'PXT-1796100000001', 'Deposit', '1/12/2026', 5000, 500, true),
+    inv('INV-2026-401', 'PXT-1796100000002', 'Deposit', '9/12/2026', 8562, 856, true),
+    inv('INV-2026-402', 'PXT-1796100000003', 'Deposit', '6/12/2026', 14135, 1413, true),
+    inv('INV-2026-403', 'PXT-1796100000004', 'Final', '7/12/2026', 3100, 1550, false),
+    inv('INV-2026-404', 'PXT-1796100000005', 'Final', '13/12/2026', 499, 499, true, true),
+    inv('INV-2026-405', 'PXT-1796100000006', 'Final', '20/12/2026', 1600, 1600, false)] } });
+  w.run('PXC_context_ = (function (orig) { return function () { var c = orig(); c.today = "2026-12-22"; return c; }; })(PXC_context_)');
+  const mk = (name, stage, key, extra) => clientPage(w, Object.assign({ name, stage, keys: key, pdf: 'https://drive.google.com/q', sent: '2026-12-01' }, extra || {}));
+  const jobA = mk('Jonah Brightly', 'Booked', 'PXT-1796100000001', { contract: true, deposit: true });
+  const jobB = mk('Devon Harrish', 'Quoted', 'PXT-1796100000002');
+  const hall = mk('Morgan Hale', 'Quoted', 'PXT-1796100000003', { contract: true });
+  const oldDone = mk('Sandy Sample', 'Done', 'PXT-1796100000004');
+  const vaz = mk('Mick Voided', 'Quoted', 'PXT-1796100000005');
+  const nick = mk('Andy Upfront', 'Quoted', 'PXT-1796100000006', { contract: true, job: ['2026-12-29', '2026-12-30'] });
+  const vera = clientPage(w, { name: 'Vera Visit', stage: 'Lead' });
+  const lost = mk('Larry Lost', 'Lost', 'PXT-1796100000009');
+  const r = w.run('PXC_syncAll()');
+  const st = p => w.notion.pages[p.id].properties.Stage.status.name;
+  ok(st(jobA) === 'In progress', 'sync stages: booked job whose calendar dates started > In progress (calendar name typo and all)');
+  ok(st(jobB) === 'In progress' && w.notion.pages[jobB.id].properties['Job date'].date.start === '2026-12-21', 'sync stages: deposit paid and the job started > In progress, job date filled from the calendar');
+  ok(st(hall) === 'Booked', 'sync stages: contract signed and deposit paid, starting 4 Jan > Booked');
+  ok(st(oldDone) === 'Invoiced', 'sync stages: old Done with an unpaid final > Invoiced');
+  ok(st(vaz) === 'Quoted', 'sync stages: a void invoice moves nothing');
+  ok(st(nick) === 'Accepted', 'sync stages: invoiced up front for a job that starts next week > Accepted until it is paid');
+  ok(st(vera) === 'Site visit', 'sync stages: lead with a visit on the calendar > Site visit');
+  ok(st(lost) === 'Lost', 'sync stages: Lost left alone');
+  ok(r.stages && r.stages.moved === 6, 'sync stages: run reports 6 moves (' + JSON.stringify(r.stages) + ')');
+  const c1 = w.notion.calls.length;
+  const r2 = w.run('PXC_syncAll()');
+  ok(r2.stages.moved === 0 && w.notion.calls.slice(c1).filter(c => c.method === 'patch').length === 0, 'sync stages: second run moves nothing');
+  // the final gets paid, and the up front invoice gets paid
+  w.sheets.Invoices.rows[4][9] = 'TRUE'; w.sheets.Invoices.rows[6][9] = 'TRUE';
+  w.run('PXC_syncAll()');
+  ok(st(oldDone) === 'Paid', 'sync stages: final ticked Paid in the sheet > Paid');
+  ok(st(nick) === 'Booked', 'sync stages: up front invoice paid with the contract signed > Booked');
+  // calendar not authorised: stages still move from invoices and the CRM job date
+  const w2 = makeWorld({ props: { CRM_SYNC_FROM: '01/12/2026' }, sheets: { Sheet1: [], Invoices: [INV_HEAD, inv('INV-2026-500', 'PXT-1796200000001', 'Deposit', '1/12/2026', 5000, 500, true)] } });
+  w2.run('CalendarApp.getCalendarById = function () { throw new Error("You do not have permission to call CalendarApp.getCalendarById"); }');
+  w2.run('PXC_context_ = (function (orig) { return function () { var c = orig(); c.today = "2026-12-22"; return c; }; })(PXC_context_)');
+  const nc = clientPage(w2, { name: 'Nora Nocal', stage: 'Quoted', keys: 'PXT-1796200000001', pdf: 'https://drive.google.com/q', contract: true, job: ['2026-12-20', '2026-12-23'] });
+  const r3 = w2.run('PXC_syncAll()');
+  ok(w2.notion.pages[nc.id].properties.Stage.status.name === 'In progress' && r3.stages.calendar === 'not available', 'sync stages: with no calendar access it still runs, using invoices and the CRM job date');
 })();
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed');

@@ -205,7 +205,14 @@
 (function () {
   'use strict';
 
-  var STAGES = ['Lead', 'Quoted', 'Booked', 'Done', 'Lost'];
+  var STAGES = ['Lead', 'Site visit', 'Quoted', 'Accepted', 'Booked', 'In progress', 'Invoiced', 'Paid', 'Lost'];
+  // Old rows still marked Done keep their own column until the sync has moved them to Invoiced or Paid.
+  function stagesShown() {
+    var list = STAGES.slice();
+    if (state.jobs.some(function (j) { return j.stage === 'Done'; })) list.splice(list.indexOf('Lost'), 0, 'Done');
+    return list;
+  }
+  function isDone(s) { return s === 'Done' || s === 'Invoiced' || s === 'Paid'; }
   var SOURCES = ['Website', 'Google', 'Instagram', 'Facebook', 'Meta ads', 'Referral', 'Repeat client', 'Builder', 'Real estate', 'DA scan', 'Cold outreach', 'Door knock', 'Flyer', 'Other'];
   var LOCATIONS = ['Internal', 'External', 'Both'];
   var JOB_TYPES = ['Epoxy', 'Metallic epoxy', 'Flake', 'Grind and seal', 'Tinted sealer', 'Pressure washing', 'Repairs', 'Line marking', 'Other'];
@@ -339,7 +346,7 @@
     return !l.doNotContact && l.nextFollowUp && l.nextFollowUp.start && l.nextFollowUp.start <= t &&
       ['Converted', 'Not interested', 'Opted out'].indexOf(l.status) < 0;
   }
-  function isOpen(j) { return j.stage === 'Lead' || j.stage === 'Quoted'; }
+  function isOpen(j) { return j.stage === 'Lead' || j.stage === 'Site visit' || j.stage === 'Quoted'; }
 
   /* ---------------------------------------------------------------- flags for Today */
   function flags(j) {
@@ -356,10 +363,10 @@
     }
     // Any stage but Lost: a job can be finished while its row still says Quoted (no signed contract on file).
     if (j.stage !== 'Lost' && j.finalInvoice && !j.finalPaid && !/^void/i.test(j.finalInvoice) &&
-        ((end && end < t) || (!end && j.stage === 'Done'))) {
+        ((end && end < t) || (!end && isDone(j.stage)))) {
       out.push({ k: 'pay', cls: 'bad', txt: (end ? 'Final unpaid since ' + fmtDate(end) : 'Final unpaid') + (j.finalAmount ? ', ' + money(j.finalAmount) : '') });
     }
-    if (start && end && start <= addDays(t, 7) && end >= t && (j.stage === 'Booked' || j.bookingCleared)) {
+    if (start && end && start <= addDays(t, 7) && end >= t && (j.stage === 'Booked' || j.stage === 'In progress' || j.bookingCleared)) {
       out.push({ k: 'onsite', cls: 'ok', txt: (start <= t ? 'On site now' : 'On site ' + fmtDate(start)) });
     }
     if ((j.location === 'External' || j.location === 'Both') && j.weather && start && end >= t) {
@@ -453,7 +460,8 @@
   function renderPipeline() {
     var q = state.q.trim().toLowerCase();
     var counts = {};
-    STAGES.forEach(function (s) { counts[s] = 0; });
+    var shown = stagesShown();
+    shown.forEach(function (s) { counts[s] = 0; });
     state.jobs.forEach(function (j) { counts[j.stage] = (counts[j.stage] || 0) + 1; });
     var list = state.jobs.filter(function (j) {
       if (q) return [j.client, j.suburb, j.phone, j.email, j.quoteRef, j.address].join(' ').toLowerCase().indexOf(q) >= 0;
@@ -465,13 +473,13 @@
       var ka = (a.jobDate && a.jobDate.start) || (a.nextFollowUp && a.nextFollowUp.start) || '9999';
       var kb = (b.jobDate && b.jobDate.start) || (b.nextFollowUp && b.nextFollowUp.start) || '9999';
       if (ka === '9999' && kb === '9999') { var ra = recent(a), rb = recent(b); return ra < rb ? 1 : ra > rb ? -1 : 0; }
-      if (state.stage === 'Done' || state.stage === 'Lost') return kb < ka ? -1 : kb > ka ? 1 : 0;
+      if (isDone(state.stage) || state.stage === 'Lost') return kb < ka ? -1 : kb > ka ? 1 : 0;
       return ka < kb ? -1 : ka > kb ? 1 : 0;
     });
     var total = list.reduce(function (s, j) { return s + (Number(j.totalInc) || 0); }, 0);
     if (state.board && !q) return renderBoard();
     return '<input class="search" id="search" type="search" placeholder="Search name, suburb, phone, quote…" value="' + esc(state.q) + '">' +
-      '<div class="chips">' + STAGES.concat(['All']).map(function (s) {
+      '<div class="chips">' + shown.concat(['All']).map(function (s) {
         return '<button class="chip' + (state.stage === s && !q ? ' on' : '') + '" data-stage="' + s + '">' + s + (s !== 'All' ? ' ' + counts[s] : '') + '</button>';
       }).join('') + (window.matchMedia ? '<button class="chip" data-board="1">Board</button>' : '') + '</div>' +
       '<div class="sub" style="margin:0 2px 8px">' + list.length + ' job' + (list.length === 1 ? '' : 's') + (total ? ' · ' + money(total) + ' inc GST' : '') + '</div>' +
@@ -480,14 +488,14 @@
 
   function renderBoard() {
     function recent(j) { return (j.jobDate && j.jobDate.start) || (j.quoteSent && j.quoteSent.start) || (j.firstContact && j.firstContact.start) || ''; }
-    var cols = STAGES.map(function (s) {
+    var cols = stagesShown().map(function (s) {
       var list = state.jobs.filter(function (j) { return j.stage === s; }).sort(function (a, b) {
         var ra = recent(a), rb = recent(b);
         if (s === 'Booked') return ra < rb ? -1 : ra > rb ? 1 : 0;
         return ra < rb ? 1 : ra > rb ? -1 : 0;
       });
       var tot = list.reduce(function (t, j) { return t + (Number(j.totalInc) || 0); }, 0);
-      var cap = s === 'Done' || s === 'Lost' ? 25 : 60;
+      var cap = isDone(s) || s === 'Lost' ? 25 : 60;
       return '<div><div class="colh">' + s + '<span class="n">' + list.length + (tot ? ' · ' + money(tot) : '') + '</span></div>' +
         list.slice(0, cap).map(function (j) { return card(j, flags(j).filter(function (f) { return f.k !== 'onsite'; })); }).join('') +
         (list.length > cap ? '<div class="more">' + (list.length - cap) + ' more. Use List or search.</div>' : '') + '</div>';
@@ -1045,7 +1053,7 @@
         notes: '', daysOnSite: null, feesEx: null, realCost: 0, wonDate: null, repeatClient: false, bookingCleared: false }, o);
     }
     var jobs = [
-      j({ id: 'demo-done', client: 'Sample Garage Owner', stage: 'Done', suburb: 'Burleigh Heads', jobDate: { start: addDays(t, -4), end: addDays(t, -3) }, contractSigned: true, depositPaid: true, bookingCleared: true,
+      j({ id: 'demo-done', client: 'Sample Garage Owner', stage: 'Paid', suburb: 'Burleigh Heads', jobDate: { start: addDays(t, -4), end: addDays(t, -3) }, contractSigned: true, depositPaid: true, bookingCleared: true,
         depositInvoice: 'INV-2026-990 $500.00 (Paid)', finalInvoice: 'INV-2026-991 $4,000.00 (not paid)', finalAmount: 4000, feesEx: 129.5, daysOnSite: 2, realCost: 1883.38 }),
       j({ id: 'demo-booked', client: 'Sample Patio Client', stage: 'Booked', location: 'External', suburb: 'Mudgeeraba', jobType: ['Tinted sealer'], totalInc: 3135, totalEx: 2850,
         jobDate: { start: addDays(t, 3), end: addDays(t, 4) }, contractSigned: true, depositPaid: true, bookingCleared: true, weather: 'Showers forecast day 1' }),

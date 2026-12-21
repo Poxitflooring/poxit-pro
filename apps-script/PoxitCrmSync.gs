@@ -26,8 +26,12 @@ var CRM = {
   INVOICES: 'Invoices',
   LOG_SHEET: 'CRM Sync',
   NEVER_CONTACT: ['rosemary'],
-  OPEN_STAGES: ['Lead', 'Quoted'],
-  LOCKED_STAGES: ['Booked', 'Done', 'Lost']
+  OPEN_STAGES: ['Lead', 'Site visit', 'Quoted'],
+  LOCKED_STAGES: ['Accepted', 'Booked', 'In progress', 'Invoiced', 'Paid', 'Done', 'Lost'],
+  // The pipeline, in order. Stages move by themselves from what has actually happened (22 Dec).
+  STAGES: ['Lead', 'Site visit', 'Quoted', 'Accepted', 'Booked', 'In progress', 'Invoiced', 'Paid'],
+  CALENDAR: 'dominic@poxitflooring.com.au',
+  VISIT_WORDS: /site (visit|look|meeting)|\bquote\b|\bmeasure/i
 };
 
 /* ------------------------------------------------------------------ entry points */
@@ -39,8 +43,9 @@ function PXC_syncAll() {
     var ctx = PXC_context_();
     var q = PXC_syncQuotes_(ctx);
     var i = PXC_syncInvoices_(ctx);
-    PXC_log_(ctx, 'run', '', 'quotes ' + JSON.stringify(q) + ' | invoices ' + JSON.stringify(i));
-    return { quotes: q, invoices: i };
+    var st = PXC_syncStages_(ctx);
+    PXC_log_(ctx, 'run', '', 'quotes ' + JSON.stringify(q) + ' | invoices ' + JSON.stringify(i) + ' | stages ' + JSON.stringify(st));
+    return { quotes: q, invoices: i, stages: st };
   } finally {
     lock.releaseLock();
   }
@@ -309,6 +314,7 @@ function PXC_syncInvoices_(ctx) {
     });
   });
 
+  ctx._invByKey = byKey;
   var pages = PXC_allPages_(ctx);
   var stats = { rowsChecked: pages.length, updated: 0 };
   pages.forEach(function (p) {
@@ -342,6 +348,150 @@ function PXC_syncInvoices_(ctx) {
     }
   });
   return stats;
+}
+
+/* ------------------------------------------------------------------ stages */
+
+/**
+ * Stages move on their own, from facts only, and only ever forwards:
+ *   quote sent                          -> Quoted
+ *   deposit invoice raised              -> Accepted
+ *   contract signed and deposit paid    -> Booked
+ *   job dates have started (calendar)   -> In progress
+ *   final invoice raised                -> Invoiced
+ *   final invoice paid                  -> Paid
+ * A site visit on the calendar puts a Lead on Site visit. Lost is set by a person (or the
+ * 90 day rule later) and only comes back if a deposit invoice is raised. Old "Done" rows
+ * become Invoiced or Paid once there is a final invoice or the Final paid tick to go by.
+ */
+function PXC_syncStages_(ctx) {
+  var pages = PXC_allPages_(ctx);
+  var byKey = ctx._invByKey || {};
+  var events = PXC_events_(ctx);
+  var today = ctx.today || Utilities.formatDate(new Date(), 'Australia/Brisbane', 'yyyy-MM-dd');
+  var stats = { checked: pages.length, moved: 0, calendar: events === null ? 'not available' : events.length };
+  pages.forEach(function (p) {
+    if (p.archived || p.in_trash) return;
+    var cur = PXC_status_(p, 'Stage');
+    var invs = [];
+    PXC_split_(PXC_text_(p, 'Quote key')).forEach(function (k) { invs = invs.concat(byKey[k] || []); });
+    var deps = invs.filter(function (v) { return /deposit/i.test(v.type); });
+    var finals = invs.filter(function (v) { return /final|full payment/i.test(v.type); });
+    var cal = PXC_calendarFacts_(PXC_title_(p), events || [], today);
+    var jobStart = cal.jobStart || PXC_date_(p, 'Job date');
+    var f = {
+      stage: cur,
+      hasQuote: !!(PXC_url_(p, 'Quote PDF') || PXC_date_(p, 'Quote sent')),
+      visit: cal.visit,
+      depInvoice: deps.length > 0,
+      depPaid: deps.some(function (v) { return v.paid; }) || PXC_checkbox_(p, 'Deposit paid'),
+      contract: PXC_checkbox_(p, 'Contract signed'),
+      finals: finals.length,
+      finalsPaid: finals.length > 0 && finals.every(function (v) { return v.paid; }),
+      finalTick: PXC_checkbox_(p, 'Final paid'),
+      hasDates: !!jobStart,
+      jobStarted: !!jobStart && String(jobStart).slice(0, 10) <= today
+    };
+    var next = PXC_stageFor_(f);
+    if (!next || next === cur) return;
+    var out = { 'Stage': { status: { name: next } } };
+    if (cal.jobStart && !PXC_date_(p, 'Job date')) out['Job date'] = { date: cal.jobEnd && cal.jobEnd !== cal.jobStart ? { start: cal.jobStart, end: cal.jobEnd } : { start: cal.jobStart } };
+    PXC_write_(ctx, 'update', p, out, { key: 'stage ' + (cur || 'none') + ' > ' + next, name: PXC_title_(p) });
+    PXC_applyLocal_(p, out);
+    stats.moved++;
+  });
+  return stats;
+}
+
+function PXC_rank_(stage) {
+  if (stage === 'Done') return CRM.STAGES.indexOf('Invoiced'); // old name for a finished job
+  return CRM.STAGES.indexOf(stage);
+}
+
+/** Pure. f = the facts for one row. Returns the stage it should be on (never earlier than it is now). */
+function PXC_stageFor_(f) {
+  var cur = f.stage || 'Lead';
+  var target = 'Lead';
+  if (f.visit) target = 'Site visit';
+  if (f.hasQuote) target = 'Quoted';
+  // An invoice for the whole job raised before the job starts works like a deposit invoice.
+  var upfront = f.finals > 0 && f.hasDates && !f.jobStarted;
+  if (f.depInvoice || upfront) target = 'Accepted';
+  if (f.contract && (f.depPaid || (upfront && f.finalsPaid))) target = 'Booked';
+  if (f.jobStarted && PXC_rank_(target) >= PXC_rank_('Accepted')) target = 'In progress';
+  if (f.finals > 0 && !upfront) target = f.finalsPaid ? 'Paid' : 'Invoiced';
+
+  if (cur === 'Done') {
+    if (target === 'Paid' || f.finalTick) return 'Paid';
+    return f.finals > 0 ? 'Invoiced' : 'Done';
+  }
+  if (cur === 'Lost') return PXC_rank_(target) >= PXC_rank_('Accepted') ? target : 'Lost';
+  if (PXC_rank_(cur) < 0) return target; // empty or unknown stage
+  return PXC_rank_(target) > PXC_rank_(cur) ? target : cur;
+}
+
+/** Calendar events from the last 4 months to 2 months ahead, or null when the calendar can't be read. */
+function PXC_events_(ctx) {
+  if (ctx.events !== undefined) return ctx.events;
+  try {
+    var cal = CalendarApp.getCalendarById(ctx.props.getProperty('CRM_CALENDAR') || CRM.CALENDAR);
+    if (!cal) return (ctx.events = null);
+    var now = new Date(), tz = 'Australia/Brisbane';
+    ctx.events = cal.getEvents(new Date(now.getTime() - 120 * 86400000), new Date(now.getTime() + 60 * 86400000)).map(function (e) {
+      var all = e.isAllDayEvent();
+      var s = all ? e.getAllDayStartDate() : e.getStartTime();
+      var en = all ? new Date(e.getAllDayEndDate().getTime() - 86400000) : e.getEndTime();
+      return { title: e.getTitle(), start: Utilities.formatDate(s, tz, 'yyyy-MM-dd'), end: Utilities.formatDate(en, tz, 'yyyy-MM-dd') };
+    });
+  } catch (e) {
+    ctx.events = null; // not authorised yet: stages still move from invoices and the CRM job date
+  }
+  return ctx.events;
+}
+
+/** The client's job event (most recent one that has started, else the next one) and whether a site visit is on the calendar. */
+function PXC_calendarFacts_(title, events, today) {
+  var out = { visit: false, jobStart: '', jobEnd: '' };
+  var who = PXC_personTokens_(title);
+  if (!who.length) return out;
+  var jobs = [];
+  events.forEach(function (e) {
+    if (!who.some(function (pair) { return PXC_titleHasName_(e.title, pair); })) return;
+    if (CRM.VISIT_WORDS.test(e.title)) { out.visit = true; return; }
+    if (e.end > e.start || /m2|seal|epoxy|grind|flake|coat|polish|job/i.test(e.title)) jobs.push(e);
+  });
+  if (!jobs.length) return out;
+  jobs.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
+  var started = jobs.filter(function (e) { return e.start <= today; });
+  var pick = started.length ? started[started.length - 1] : jobs[0];
+  out.jobStart = pick.start; out.jobEnd = pick.end || pick.start;
+  return out;
+}
+/** Name pairs to look for: "Jo Smith" gives one, "Acme Gym (Jo Smith)" gives both sides of the brackets. */
+function PXC_personTokens_(title) {
+  var t = String(title || '');
+  var m = t.match(/^(.*?)\s*\((.*?)\)\s*$/);
+  var parts = m ? [m[1], m[2]] : [t];
+  return parts.map(function (x) {
+    var w = PXC_normName_(x).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function (y) { return y.length > 1 && y !== 'and'; });
+    return w.length >= 2 ? [w[0], w[w.length - 1]] : null;
+  }).filter(Boolean);
+}
+/** First name must be in the event title; the surname may be one letter out (a typo on the calendar). */
+function PXC_titleHasName_(eventTitle, who) {
+  var words = PXC_normName_(eventTitle).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.indexOf(who[0]) < 0) return false;
+  return words.some(function (w) { return w === who[1] || (who[1].length >= 5 && PXC_oneOff_(w, who[1])); });
+}
+function PXC_oneOff_(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  var i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
 }
 
 var PXC_MACHINE_INV_ = /^(INV-\d{4}-\d{3} \$\d+\.\d{2} \((Paid[^)]*|not paid)\)(; )?)+$/;

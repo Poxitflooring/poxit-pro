@@ -115,6 +115,10 @@ function PXD_settings_(props) {
  *   outbox:   [{ why, status, sendOn 'yyyy-mm-dd' }]
  * returns { drafts: [...], notes: [...], held: [...], counts }
  */
+// Stage names since 22 Dec: a finished job is Invoiced or Paid (Done on old rows); a locked in job is Booked or In progress.
+function PXD_doneLike_(stage) { return stage === 'Done' || stage === 'Invoiced' || stage === 'Paid'; }
+function PXD_bookedLike_(stage) { return stage === 'Booked' || stage === 'In progress'; }
+
 function PXD_plan_(input) {
   var today = input.today, s = input.settings || {};
   var payDays = s.payDays || PXD.PAY_DAYS, gateDays = s.gateDays || PXD.GATE_DAYS;
@@ -158,7 +162,7 @@ function PXD_plan_(input) {
       if (dates.end) {
         trigger = PXD_addDays_(dates.end, payDays);
         why = 'Final unpaid ' + payDays + ' days after the job\'s last day (' + PXD_nice_(dates.end) + (dates.source === 'calendar' ? ', from the calendar' : ', from the CRM job date') + ').';
-      } else if (stage === 'Done' || stage === 'Booked') {
+      } else if (PXD_doneLike_(stage) || PXD_bookedLike_(stage)) {
         var latest = finals.map(function (v) { return v.date; }).filter(Boolean).sort().pop();
         if (latest) {
           trigger = PXD_addDays_(latest, 7 + payDays);
@@ -202,7 +206,7 @@ function PXD_plan_(input) {
     }
 
     /* ---- site visit confirmation (calendar event with the client's name and site visit or measure in the title) */
-    if (stage === 'Lead' || stage === 'Quoted') {
+    if (stage === 'Lead' || stage === 'Site visit' || stage === 'Quoted') {
       PXD_siteVisits_(p, input.events || [], today).forEach(function (v) {
         var vtag = '[auto visit ' + PXD_shortId_(p.id) + ' ' + v.start + ']';
         if (canDraft(vtag, 0)) {
@@ -213,7 +217,7 @@ function PXD_plan_(input) {
     }
 
     /* ---- contract and deposit check before the start */
-    if (dates.start && stage !== 'Done' && today <= dates.start && PXD_daysBetween_(today, dates.start) <= gateDays) {
+    if (dates.start && !PXD_doneLike_(stage) && today <= dates.start && PXD_daysBetween_(today, dates.start) <= gateDays) {
       var needContract = !PXC_checkbox_(p, 'Contract signed');
       var needDeposit = !PXC_checkbox_(p, 'Deposit paid');
       if (needContract || needDeposit) {
@@ -227,7 +231,7 @@ function PXD_plan_(input) {
     }
 
     /* ---- thank you and aftercare on the last job day */
-    if (dates.end && (stage === 'Booked' || stage === 'Done') && today >= dates.end && PXD_daysBetween_(dates.end, today) <= 1) {
+    if (dates.end && (PXD_bookedLike_(stage) || PXD_doneLike_(stage)) && today >= dates.end && PXD_daysBetween_(dates.end, today) <= 1) {
       var ktag = '[auto aftercare ' + PXD_shortId_(p.id) + ' ' + dates.end + ']';
       if (canDraft(ktag, 0)) {
         drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Aftercare', PXD_aftercareText_(base, p),
@@ -256,7 +260,7 @@ function PXD_plan_(input) {
     }
 
     /* ---- Care Plan check in at 12 months */
-    var careDate = PXC_date_(p, 'Care Plan check in') || (dates.end && (stage === 'Done' || PXC_checkbox_(p, 'Final paid')) ? PXD_addMonths_(dates.end, 12) : '');
+    var careDate = PXC_date_(p, 'Care Plan check in') || (dates.end && (PXD_doneLike_(stage) || PXC_checkbox_(p, 'Final paid')) ? PXD_addMonths_(dates.end, 12) : '');
     if (careDate && !PXC_checkbox_(p, 'Care Plan') && today >= careDate && PXD_daysBetween_(careDate, today) <= PXD.CARE_WINDOW) {
       var ctag = '[auto care ' + PXD_shortId_(p.id) + ' ' + careDate + ']';
       if (canDraft(ctag, 0)) drafts.push(PXD_draft_(base, 'Care Plan check in', PXD_careText_(base, p), '12 months since the job (' + (dates.end ? PXD_nice_(dates.end) : 'see row') + '). ' + ctag));

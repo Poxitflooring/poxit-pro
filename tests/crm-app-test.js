@@ -173,7 +173,7 @@ const section = title => { const h = $$('h2').find(x => x.textContent.indexOf(ti
   $('#backBtn').click(); await tick();
 
   w.__pxcrm.state.board = true; w.__pxcrm.state.q = ''; $$('nav button').find(b => b.dataset.tab === 'pipeline').click(); await tick();
-  ok($$('.board .colh').length === 5 && /Lead/.test($$('.board .colh')[0].textContent), 'pipeline: board view has the five stage columns');
+  ok($$('.board .colh').length === 10 && /Lead/.test($$('.board .colh')[0].textContent) && ['Lead', 'Site visit', 'Quoted', 'Accepted', 'Booked', 'In progress', 'Invoiced', 'Paid', 'Done', 'Lost'].every((n, i) => $$('.board .colh')[i].textContent.indexOf(n) === 0), 'pipeline: board has the nine stages in order, plus Done while old rows still use it (' + $$('.board .colh').map(e => e.textContent).join(' | ') + ')');
   ok(!calls.some(c => /send|delete|invoice|paid/i.test(c.action)), 'never asks to send, delete or change invoices');
 
   ok(errs.length === 0, 'no script errors' + (errs.length ? ': ' + errs.join('; ') : ''));
