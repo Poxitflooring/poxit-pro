@@ -438,6 +438,56 @@ function boot(opts) {
   const t8i = env8.post({ action: 'toolDraft', key: q8.key, kind: 'Invoice', invNo: inv8, subject: 'Invoice ' + inv8 + ' from Poxit Flooring', body: 'Hi Gina, please see attached your invoice.\n\nKind regards,' });
   ok(t8i.status === 'ok' && t8i.invoiceNo === inv8 && t8i.attachment.indexOf(inv8) > -1, 'GMAIL invoice draft attaches that invoice PDF (' + t8i.attachment + ')');
 
+  // ===================== 22 DEC: saveQuote, the tool's one step save that can't make a duplicate =====================
+  const env9 = boot(); env9.run('PXI_setup(); PXA_setup();'); const K9 = env9.props.PXA_API_KEY;
+  const S9 = env9.sheets.Sheet1;
+  const mk9 = (first, area, extra) => JSON.stringify({ state: Object.assign({ client: { first: first, last: 'Saver', address: '1 Dup St', location: 'Internal', ref: '', date: '22/12/2026', valid: '21/01/2027' }, epoxyZones: [{ name: 'Garage', area: area }] }, extra || {}), measureShapes: [] });
+  const sv9 = (key, first, area, more) => env9.post(Object.assign({ action: 'saveQuote', key: key, name: first + ' Saver', address: '1 Dup St', total: area * 90, date: '22/12/2026 7:30 am', ref: '', location: 'Internal', payload: mk9(first, area) }, more || {}));
+  const a9 = sv9('PXT-1900000000001', 'Ann', 40);
+  ok(a9.status === 'ok' && a9.saved === true && a9.created === true && a9.duplicate === false && a9.ref === 'PXT-' + yr + '-001', 'SAVE new quote is saved and given its number by the sheet (' + a9.ref + ')');
+  ok(S9.getLastRow() === 1 && S9.rows[0][0] === 'PXT-1900000000001' && S9.rows[0][1] === 'Ann Saver' && S9.rows[0][3] === 3600 && S9.rows[0][5] === a9.ref && S9.rows[0][8] === 'Internal', 'SAVE row A to F and location written');
+  ok(JSON.parse(S9.rows[0][6]).state.client.ref === a9.ref && JSON.parse(S9.rows[0][6]).state.saveKey === 'PXT-1900000000001', 'SAVE the number and key are written inside the quote data too');
+  // the same request arriving again (retry, double tap, slow signal) changes nothing
+  const a9b = sv9('PXT-1900000000001', 'Ann', 40), a9c = sv9('PXT-1900000000001', 'Ann', 40);
+  ok(S9.getLastRow() === 1 && a9b.ref === a9.ref && a9c.ref === a9.ref && a9b.created === false, 'SAVE the same save sent three times leaves one row and one number');
+  // an update is written over its own row and keeps the other columns
+  S9.getRange(1, 13).setValue('https://drive/link'); S9.getRange(1, 19).setValue('Emailed 22/12');
+  const a9u = sv9('PXT-1900000000001', 'Ann', 55, { ref: 'PXT-' + yr + '-999' });
+  ok(S9.getLastRow() === 1 && S9.rows[0][3] === 4950 && a9u.ref === a9.ref && S9.rows[0][5] === a9.ref, 'SAVE update goes over the same row and keeps the number it was first given');
+  ok(S9.rows[0][12] === 'https://drive/link' && S9.rows[0][18] === 'Emailed 22/12', 'SAVE update keeps the PDF link and emailed columns');
+  // the same content under a new key is the same quote
+  const d9 = sv9('PXT-1900000000002', 'Ann', 55);
+  ok(d9.status === 'ok' && d9.saved === true && d9.duplicate === true && d9.key === 'PXT-1900000000001' && d9.ref === a9.ref && S9.getLastRow() === 1, 'SAVE identical quote under a new key hands back the saved one, no new row');
+  ok(env9.post({ action: 'nextQuoteRef', localLast: 0 }).ref === 'PXT-' + yr + '-002', 'SAVE the refused duplicate burnt no number');
+  // a different quote for the same client is a real second quote with its own number
+  const b9 = sv9('PXT-1900000000003', 'Ann', 70);
+  ok(b9.created === true && b9.ref === 'PXT-' + yr + '-003' && S9.getLastRow() === 2, 'SAVE a different quote for the same client is saved as new (' + b9.ref + ')');
+  // a number already used by another quote is never reused
+  const c9 = sv9('PXT-1900000000004', 'Cal', 30, { ref: a9.ref });
+  ok(c9.created === true && c9.ref !== a9.ref && /^PXT-\d{4}-\d{3}$/.test(c9.ref), 'SAVE a new quote arriving with a used number gets a fresh one (' + c9.ref + ')');
+  const refs9 = S9.rows.map(r => r[5]); ok(new Set(refs9).size === refs9.length, 'SAVE every row has its own number');
+  // an offline number that is free is kept
+  const e9 = sv9('PXT-1900000000005', 'Eve', 20, { ref: 'PXT-' + yr + '-050' });
+  ok(e9.ref === 'PXT-' + yr + '-050', 'SAVE a free number given offline is kept');
+  ok(sv9('PXT-1900000000006', 'Fay', 20).ref === 'PXT-' + yr + '-051', 'SAVE numbering carries on after it');
+  // leftover double rows from the old save are cleaned up on the next save
+  S9.appendRow(S9.rows[0].slice()); S9.appendRow(S9.rows[0].slice());
+  const rows9 = S9.getLastRow();
+  const h9 = sv9('PXT-1900000000001', 'Ann', 56);
+  ok(h9.healed === 2 && S9.getLastRow() === rows9 - 2 && S9.rows.filter(r => r[0] === 'PXT-1900000000001').length === 1, 'SAVE old double rows for a quote are removed when it is next saved');
+  ok(/key/.test(env9.post({ action: 'saveQuote', key: 'nope', payload: mk9('X', 1) }).message) && /quote data/.test(env9.post({ action: 'saveQuote', key: 'PXT-1900000000009', payload: 'not json' }).message), 'SAVE bad key or bad data: clear error, nothing written');
+  ok(sv9('PXT-1900000000007', 'Ann', 56, { allowDuplicate: true }).created === true, 'SAVE allowDuplicate forces a copy when one is really wanted');
+  // quoteMeta still finds the row afterwards
+  ok(env9.post({ action: 'quoteMeta', key: 'PXT-1900000000003', ref: b9.ref, entity: 'Company', location: 'Internal', snapshot: { exGst: 6300, gst: 630, incGst: 6930, lines: [] } }).status === 'ok', 'SAVE quoteMeta lands on the saved row');
+  // the API can't make the same quote twice either
+  const j9 = { action: 'createQuote', key: K9, client: { first: 'Twin', last: 'Test', address: '2 Same St', suburb: 'Upper Coomera', location: 'Internal' }, areas: [{ type: 'epoxy', name: 'Garage', area: 40, system: 'Flake Internal' }] };
+  const t9a = env9.post(j9), n9 = S9.getLastRow(), t9b = env9.post(j9);
+  ok(t9a.status === 'ok' && t9b.status === 'ok' && t9b.duplicate === true && t9b.ref === t9a.ref && t9b.key === t9a.key && S9.getLastRow() === n9, 'API createQuote sent twice gives back the first quote, no second row ' + (t9b.message || ''));
+  const t9c = env9.post(Object.assign({}, j9, { areas: [{ type: 'epoxy', name: 'Garage', area: 41, system: 'Flake Internal' }] }));
+  ok(t9c.status === 'ok' && !t9c.duplicate && t9c.ref !== t9a.ref && S9.getLastRow() === n9 + 1, 'API a changed quote for the same client is still saved as new');
+  ok(env9.post(Object.assign({}, j9, { allowDuplicate: true })).ref !== t9a.ref, 'API allowDuplicate forces a copy');
+  const refs9b = S9.rows.map(r => r[5]); ok(new Set(refs9b).size === refs9b.length, 'SAVE and API together: every quote number is unique');
+
   // ---- no email anywhere except sendDraft
   const allGs = ['PoxitPricing.gs', 'PoxitInvoicing.gs', 'PoxitApi.gs'].map(x => fs.readFileSync(path.join(ROOT, 'apps-script', x), 'utf8')).join('\n');
   ok(!/MailApp\s*\.|sendEmail\s*\(/.test(allGs), 'no MailApp or sendEmail anywhere');

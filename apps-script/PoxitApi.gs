@@ -45,11 +45,12 @@ var PXA = {
   FLOOR_TYPES: { micro: 1, epoxy: 1, tinted: 1, seal: 1, gs: 1, aqua: 1, grind: 1, polished: 1, care: 1, shine: 1, sandtop: 1 }
 };
 
-function PXA_handles_(a) { return a === 'nextQuoteRef' || a === 'getPrices' || a === 'savePrices' || !!PXA.ACTIONS[a]; }
+function PXA_handles_(a) { return a === 'nextQuoteRef' || a === 'saveQuote' || a === 'getPrices' || a === 'savePrices' || !!PXA.ACTIONS[a]; }
 // Called from doPost in PoxitInvoicing.gs. Returns null for actions this file does not handle.
 function PXA_route_(body) {
   var a = body && body.action;
   if (a === 'nextQuoteRef') return PXA_nextQuoteRefLocked_(body);
+  if (a === 'saveQuote') return PXA_saveQuoteLocked_(body);
   if (a === 'getPrices') return { status: 'ok', prices: PXA_prices_() };
   if (a === 'savePrices') return PXA_checkKey_(body) || PXA_savePrices_(body.prices || {});
   if (PXA.ACTIONS[a]) return PXA_checkKey_(body) || PXA_api_(a, body);
@@ -104,12 +105,30 @@ function PXA_createQuote_(b) {
     if (!(st.client.first + st.client.last).trim()) throw new Error('client.first / client.last (or client.name) is required.');
 
     var key = 'PXT-' + Date.now();
+    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
+    // The same quote for the same client is never saved twice: hand back the one already there.
+    if (!b.allowDuplicate) {
+      var lastQ = sh.getLastRow();
+      var valsQ = lastQ > 0 ? sh.getRange(1, 1, lastQ, PXI.Q.PAYLOAD).getValues() : [];
+      var nameQ = PXA_normName_(st.client.first + ' ' + st.client.last);
+      if (valsQ.some(function (v) { return PXA_normName_(v[PXI.Q.NAME - 1]) === nameQ; })) {
+        var probe = JSON.parse(JSON.stringify(st));
+        probe.saveKey = key; PXA_stampDates_(probe);
+        var pre = PXA_price_(probe, [], key, false, true);
+        var sameQ = PXA_findSameQuote_(valsQ, nameQ, pre.totals.exGst, PXA_quoteSig_({ state: pre.state, measureShapes: [] }));
+        if (sameQ) {
+          var have = PXA_getQuote_({ key: sameQ.key });
+          have.duplicate = true; have.row = sameQ.row;
+          have.message = 'This exact quote is already saved as ' + sameQ.ref + ', so no new one was made. Send allowDuplicate: true to force a copy.';
+          return have;
+        }
+      }
+    }
     st.client.ref = PXA_nextQuoteRef_(0).ref;
     st.saveKey = key;
     PXA_stampDates_(st);
     var res = PXA_price_(st, [], key, b.showPrices);
 
-    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
     var row = sh.getLastRow() + 1;
     PXA_writeRow_(sh, row, key, res, b.status || 'Quoted');
     var pdf = b.pdf === false ? null : PXA_savePdf_(res, key, row);
@@ -404,6 +423,90 @@ function PXA_nextQuoteRef_(localLast) {
   var n = Math.max(last, Math.floor(localLast || 0)) + 1;
   props.setProperty(PXA.LAST_QUOTE_PROP, String(n));
   return { number: n, ref: 'PXT-' + year + '-' + ('00' + n).slice(-3) };
+}
+
+// ---------------------------------------------------------------------
+//  Saving from the tool: one locked step that can never make a duplicate
+// ---------------------------------------------------------------------
+//  The tool used to save with a GET that added a row every time it ran, and an Update was a
+//  delete followed by a save. A slow or repeated request (weak signal, a tap while it was still
+//  going, the phone retrying) left two or three rows for one quote. This does the whole save in
+//  one go, under the script lock:
+//    - a key already in the sheet is written over in place (and any extra rows for it removed)
+//    - a new key whose content matches a quote already saved for that client hands back that quote
+//    - a new quote gets its number here, so a number can never be shared or burnt
+function PXA_saveQuoteLocked_(b) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(28000);
+  try { return PXA_saveQuote_(b || {}); }
+  finally { lock.releaseLock(); }
+}
+function PXA_normName_(v) { return String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase(); }
+// What makes two saved quotes "the same quote": everything except its key, number, dates and status.
+function PXA_quoteSig_(payload) {
+  try {
+    var c = JSON.parse(JSON.stringify((payload && payload.state) || {}));
+    delete c.saveKey; delete c.quoteStatus;
+    if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
+    return JSON.stringify({ s: c, m: (payload && payload.measureShapes) || [] });
+  } catch (e) { return ''; }
+}
+function PXA_saveQuote_(b) {
+  var key = String(b.key || '').trim();
+  if (!/^PXT-\d{10,}$/.test(key)) return { status: 'error', message: 'saveQuote needs the quote key.' };
+  var payload;
+  try { payload = typeof b.payload === 'string' ? JSON.parse(b.payload) : b.payload; } catch (e) { payload = null; }
+  if (!payload || !payload.state || !payload.state.client) return { status: 'error', message: 'saveQuote needs the quote data.' };
+  var st = payload.state, c = st.client;
+  var name = String(b.name || ((c.first || '') + ' ' + (c.last || ''))).replace(/\s+/g, ' ').trim() || 'Unnamed Quote';
+  var total = PXI_num_(b.total);
+  var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
+  var last = sh.getLastRow();
+  var vals = last > 0 ? sh.getRange(1, 1, last, PXI.Q.PAYLOAD).getValues() : [];
+  var mine = [];
+  for (var i = 0; i < vals.length; i++) if (String(vals[i][PXI.Q.KEY - 1]).trim() === key) mine.push(i + 1);
+
+  if (!mine.length && !b.allowDuplicate) {
+    var same = PXA_findSameQuote_(vals, name, total, PXA_quoteSig_(payload));
+    if (same) return { status: 'ok', saved: true, duplicate: true, created: false, key: same.key, ref: same.ref, row: same.row, date: same.date };
+  }
+
+  var ref;
+  if (mine.length) {
+    // a saved quote keeps the number it was given
+    ref = String(vals[mine[0] - 1][PXI.Q.REF - 1]).trim() || String(b.ref || c.ref || '').trim();
+  } else {
+    ref = String(b.ref || c.ref || '').trim();
+    var taken = ref && vals.some(function (v) { return String(v[PXI.Q.REF - 1]).trim() === ref; });
+    if (!/^PXT-\d{4}-\d+$/.test(ref) || taken) ref = '';
+  }
+  if (!ref) ref = PXA_nextQuoteRef_(0).ref;
+  c.ref = ref; st.saveKey = key;
+  var text = JSON.stringify({ state: st, measureShapes: payload.measureShapes || [] });
+  if (text.length > 50000) return { status: 'error', message: 'This quote is too big to save in one cell (' + text.length + ' characters). Remove some measure shapes or photos and save again.' };
+  var date = String(b.date || '').trim() || PXA_stamp_();
+  var row = mine.length ? mine[0] : last + 1;
+  sh.getRange(row, 1, 1, PXI.Q.PAYLOAD).setValues([[key, name, String(b.address === undefined ? (c.address || '') : b.address), total, date, ref, text]]);
+  var loc = String(b.location || c.location || '').trim();
+  if (loc) sh.getRange(row, PXI.Q.LOCATION).setValue(loc);
+  // extra rows for this key are leftovers from old double saves: clear them out, bottom first
+  for (var d = mine.length - 1; d >= 1; d--) sh.deleteRow(mine[d]);
+  return { status: 'ok', saved: true, duplicate: false, created: !mine.length, key: key, ref: ref, row: row, date: date, healed: Math.max(0, mine.length - 1) };
+}
+function PXA_findSameQuote_(vals, name, total, sig, exceptKey) {
+  if (!sig) return null;
+  var n = PXA_normName_(name);
+  if (!n || n === 'unnamed quote') return null;
+  for (var i = 0; i < vals.length; i++) {
+    var k = String(vals[i][PXI.Q.KEY - 1]).trim();
+    if (!k || k === exceptKey) continue;
+    if (PXA_normName_(vals[i][PXI.Q.NAME - 1]) !== n) continue;
+    if (Math.abs(PXI_num_(vals[i][PXI.Q.TOTAL - 1]) - total) > 0.011) continue;
+    var p;
+    try { p = JSON.parse(vals[i][PXI.Q.PAYLOAD - 1]); } catch (e) { continue; }
+    if (PXA_quoteSig_(p) === sig) return { key: k, ref: String(vals[i][PXI.Q.REF - 1]).trim(), row: i + 1, date: PXA_cellText_(vals[i][PXI.Q.DATE - 1]) };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------

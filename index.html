@@ -5389,6 +5389,47 @@ async function saveQuote(mode) {
   try { await saveQuoteInner(mode); }
   finally { SAVE_BUSY = false; setSaveButtonsBusy(false); refreshSaveButtons(); }
 }
+// One request does the whole save on the sheet's side: it writes over the quote's own row, hands
+// back a quote that is already saved if this one is identical, and gives a new quote its number.
+// A slow, repeated or retried request can't leave two rows.
+//   { ok:true, key, ref, duplicate }  saved
+//   { legacy:true }                   the sheet's script is an older copy: use the old save
+//   { offline:true }                  no answer (no signal, or it timed out)
+function saveQuoteCentral(body, timeoutMs) {
+  let timer = null, ctl = null;
+  try { ctl = new AbortController(); timer = setTimeout(function(){ ctl.abort(); }, timeoutMs || 45000); } catch(e) {}
+  return Promise.resolve().then(function() {
+    return fetch(SHEET_URL, { method:'POST', body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+  }).then(function(r){ return r.text(); }).then(function(txt) {
+    if (timer) clearTimeout(timer);
+    let j = null;
+    try { j = JSON.parse(txt); } catch(e) {}
+    if (j && j.status === 'ok' && j.saved === true && j.key && j.ref) return { ok:true, key:String(j.key), ref:String(j.ref), duplicate: !!j.duplicate };
+    return { legacy:true, message: (j && j.message) || '' };
+  }, function() { if (timer) clearTimeout(timer); return { offline:true }; });
+}
+function localQuoteRef() {
+  const yr = new Date().getFullYear();
+  let max = parseInt(localStorage.getItem('poxit_quote_num') || '0') || 0;
+  try {
+    JSON.parse(localStorage.getItem('poxit_saves') || '[]').forEach(function(q) {
+      const m = String(q && q.ref || '').match(new RegExp('^PXT-' + yr + '-(\\d+)$'));
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+  } catch(e) {}
+  const n = max + 1;
+  localStorage.setItem('poxit_quote_num', n);
+  return 'PXT-' + yr + '-' + ('00' + n).slice(-3);
+}
+function saveQuoteLocally(key, payload, row, isUpdate, sigNow) {
+  localStorage.setItem(key, JSON.stringify(payload));
+  const saves = JSON.parse(localStorage.getItem('poxit_saves') || '[]');
+  const at = saves.findIndex(function(x){ return x.key === key; });
+  if (at > -1) saves[at] = row; else saves.push(row);
+  localStorage.setItem('poxit_saves', JSON.stringify(saves));
+  LAST_SAVED_SIG = sigNow;
+  alert(isUpdate ? '♻️ Updated locally (offline mode)' : '✅ Saved locally (offline mode)');
+}
 async function saveQuoteInner(mode) {
   mode = mode || 'new';
   syncBoundInputs();
@@ -5405,8 +5446,38 @@ async function saveQuoteInner(mode) {
     return;
   }
   const isUpdate = (mode === 'update' && S.saveKey);
+  const before = { key: S.saveKey, ref: S.client.ref, date: S.client.date, valid: S.client.valid };
+  if (!isUpdate) { S.saveKey = 'PXT-' + Date.now(); S.client.ref = ''; }
+  stampQuoteDates();
+  syncBoundInputs();
+  const name = (S.client.first + ' ' + S.client.last).trim() || 'Unnamed Quote';
+  const total = calcAll();
+  const key = S.saveKey;
+  const date = stampNow();
+  const sigNow = quoteSig();
+
+  // ---- the sheet does the save in one step
+  const central = await saveQuoteCentral({ action:'saveQuote', key:key, name:name, address:S.client.address, total:total, date:date,
+    ref:S.client.ref, location:S.client.location, payload: JSON.stringify({ state: S, measureShapes: measureShapes }) });
+  if (central.ok) {
+    S.saveKey = central.key; S.client.ref = central.ref;
+    LAST_SAVED_SIG = sigNow;
+    try { // keep this phone's fallback counter level with the sheet's
+      const mNum = central.ref.match(new RegExp('^PXT-' + new Date().getFullYear() + '-(\\d+)$'));
+      if (mNum) localStorage.setItem('poxit_quote_num', Math.max(parseInt(mNum[1], 10), parseInt(localStorage.getItem('poxit_quote_num') || '0') || 0));
+    } catch(e) {}
+    if (central.duplicate) {
+      alert('♻️ This exact quote is already saved as ' + central.ref + ', so no duplicate was made. You are now on that saved quote.');
+      return;
+    }
+    sendQuoteMeta();
+    alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
+    return;
+  }
+  // ---- no answer (no signal, or it timed out), or the sheet's script is an older copy.
+  // A new quote is checked against what's already saved, then takes a number.
   if (!isUpdate) {
-    syncBoundInputs();
+    S.saveKey = before.key; S.client.ref = before.ref;
     const dupName = (S.client.first + ' ' + S.client.last).trim();
     const dup = await findDuplicateQuote(dupName, calcAll());
     if (dup) {
@@ -5414,22 +5485,24 @@ async function saveQuoteInner(mode) {
         (dup.ref ? ' (' + dup.ref + ')' : '') + ', saved ' + dup.date + '.\n\n' +
         'OK = open that quote instead, so you can Update it.\nCancel = save this as a new quote anyway.';
       if (confirm(msg)) {
+        S.client.date = before.date; S.client.valid = before.valid;
         closeSaveLoad();
         if (localStorage.getItem(dup.key)) loadQuoteLocal(dup.key); else await loadQuote(dup.key);
         return;
       }
     }
-    S.client.ref = (await nextQuoteRef()).ref;
-    S.saveKey = 'PXT-' + Date.now();
+    S.client.ref = central.offline ? localQuoteRef() : (await nextQuoteRef()).ref;
+    S.saveKey = key;
   }
-  stampQuoteDates();
+  if (central.offline) {
+    // Kept on this phone under the same key, so saving again later goes into the same quote
+    // even if this attempt did reach the sheet.
+    saveQuoteLocally(key, { state: S, measureShapes: measureShapes },
+      { key:key, name:name, address:S.client.address, total:total, date:date, ref:S.client.ref, location:S.client.location }, isUpdate, sigNow);
+    return;
+  }
   syncBoundInputs();
-  const name = (S.client.first + ' ' + S.client.last).trim() || 'Unnamed Quote';
-  const total = calcAll();
-  const key = S.saveKey;
-  const date = stampNow();
   const payload = { state: S, measureShapes: measureShapes };
-  const sigNow = quoteSig();
   try {
     if (isUpdate) {
       try { await fetch(SHEET_URL + '?action=delete&key=' + encodeURIComponent(key)); } catch(e) {}
@@ -5441,14 +5514,7 @@ async function saveQuoteInner(mode) {
     if (data.status === 'saved') alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
     else throw new Error(data.message || 'Unknown error');
   } catch(e) {
-    localStorage.setItem(key, JSON.stringify(payload));
-    const saves = JSON.parse(localStorage.getItem('poxit_saves') || '[]');
-    const row = { key:key, name:name, address:S.client.address, total:total, date:date, ref:S.client.ref, location:S.client.location };
-    const at = saves.findIndex(function(x){ return x.key === key; });
-    if (at > -1) saves[at] = row; else saves.push(row);
-    localStorage.setItem('poxit_saves', JSON.stringify(saves));
-    LAST_SAVED_SIG = sigNow;
-    alert(isUpdate ? '♻️ Updated locally (offline mode)' : '✅ Saved locally (offline mode)');
+    saveQuoteLocally(key, payload, { key:key, name:name, address:S.client.address, total:total, date:date, ref:S.client.ref, location:S.client.location }, isUpdate, sigNow);
   }
 }
 function refreshSaveButtons() {
@@ -5465,6 +5531,16 @@ function renderSaveStatus() {
     ? '<strong>' + (S.client.ref || 'Saved quote') + '</strong> · ' + (name || 'No client name') + '<br>Quote date ' + (S.client.date || '—') + ' · valid until ' + (S.client.valid || '—') + '. Hit ♻️ Update to save changes to this quote.'
     : 'Not saved yet. Hit 💾 Save to give this quote its reference number.';
 }
+// "20/12/2026 5:36 pm", "20/12/2026 17:36" or "20/12/2026" -> a number to sort on (0 if unreadable)
+function saveDateMs(v) {
+  const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]m)?)?/i);
+  if (!m) { const t = Date.parse(v); return isNaN(t) ? 0 : t; }
+  let h = parseInt(m[4] || '0', 10);
+  const ap = (m[6] || '').toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), h, parseInt(m[5] || '0', 10)).getTime();
+}
 async function openSaveLoad() {
   const list = document.getElementById('savedList');
   list.innerHTML = '<div class="text-muted" style="padding:16px 0;font-size:13px;">⏳ Loading quotes...</div>';
@@ -5472,7 +5548,10 @@ async function openSaveLoad() {
   try {
     const res = await fetch(SHEET_URL + '?action=load');
     const data = await res.json();
-    const quotes = (data.quotes || []).filter(function(q){ return q.key && q.name; }).reverse();
+    // newest save first (an update now stays on its own row in the sheet, so sort by its date)
+    const quotes = (data.quotes || []).filter(function(q){ return q.key && q.name; })
+      .map(function(q, i){ return { q:q, i:i, t:saveDateMs(q.date) }; })
+      .sort(function(a, b){ return (b.t - a.t) || (b.i - a.i); }).map(function(x){ return x.q; });
     list.innerHTML = quotes.length === 0
       ? '<div class="text-muted" style="padding:16px 0;font-size:13px;">No saved quotes yet.</div>'
       : quotes.map(function(q) {

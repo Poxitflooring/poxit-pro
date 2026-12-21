@@ -86,6 +86,7 @@ function makeEnv(opts) {
   };
   Sheet.prototype.clear = function () { this.rows = []; return this; };
   Sheet.prototype.setFrozenRows = function (n) { this.frozen = n; };
+  Sheet.prototype.deleteRow = function (r) { this.rows.splice(r - 1, 1); };
   Sheet.prototype.appendRow = function (row) { this.rows[this.getLastRow()] = row.slice(); };
 
   const sheets = {};

@@ -194,6 +194,89 @@ setTimeout(async ()=>{try{
  ok(total()===0,'free zone suburb still charges nothing regardless of days (got '+total()+')');
  ok(run("document.getElementById('travelDays')!==null"),'days on site field present');
 
+ // ===== 22 Dec: one step save on the sheet (no duplicates, the sheet gives the number) =====
+ {
+ const sleepS = ms => new Promise(r => setTimeout(r, ms));
+ run("confirmReset(false); localStorage.clear(); localStorage.setItem('poxit_quote_num','5');");
+ const fetchBefore = w.fetch, alertBefore = w.alert, confirmBefore = w.confirm;
+ const alerts = []; w.alert = m => alerts.push(String(m)); w.confirm = () => false;
+ run(`window.__sv={rows:{},n:300,posts:[],gets:[],mode:'ok',delay:0};
+ window.__svSig=function(b){ var p=JSON.parse(b.payload); var c=JSON.parse(JSON.stringify(p.state)); delete c.saveKey; delete c.client.ref; delete c.client.date; delete c.client.valid; return JSON.stringify(c); };
+ window.fetch=function(u,o){
+   var sv=window.__sv;
+   var txt=function(s){return new Promise(function(res){ setTimeout(function(){ res({text:function(){return Promise.resolve(s);}, json:function(){return Promise.resolve(JSON.parse(s));}}); }, sv.delay); });};
+   if(!o||!o.method||o.method==='GET'){ sv.gets.push(String(u)); if(sv.mode==='old'&&String(u).indexOf('action=save')>=0) return txt(JSON.stringify({status:'saved'})); if(sv.mode==='old'&&String(u).indexOf('action=load')>=0) return txt(JSON.stringify({quotes:[]})); return Promise.reject(new Error('offline')); }
+   var b=JSON.parse(o.body); sv.posts.push(b);
+   if(sv.mode==='down') return Promise.reject(new TypeError('Failed to fetch'));
+   if(sv.mode==='lost'){ if(b.action==='saveQuote'){ sv.rows[b.key]={ref:'PXT-2026-'+(++sv.n),sig:window.__svSig(b)}; } return Promise.reject(new TypeError('Load failed')); }
+   if(sv.mode==='old'){ if(b.action==='nextQuoteRef') return txt(JSON.stringify({status:'ok',number:77,ref:'PXT-2026-077'})); if(b.action==='saveQuote') return txt(JSON.stringify({status:'error',message:'Unknown action'})); return txt(JSON.stringify({status:'ok'})); }
+   if(b.action==='saveQuote'){
+     var sig=window.__svSig(b);
+     if(sv.rows[b.key]){ sv.rows[b.key].sig=sig; return txt(JSON.stringify({status:'ok',saved:true,duplicate:false,created:false,key:b.key,ref:sv.rows[b.key].ref})); }
+     var same=Object.keys(sv.rows).filter(function(k){return sv.rows[k].sig===sig;})[0];
+     if(same) return txt(JSON.stringify({status:'ok',saved:true,duplicate:true,key:same,ref:sv.rows[same].ref}));
+     sv.rows[b.key]={ref:'PXT-2026-'+(++sv.n),sig:sig};
+     return txt(JSON.stringify({status:'ok',saved:true,duplicate:false,created:true,key:b.key,ref:sv.rows[b.key].ref}));
+   }
+   return txt(JSON.stringify({status:'ok'}));
+ };`);
+ const saves = () => run("window.__sv.posts.filter(function(b){return b.action==='saveQuote';}).length");
+ const rowsN = () => run("Object.keys(window.__sv.rows).length");
+ const build = "S.client.first='Sal'; S.client.last='Saver'; S.client.location='Internal'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; S.epoxyZones[0].sys='Flake Internal'; calcAll();";
+ run(build);
+ await run("saveQuote('new')");
+ const k1 = run('S.saveKey'), r1 = run('S.client.ref');
+ run("window.__keep1=JSON.parse(JSON.stringify({state:S,measureShapes:measureShapes}));");
+ ok(saves()===1 && rowsN()===1 && r1==='PXT-2026-301', 'ONE STEP SAVE: one request, the sheet gives the number (got '+r1+')');
+ ok(run("window.__sv.posts[0].ref")==='' && run("window.__sv.gets.length")===0 && run("window.__sv.posts.filter(function(b){return b.action==='nextQuoteRef';}).length")===0, 'no separate number request, no list download and no GET before saving');
+ ok(run("localStorage.getItem('poxit_quote_num')")==='301', 'the phone counter follows the sheet number');
+ ok(alerts.some(a => a.indexOf('PXT-2026-301')>-1), 'the saved message shows the number');
+ ok(run("document.getElementById('btnUpdate').style.display")!=='none', 'Update shows after the save');
+ // slow save, three taps
+ run("window.__sv.delay=120; S.client.notes='changed once';");
+ await run("Promise.all([saveQuote('new'), saveQuote('new'), saveQuote('new')])");
+ const k2 = run('S.saveKey');
+ ok(saves()===2 && rowsN()===2 && k2!==k1, 'slow save tapped three times sends one request and makes one quote (rows '+rowsN()+')');
+ run("window.__sv.delay=0;");
+ // saving again with nothing changed goes into the same quote
+ await run("saveQuote('new')");
+ ok(run('S.saveKey')===k2 && rowsN()===2, 'saving again unchanged stays on the same quote');
+ // the reply is lost (the sheet did save it) and Dom saves again: same key, so no second row
+ run("window.__sv.mode='lost'; S.client.notes='changed twice';");
+ await run("saveQuote('new')");
+ const k3 = run('S.saveKey'), r3local = run('S.client.ref');
+ ok(rowsN()===3 && run("JSON.parse(localStorage.getItem('poxit_saves')).length")===1 && /^PXT-\d{4}-\d+$/.test(r3local), 'a save whose reply is lost is kept on the phone too ('+r3local+')');
+ run("window.__sv.mode='ok';");
+ await run("saveQuote('new')");
+ ok(rowsN()===3 && run('S.saveKey')===k3, 'saving again after a lost reply goes into the same quote: still 3 rows, not 4');
+ ok(run('S.client.ref')===run("window.__sv.rows['"+k3+"'].ref"), 'and the quote takes the number the sheet gave it ('+run('S.client.ref')+')');
+ await run("S.client.notes='changed three times'; saveQuote('update')");
+ ok(rowsN()===3 && run('S.saveKey')===k3 && run("window.__sv.gets.filter(function(u){return u.indexOf('action=delete')>=0;}).length")===0, 'Update is one request with no delete step');
+ // no signal at all, twice, then signal back
+ run("window.__sv.mode='down'; S.client.notes='no signal';");
+ await run("saveQuote('new')"); const k4 = run('S.saveKey');
+ await run("saveQuote('new')");
+ ok(run('S.saveKey')===k4 && rowsN()===3 && run("JSON.parse(localStorage.getItem('poxit_saves')).filter(function(x){return x.key==='"+k4+"';}).length")===1, 'two saves with no signal keep one copy on the phone');
+ run("window.__sv.mode='ok';");
+ await run("saveQuote('update')");
+ ok(rowsN()===4 && !!run("window.__sv.rows['"+k4+"']"), 'once signal is back it saves under the same key');
+ // the tool reopened with the same quote on screen but no memory of having saved it
+ run("confirmReset(false); restoreQuote(window.__keep1); S.saveKey=''; S.client.ref=''; LAST_SAVED_SIG='';");
+ alerts.length = 0;
+ await run("saveQuote('new')");
+ ok(rowsN()===4 && run('S.saveKey')===k1 && run('S.client.ref')===r1, 'the identical quote saved again from a reopened tool is not saved twice: lands on '+r1);
+ ok(alerts.some(a => /already saved/.test(a) && a.indexOf(r1)>-1), 'and says so');
+ // an older copy of the sheet script: falls back to the old save
+ run("confirmReset(false); window.__sv.mode='old'; window.__sv.gets=[]; S.client.first='Old'; S.client.last='Script'; S.client.location='Internal'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=22; calcAll();");
+ await run("saveQuote('new')");
+ ok(run('S.client.ref')==='PXT-2026-077' && run("window.__sv.gets.filter(function(u){return u.indexOf('action=save')>=0;}).length")===1, 'older sheet script: the old save still works (ref '+run('S.client.ref')+')');
+ const oldKey = run('S.saveKey');
+ ok(decodeURIComponent(run("window.__sv.gets.filter(function(u){return u.indexOf('action=save')>=0;})[0]")).indexOf(oldKey)>-1, 'and it saves under the key it first tried with');
+ // saved list order
+ ok(run("saveDateMs('20/12/2026 5:36 pm')")>run("saveDateMs('20/12/2026 10:41')") && run("saveDateMs('21/12/2026')")>run("saveDateMs('20/12/2026 17:36')") && run("saveDateMs('junk')")===0, 'saved list dates sort newest first in every format');
+ w.fetch = fetchBefore; w.alert = alertBefore; w.confirm = confirmBefore;
+ run("confirmReset(false); localStorage.clear();");
+ }
  // ===== duplicate detection + richer save labels =====
  run("confirmReset(false); localStorage.clear(); localStorage.setItem('poxit_quote_num','200');");
  w.fetch = () => Promise.reject(new Error('offline'));
@@ -535,7 +618,7 @@ setTimeout(async ()=>{try{
  }
  run("closeDocOverlay(); window.alert=window.__alo4; confirmReset(false);");
  // ===== Location: Internal / External / Both =====
- run("closeDocOverlay(); window.confirm=function(){return true;}; confirmReset(false); window.__alo6=window.alert; window.__al6=[]; window.alert=function(m){window.__al6.push(m);}; window.confirm=function(){return false;}; window.__fu=[]; window.__fo=window.fetch; window.fetch=function(u){ window.__fu.push(String(u)); return Promise.reject(new Error('offline')); };");
+ run("closeDocOverlay(); window.confirm=function(){return true;}; confirmReset(false); window.__alo6=window.alert; window.__al6=[]; window.alert=function(m){window.__al6.push(m);}; window.confirm=function(){return false;}; window.__fu=[]; window.__fb=[]; window.__fo=window.fetch; window.fetch=function(u,o){ window.__fu.push(String(u)); if(o&&o.body){ try{ window.__fb.push(JSON.parse(o.body)); }catch(e){} } return Promise.reject(new Error('offline')); };");
  ok(run("S.client.location")==='','new quote starts with no location');
  ok(run("[].map.call(document.querySelectorAll('#locationSel option'),function(o){return o.value;}).join(',')")===',Internal,External,Both','Location dropdown offers Internal, External, Both');
  ok(!!run("document.querySelector('#tab-client #locationSel')"),'Location sits on the Client Details card');
@@ -551,18 +634,19 @@ setTimeout(async ()=>{try{
  run("window.__al6=[];");
  await run("saveQuote('new')");
  ok(run("S.saveKey")!=='' && run("window.__al6.join('|')").indexOf('Pick a Location')<0,'saves once a location is picked');
- var saveUrl=run("window.__fu.filter(function(u){return u.indexOf('action=save')>=0;}).pop()||''");
- ok(/[?&]location=External(&|$)/.test(saveUrl),'location sent to the sheet as its own value');
- ok(decodeURIComponent(saveUrl).indexOf('"location":"External"')>=0,'location saved inside the quote data');
+ var saveBody=run("window.__fb.filter(function(b){return b.action==='saveQuote';}).pop()||{}");
+ ok(saveBody.location==='External','location sent to the sheet as its own value');
+ ok(String(saveBody.payload).indexOf('"location":"External"')>=0,'location saved inside the quote data');
+ ok(run("window.__fu.filter(function(u){return u.indexOf('action=save&')>=0||u.indexOf('action=delete')>=0;}).length")===0,'no old style save or delete request is made when the new save is tried');
  var lrow=run("JSON.parse(localStorage.getItem('poxit_saves')).pop()");
  ok(lrow.location==='External','offline save row carries the location');
  // update is also guarded
- run("S.client.location=''; window.__al6=[]; window.__fu=[];");
+ run("S.client.location=''; window.__al6=[]; window.__fu=[]; window.__fb=[];");
  await run("saveQuote('update')");
  ok(run("window.__al6.length")===1 && run("window.__fu.length")===0,'Update is blocked without a location and sends nothing');
  run("S.client.location='Both';");
  await run("saveQuote('update')");
- ok(/[?&]location=Both(&|$)/.test(run("window.__fu.filter(function(u){return u.indexOf('action=save')>=0;}).pop()||''")),'Update saves the changed location');
+ ok(run("(window.__fb.filter(function(b){return b.action==='saveQuote';}).pop()||{}).location")==='Both','Update saves the changed location');
  // round trip, old quotes, junk values
  run("var o9=JSON.parse(JSON.stringify({state:S})); confirmReset(false); restoreQuote(o9);");
  ok(run("S.client.location")==='Both' && run("document.getElementById('locationSel').value")==='Both','location loads back into the quote and the dropdown');
