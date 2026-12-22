@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: be81056c2ca6
+//  Pricing version: 6aa2fa9a3944
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -73,7 +73,7 @@ const PRICE = {
   },
   nswSuburbs: ['Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
                'Tumbulgum','Cudgen','Kingscliff','Murwillumbah','Casuarina','Bogangar','Cabarita Beach','Pottsville'],
-  travelFreeKm: 25, travelRate: 1.75,
+  travelFreeKm: 25, travelRate: 2,
   gs: { 'Premium Grind & Seal':85, 'Elite Grind & Seal':90 },
   // Pressure washing, Standard (chlorine) tier: the whole area drops to this rate once a job is over the threshold
   pwBulk: { over:100, rate:6 },
@@ -153,7 +153,7 @@ const PRICE = {
     removal:    { label:'Old Line Removal (grind off)',      unit:'lm',  Paint:14,  Epoxy:14,  remark:false }
   },
   lmRemark: 0.75, lmMin: 450,
-  waste: { 'Light':0.39, 'Medium':0.86, 'Heavy':1.57 },
+  waste: { 'Light':1, 'Medium':2, 'Heavy':3 },
   wasteRun: 150
 };
 const FINISH_TIERS = ['classic','gold','platinum','blackLabel'];
@@ -299,7 +299,7 @@ function freshState() {
     pwZones: [], pwJob: { tier:'Standard', oil:false, aqua:false },
     pwPlan: { enabled:false, area:0, freq:'Six Monthly', tier:'Standard', reward:true, pay:'Client Chooses', showQuote:false, showInvoice:false },
     lmLines: [], lmJob: { material:'Epoxy', remark:false },
-    waste: { enabled:false, m2:0, tier:'Medium', runFee:true, runs:1 },
+    waste: { enabled:false, m2:0, tier:'Medium', runFee:false, runs:1 },
     demo: { carpet:0, laminate:0, vinyl:0, tile:0, tileMosaic:0, tileDouble:0, clientSkip:false, kitchenArea:0, cabinetryLm:0 },
     pwUpsell: { enabled:false, beds:'3', doubleStorey:false, diffAccess:false },
     roofWash: { enabled:false, beds:'3', doubleStorey:false },
@@ -727,7 +727,7 @@ function applyAutoSite() {
   if (a.travel) S.custom.travelKm = travelBillableAuto();
   if (a.waste) {
     const w = wasteAuto();
-    S.waste.enabled = w.m2 > 0; S.waste.m2 = w.m2; S.waste.tier = w.tier; S.waste.runFee = true; S.waste.runs = w.runs;
+    S.waste.enabled = w.m2 > 0; S.waste.m2 = w.m2; S.waste.tier = w.tier; S.waste.runs = w.runs; S.waste.runFee = false;   // tip run is a manual toggle: waste usually goes out with a later run
   }
 }
 function wasteSections() {
@@ -2175,6 +2175,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'be81056c2ca6', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '6aa2fa9a3944', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

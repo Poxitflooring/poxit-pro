@@ -51,11 +51,11 @@ function boot(opts) {
   ok(r.status === 'ok', 'createQuote works with the key ' + (r.message || ''));
   const yr = new Date().getFullYear();
   ok(r.ref === 'PXT-' + yr + '-001', 'first quote gets ' + r.ref);
-  // epoxy 45 x 90 + premium next-day 30 x 30 + travel Burleigh 3.5km x2 x2 days x 1.75 + waste light 45 x 0.39 + tip run 150
-  ok(close(r.totals.exGst, 4050 + 900 + 24.5 + 17.55 + 150), 'createQuote prices like the tool: ex GST ' + r.totals.exGst);
-  ok(close(r.totals.incGst, (4050 + 900 + 24.5 + 17.55 + 150) * 1.1), 'inc GST ' + r.totals.incGst);
+  // epoxy 45 x 90 + premium next-day 30 x 30 + travel Burleigh 3.5km x2 x2 days x $2 + waste light 45 x $1 (tip run off by default)
+  ok(close(r.totals.exGst, 4050 + 900 + 28 + 45), 'createQuote prices like the tool: ex GST ' + r.totals.exGst);
+  ok(close(r.totals.incGst, (4050 + 900 + 28 + 45) * 1.1), 'inc GST ' + r.totals.incGst);
   ok(r.days === 2, 'days on site auto = 2');
-  ok(r.lines.map(l => l.key).join(',') === 'epoxy-0,seal-0,waste,wasteRun,travel', 'lines: ' + r.lines.map(l => l.key).join(','));
+  ok(r.lines.map(l => l.key).join(',') === 'epoxy-0,seal-0,waste,travel', 'lines: ' + r.lines.map(l => l.key).join(','));
   const row = env.sheets.Sheet1.rows[0];
   ok(row[0] === r.key && row[1] === 'Jane Citizen' && row[2] === '12 Wave St' && row[5] === r.ref, 'sheet row A to F written (key, name, address, ref)');
   ok(/^\d{2}\/\d{2}\/\d{4} \d{1,2}:\d{2} (am|pm)$/.test(row[4]), 'save date in the tool\'s format: ' + row[4]);
@@ -87,14 +87,14 @@ function boot(opts) {
   // ---- getQuoteByRef / listQuotes
   const g1 = env.post({ action: 'getQuoteByRef', key: KEY, ref: r.ref });
   ok(g1.status === 'ok' && g1.key === r.key && g1.link === r.link && g1.fileId === r.fileId && close(g1.totals.incGst, r.totals.incGst), 'getQuoteByRef returns totals, link and file ID');
-  ok(g1.lines && g1.lines.length === 5 && g1.quoteStatus === 'Quoted', 'getQuoteByRef includes the lines and status');
+  ok(g1.lines && g1.lines.length === 4 && g1.quoteStatus === 'Quoted', 'getQuoteByRef includes the lines and status');
   ok(/No saved quote/.test(env.post({ action: 'getQuoteByRef', key: KEY, ref: 'PXT-1999-999' }).message), 'unknown ref explains itself');
   const r2 = env.post({ action: 'createQuote', key: KEY, client: { name: 'Toowoomba Grain Co', address: '5 Rail St', location: 'External', entity: 'Company' },
     areas: [{ type: 'gs', name: 'Shed', area: 120 }], travel: { place: 'Toowoomba', km: 160 } });
   ok(r2.status === 'ok' && r2.ref === 'PXT-' + yr + '-002', 'second quote ' + r2.ref + ' ' + (r2.message || ''));
   const tr = r2.lines.find(l => l.key === 'travel');
   // 120m² grind & seal = 3 days (2 + 1), billable 135km x 2 x 3 x 1.75
-  ok(r2.days === 3 && tr && close(tr.amount, 135 * 2 * 3 * 1.75) && tr.desc.indexOf('Toowoomba') === 0, 'custom location travel: Toowoomba 160km, 3 days = ' + (tr && tr.amount));
+  ok(r2.days === 3 && tr && close(tr.amount, 135 * 2 * 3 * 2) && tr.desc.indexOf('Toowoomba') === 0, 'custom location travel: Toowoomba 160km, 3 days = ' + (tr && tr.amount));
   ok(env.files[r2.fileId].name === r2.ref + ' - Toowoomba Grain Co - Grind and Seal Shed - 5 Rail St, Toowoomba.pdf', 'custom location in the file name');
   let L = env.post({ action: 'listQuotes', key: KEY });
   ok(L.count === 2 && L.quotes[0].ref === r2.ref, 'listQuotes newest first');
@@ -108,7 +108,7 @@ function boot(opts) {
   // ---- updateQuote: change a line, recalc, same row, same file as a new version
   const filesBefore = Object.keys(env.files).length;
   const u = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, set: { 'epoxyZones.0.area': 50 }, status: 'Accepted' });
-  ok(u.status === 'ok' && close(u.totals.exGst, 50 * 90 + 900 + 24.5 + 50 * 0.39 + 150), 'updateQuote recalculates (epoxy 50m², waste follows) ' + u.totals.exGst);
+  ok(u.status === 'ok' && close(u.totals.exGst, 50 * 90 + 900 + 28 + 50 * 1), 'updateQuote recalculates (epoxy 50m², waste follows) ' + u.totals.exGst);
   ok(env.sheets.Sheet1.getLastRow() === 2 && env.sheets.Sheet1.rows[0][0] === r.key, 'update stays on the same row (no duplicate)');
   ok(u.fileId === r.fileId && env.files[r.fileId].versions === 2 && Object.keys(env.files).length === filesBefore, 'same Drive file updated as a new version, no duplicate');
   ok(close(env.sheets.Sheet1.rows[0][9], u.totals.exGst) && env.sheets.Sheet1.rows[0][17] === 'Accepted' && JSON.parse(env.sheets.Sheet1.rows[0][6]).state.quoteStatus === 'Accepted', 'new totals and status on the row');
@@ -161,7 +161,7 @@ function boot(opts) {
   env.run('PXA_processApiRequests()');
   const q2 = api.rows[1];
   ok(q2[2] === 'Done' && /^PXT-\d{4}-\d{3}$/.test(q2[3]) && /^PXT-\d+$/.test(q2[4]) && q2[7] && /drive\.google\.com/.test(q2[8]), 'queue createQuote → Done with ref, key, file ID and link');
-  ok(close(q2[5], 30 * 90 + 30 * 0.39 + 150) && close(q2[6], q2[5] * 1.1), 'queue totals ex and inc GST ' + q2[5]);
+  ok(close(q2[5], 30 * 90 + 30 * 1) && close(q2[6], q2[5] * 1.1), 'queue totals ex and inc GST ' + q2[5]);
   ok(api.rows[2][2] === 'Done' && api.rows[2][8] === r.link, 'queue getQuoteByRef → link');
   ok(api.rows[3][2] === 'Error' && api.rows[3][10], 'bad JSON → Error with a message');
   ok(api.rows[4][2] === 'Error' && /location/.test(api.rows[4][10]), 'missing location → Error: ' + api.rows[4][10]);
