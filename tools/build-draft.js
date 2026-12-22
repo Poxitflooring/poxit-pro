@@ -7,7 +7,8 @@ let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const head = '<script>window.PX = { DB_NAME: "poxit-photos-draft", DRAFT: true };</script>';
 const guard = `<script id="pxDraftGuard">
 (function () {
-  const off = function (what) { return function () { alert('Draft preview: ' + what + ' is switched off here. The measure tools, site photos and floor preview all work. Use the normal Poxit Pro for real quotes.'); return Promise.resolve(null); }; };
+  const say = function (t) { if (window.PX && PX.toast) PX.toast(t); else try { alert(t); } catch (e) {} };
+  const off = function (what) { return function () { say('Draft preview: ' + what + ' is off here. Use the normal Poxit Pro for real quotes.'); return Promise.resolve(null); }; };
   saveQuote = off('saving'); makeInvoice = off('invoicing'); bookIt = off('booking'); makeSignLink = off('signing links');
   if (typeof sendToGmail === 'function') sendToGmail = off('Gmail');
   if (typeof deleteQuote === 'function') deleteQuote = off('deleting');
