@@ -929,8 +929,8 @@ setTimeout(async ()=>{try{
  run("addCustomLine(); setCustomLine(0,'desc','Site induction'); setCustomLine(0,'note','Half day, two staff'); setCustomLine(0,'qty','2'); setCustomLine(0,'unit','hr'); setCustomLine(0,'rate','95');");
  ok(run("S.custom.items[0].price")===190 && Math.abs(run("calcAll()")-3490)<0.001,'add a custom line with qty × rate');
  run("generatePDF();"); var ed=run("window.__doc");
- ok(ed.indexOf('<span class="zone-cat">Garage floor, full flake system</span>')>=0 && ed.indexOf('Grind, prime, flake, two topcoats')>=0 && ed.indexOf('40 m² @ $82.50/m²')>=0 && ed.indexOf('$3,300.00')>=0,'PDF shows the edited line exactly');
- ok(ed.indexOf('<span class="zone-cat">Site induction</span>')>=0 && ed.indexOf('Half day, two staff')>=0 && ed.indexOf('2 hr @ $95.00/hr')>=0 && ed.indexOf('$190.00')>=0,'PDF shows the custom line exactly');
+ ok(ed.indexOf('<span class="zone-cat">Garage floor, full flake system</span>')>=0 && ed.indexOf('Grind, prime, flake, two topcoats')>=0 && ed.indexOf('40 m²')>=0 && ed.indexOf('@ $82.50')<0 && ed.indexOf('$3,300.00')>=0,'PDF shows the edited line (quantity, no rate)');
+ ok(ed.indexOf('<span class="zone-cat">Site induction</span>')>=0 && ed.indexOf('Half day, two staff')>=0 && ed.indexOf('2 hr')>=0 && ed.indexOf('$95.00/hr')<0 && ed.indexOf('$190.00')>=0,'PDF shows the custom line (quantity, no rate)');
  ok(ed.indexOf('Crack Repair')<0,'PDF leaves out the deleted line');
  ok(ed.indexOf('Quote Total (Inc GST)</td><td class="price-col">$3,839.00')>=0,'PDF totals match the edits (3,300 + 190 = 3,490 + GST)');
  await run("makeInvoice('deposit')"); ok(run("window.__doc").indexOf('Garage floor, full flake system')>=0 && run("window.__doc").indexOf('Crack Repair')<0,'invoice uses the edited lines too');
@@ -1611,5 +1611,29 @@ setTimeout(async ()=>{try{
  ok(run("zoneTier(S.epoxyZones[0])")==='gold','TIER finishes show on metallic');
  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf("setTier(0,'blackLabel')")>-1,'TIER picker shows on metallic');
  run("confirmReset(false);");
+
+ // ===================== 22 DEC: client documents show quantities and totals only =====================
+ run("confirmReset(false); S.client.first='Ted'; S.client.suburb='Palm Beach'; S.client.location='Internal'; S.services.grind=true; addZone('grind'); S.grindZones[0].area=250.15; S.grindZones[0].type='Medium Grind'; S.grindZones[0].name='Level 1'; S.services.gs=true; addZone('gs'); S.gsZones[0].area=40; S.custom.travelKm=6.8; S.custom.travelDays=4; S.waste.enabled=true; S.waste.m2=250.15; S.waste.tier='Medium'; S.waste.runFee=true; S.waste.runs=1; S.custom.items=[{desc:'Soft cut and tile lift',qty:4,unit:'lm',rate:25,price:100,note:'Cut at $8/lm, (charged $25 per lm)'}]; calcAll();");
+ var rawSecs=run("JSON.stringify(buildSections().map(function(x){return [x.key, effSub(x)];}))");
+ var exBefore=run("quoteMoney().totalEx");
+ var qd=run("quoteDocHtml()"), body=qd.slice(qd.indexOf('SCOPE OF WORK')>-1?qd.indexOf('SCOPE OF WORK'):0);
+ var scope=body.split('CONTRACT PRICE')[0];
+ ok(scope.indexOf('@ $')<0,'CLIENT DOC no "@ $rate" on the quote');
+ ok(!/\$[\d,.]+\s*\/\s*(m²|lm|km|run)/.test(scope),'CLIENT DOC no $/m², $/lm, $/km or $/run on the quote');
+ ok(!/(Light|Medium|Heavy) Grind|Light Surface Prep/i.test(scope),'CLIENT DOC no grind level on the quote');
+ var trRow=(scope.match(/Travel<\/span>[\s\S]*?<\/tr>/)||[''])[0]; ok(trRow && scope.indexOf('return trip')<0 && !/\d+(\.\d+)?km/.test(scope) && !/day/i.test(trRow),'CLIENT DOC travel shows no km or days');
+ ok(/Travel<\/span><span class="zone-name"> — Palm Beach/.test(scope),'CLIENT DOC travel line reads Travel — Palm Beach');
+ ok(scope.indexOf('250.15m²')>-1 && scope.indexOf('4 lm')>-1,'CLIENT DOC quantities stay on the quote');
+ ok(run("quoteMoney().totalEx")===exBefore && run("JSON.stringify(buildSections().map(function(x){return [x.key, effSub(x)];}))")===rawSecs,'CLIENT DOC prices and totals unchanged');
+ ok(run("buildSections().filter(function(x){return x.key==='travel';})[0].desc").indexOf('km')>-1,'CLIENT DOC the tool itself still shows the travel workings');
+ run("S.lineEdits={grind:{name:'Concrete Grinding: Level 1 floor grind back',desc:'Medium grind',qty:250.15,unit:'m²',rate:55}}; calcAll();");
+ var qd2=run("quoteDocHtml()").split('CONTRACT PRICE')[0];
+ ok(qd2.indexOf('@ $55')<0 && qd2.indexOf('250.15 m²')>-1 && !/Medium grind/i.test(qd2),'CLIENT DOC an edited line keeps its quantity, drops its rate and grind level');
+ var inv=run("invoiceDocHtml('deposit','INV-2026-099',{ledger:[],amount:500}).html");
+ ok(inv.indexOf('@ $')<0 && !/\$[\d,.]+\s*\/\s*(m²|lm|km|run)/.test(inv) && !/(Light|Medium|Heavy) Grind/i.test(inv) && inv.indexOf('return trip')<0,'CLIENT DOC invoice follows the same rule');
+ var snap=run("JSON.stringify(quoteSnapshot().lines)");
+ ok(snap.indexOf('@ $')<0 && snap.indexOf('return trip')<0 && !/Medium grind/i.test(snap),'CLIENT DOC invoice snapshot for the sheet follows the same rule');
+ ok(run("clientDocText('First 30m² @ $8/m² · AquaSeal ($10/m²)')")==='First 30m² · AquaSeal' && run("clientDocText('Seal · 12m² (min charge $450)')")==='Seal · 12m² (min charge $450)','CLIENT DOC text cleaner keeps minimums, drops rates');
+ run("S.lineEdits={}; S.custom.items=[]; confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

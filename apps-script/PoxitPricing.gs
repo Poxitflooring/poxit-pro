@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: f9c51c9935d8
+//  Pricing version: f3386cb43e26
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1065,7 +1065,7 @@ function buildSectionsRaw() {
     const tCost = tKm * PRICE.travelRate;
     const tr = S.travel || {};
     const where = tr.mode === 'custom' ? ((tr.place || 'Custom location') + ' — ' + (parseFloat(tr.km) || 0) + 'km one way, ') : (S.client.suburb ? S.client.suburb + ' — ' : '');
-    sections.push({ key:'travel', category:'🚗 Travel', zoneName:'', desc:where + S.custom.travelKm + 'km each way beyond ' + PRICE.travelFreeKm + 'km free zone, return trip x ' + tDays + ' day' + (tDays>1?'s':'') + ' = ' + tKm.toFixed(1) + 'km @ $' + PRICE.travelRate + '/km', addons:[], subtotal:tCost });
+    sections.push({ key:'travel', category:'🚗 Travel', zoneName:'', place:(tr.mode === 'custom' ? (tr.place || '') : (S.client.suburb || '')), desc:where + S.custom.travelKm + 'km each way beyond ' + PRICE.travelFreeKm + 'km free zone, return trip x ' + tDays + ' day' + (tDays>1?'s':'') + ' = ' + tKm.toFixed(1) + 'km @ $' + PRICE.travelRate + '/km', addons:[], subtotal:tCost });
   }
 
   (function(){
@@ -1246,6 +1246,37 @@ function lineQtyText(qty, unit, rate) {
   if (qty === null || qty === undefined) return '';
   return qty + (unit ? ' ' + unit : '') + (rate !== null && rate !== undefined ? ' @ ' + fmt(rate) + (unit ? '/' + unit : '') : '');
 }
+const GRIND_LEVEL_RE = /\b(?:Light Surface Prep|Heavy Grind\s*\/\s*Levelling|(?:Light|Medium|Heavy)\s+Grind(?:ing)?)\b/gi;
+const RATE_UNIT = '(?:m²|m2|sqm|lm|km|m|run|runs|hr|hour|L|litre|kg|each|ea|day|visit|bag|kit|tile)';
+const RATE_PAREN_RE = new RegExp('\\s*\\(\\s*\\+?\\$[\\d,]+(?:\\.\\d+)?\\s*(?:\\/|per\\s+)\\s*' + RATE_UNIT + '(?![A-Za-z])[^)]*\\)', 'gi');
+const RATE_AT_RE = /\s*@\s*\+?\$[\d,]+(?:\.\d+)?(?:\s*(?:\/|per\s+)\s*[A-Za-z²³0-9]+)?/gi;
+const RATE_BARE_RE = new RegExp('\\s*\\+?\\$[\\d,]+(?:\\.\\d+)?\\s*(?:\\/|per\\s+)\\s*' + RATE_UNIT + '(?![A-Za-z])', 'gi');
+function clientDocText(s) {
+  if (s === null || s === undefined || s === '') return s;
+  let t = String(s).replace(RATE_PAREN_RE, '').replace(RATE_AT_RE, '').replace(RATE_BARE_RE, '').replace(GRIND_LEVEL_RE, 'Concrete grinding');
+  // tidy separators left behind by anything removed
+  t = t.replace(/(\s*[·—–-]\s*)+$/g, '').replace(/^(\s*[·—–-]\s*)+/g, '').replace(/\s*·\s*(?:·\s*)+/g, ' · ').replace(/\(\s*\)/g, '').replace(/[ \t]{2,}/g, ' ');
+  return t.trim();
+}
+function clientQtyText(qty, unit) { return (qty === null || qty === undefined) ? '' : qty + (unit ? ' ' + unit : ''); }
+function clientSection(sec) {
+  const x = Object.assign({}, sec);
+  x.category = clientDocText(sec.category);
+  x.zoneName = clientDocText(sec.zoneName);
+  x.desc = clientDocText(sec.desc);
+  x.qtyText = sec.qtyText ? ((sec.qty !== null && sec.qty !== undefined) ? clientQtyText(sec.qty, sec.unit) : clientDocText(sec.qtyText)) : '';
+  x.addons = (sec.addons || []).map(function(a){ return Object.assign({}, a, { label: clientDocText(a.label) }); });
+  // a grind level swapped out can leave the description just repeating the line name
+  if (/^concrete grinding$/i.test(x.desc || '') && /grind/i.test(String(x.category) + ' ' + String(x.zoneName))) x.desc = '';
+  if (sec.key === 'travel') {
+    const named = sec.edited && S.lineEdits && S.lineEdits.travel && S.lineEdits.travel.name !== undefined;
+    x.zoneName = named ? '' : clientDocText(sec.place || '');
+    x.desc = ''; x.qtyText = '';
+  } else if (sec.key === 'waste') {
+    x.desc = x.desc.replace(/^Concrete grinding\s*·\s*/i, '');
+  }
+  return x;
+}
 function applyLineEdits(sections) {
   const E = S.lineEdits || {};
   const out = [];
@@ -1268,9 +1299,9 @@ function applyLineEdits(sections) {
 function customRowsHTML() {
   return S.custom.items.map(function(ci) {
     if (!ci.price) return '';
-    const qt = lineQtyText(leNum(ci.qty), ci.unit, leNum(ci.rate));
-    return '<tr class="zone-row"><td><span class="zone-cat">' + (ci.desc || 'Custom Item') + '</span>' +
-      (ci.note ? '<br><span class="zone-desc">' + String(ci.note).replace(/\n/g, '<br>') + '</span>' : '') +
+    const qt = clientQtyText(leNum(ci.qty), ci.unit);
+    return '<tr class="zone-row"><td><span class="zone-cat">' + (clientDocText(ci.desc) || 'Custom Item') + '</span>' +
+      (ci.note ? '<br><span class="zone-desc">' + clientDocText(String(ci.note)).replace(/\n/g, '<br>') + '</span>' : '') +
       (qt ? '<br><span class="zone-desc">' + qt + '</span>' : '') +
       '</td><td class="price-col zone-price">' + fmt(ci.price) + '</td></tr>';
   }).join('');
@@ -1401,7 +1432,8 @@ function docFooter() {
   return '<div class="doc-footer"><span>' + E.legalName + '</span> · <span>ABN ' + E.abn + '</span>' + (E.acn ? ' · <span>ACN ' + E.acn + '</span>' : '') + ' · <span>' + E.office + '</span> · <span>' + E.phone + '</span> · <span>' + E.email + '</span> · <span>' + E.web + '</span></div>';
 }
 function scopeRowsHTML(sections, withPrices) {
-  return sections.map(function(sec) {
+  return sections.map(function(raw) {
+    const sec = clientSection(raw);
     const addonRows = sec.addons.map(function(a) {
       return withPrices
         ? '<tr class="addon-row"><td class="addon-label">↳ ' + a.label + '</td><td class="addon-price price-col">' + fmt(a.price) + '</td></tr>'
@@ -1413,7 +1445,7 @@ function scopeRowsHTML(sections, withPrices) {
       (sec.finish ? '<br><span class="zone-desc" style="font-style:normal;color:#333;"><strong>' + sec.finish.name + ' finish:</strong> ' + sec.finish.desc + '</span>' : '') +
       (sec.qtyText ? '<br><span class="zone-desc">' + sec.qtyText + '</span>' : '') +
       (sec.warranty ? '<br><span class="zone-desc" style="font-style:normal;color:#0a8f8a;">' + sec.warranty + '</span>' : '') + '</td>' +
-      '<td class="price-col zone-price">' + fmt(effSub(sec)) + '</td></tr>' + addonRows;
+      '<td class="price-col zone-price">' + fmt(effSub(raw)) + '</td></tr>' + addonRows;
   }).join('<tr class="spacer-row"><td colspan="2"></td></tr>');
 }
 function quoteDocHtml() {
@@ -1877,7 +1909,7 @@ function invoiceDocHtml(stage, invNo, opts) {
   rows += offerRowsHTML(m);
   const vars = variationList().filter(function(v){ return v.approved; });
   vars.forEach(function(v) {
-    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(lineName).join(', ') + (v.discountEx ? ' (on site add-on, ' + PRICE.offers.onsitePct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
+    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(function(x){ return lineName(clientSection(x)); }).join(', ') + (v.discountEx ? ' (on site add-on, ' + PRICE.offers.onsitePct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
@@ -2010,12 +2042,13 @@ function quoteSnapshot() {
   const money = quoteMoney();
   const sections = money.sections, adjustment = money.adjustment;
   const total = money.totalEx;
-  const lines = sections.map(function(sec) {
+  const lines = sections.map(function(raw) {
+    const sec = clientSection(raw);
     return { category: cleanSnapText(sec.category), zoneName: cleanSnapText(sec.zoneName), desc: cleanSnapText(sec.desc),
-             amount: r2(effSub(sec)), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
+             amount: r2(effSub(raw)), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
   });
   S.custom.items.forEach(function(ci) {
-    if (ci.price) lines.push({ category: cleanSnapText(ci.desc) || 'Custom Item', zoneName:'', desc: cleanSnapText([ci.note, lineQtyText(leNum(ci.qty), ci.unit, leNum(ci.rate))].filter(Boolean).join(' · ')), amount: r2(ci.price), addons: [] });
+    if (ci.price) lines.push({ category: cleanSnapText(clientDocText(ci.desc)) || 'Custom Item', zoneName:'', desc: cleanSnapText([clientDocText(ci.note), clientQtyText(leNum(ci.qty), ci.unit)].filter(Boolean).join(' · ')), amount: r2(ci.price), addons: [] });
   });
   const so = spallingOptions();
   const options = so ? so.options.map(function(x){ return { option: x.n, name: x.name, exGst: r2(x.price), quoteIncGst: r2(x.totals.incGst), inTotal: x.n === so.include }; }) : [];
@@ -2139,6 +2172,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'f9c51c9935d8', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'f3386cb43e26', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
