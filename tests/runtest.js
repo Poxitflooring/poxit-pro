@@ -1294,7 +1294,7 @@ setTimeout(async ()=>{try{
    ok(dom ? /QBCC/.test(cd) : !/QBCC/.test(cd),'TERMS '+jt+' custom deposit QBCC wording only on domestic');
    var pr=terms('progress',2000,[{invNo:'INV-2026-090',type:'Deposit',amount:1000,paid:true}]); TERMS[jt+' progress']=pr;
    ok(pr.indexOf('Progress payment of $2,000.00 is due now. The balance of '+run("fmt(r2("+tot+"-1000-2000))")+' is due within 7 days of practical completion.')>-1 && !/QBCC|deposit/i.test(pr),'TERMS '+jt+' progress: amount now, balance within 7 days of practical completion');
-   ok(Object.keys(TERMS).filter(function(k){return k.indexOf(jt)===0;}).every(function(k){ return /^All quotes are valid for 14 days from the date of issue\. /.test(TERMS[k]); }),'TERMS '+jt+' quote validity sentence unchanged');
+   ok(Object.keys(TERMS).filter(function(k){return k.indexOf(jt)===0;}).every(function(k){ return /^All quotes are valid for 30 days from the date of issue\. /.test(TERMS[k]); }),'TERMS '+jt+' quote validity sentence unchanged');
    ok(Object.keys(TERMS).every(function(k){ return !/[‐-―]| - /.test(TERMS[k]); }),'TERMS '+jt+' no hyphens or dashes');
  });
  run("setJobType('Domestic'); calcAll();");
@@ -1347,7 +1347,7 @@ setTimeout(async ()=>{try{
  // the quote: no contract, deposit shown
  setInc('Domestic',15000); run("S.client.addendum=true; S.client.businessName='Test Pty Ltd'; S.client.abn='12 345 678 901'; generatePDF();"); var qd=run("window.__doc");
  ok(qd.indexOf('WORK CONTRACT')<0 && qd.indexOf('sig-box')<0 && qd.indexOf('Governing Law')<0,'QUOTE has no Work Contract or signature page');
- ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>14 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
+ ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>30 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
  SAMPLES.quoteRow=qd.match(/<tr class="total-dep">[\s\S]*?<\/tr>/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  SAMPLES.quoteTerms=qd.match(/Payment Terms<\/span><\/div><p[^>]*>([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g,'');
  run("closeDocOverlay();");
@@ -1647,5 +1647,7 @@ setTimeout(async ()=>{try{
  ok(snap.indexOf('@ $')<0 && snap.indexOf('return trip')<0 && !/Medium grind/i.test(snap),'CLIENT DOC invoice snapshot for the sheet follows the same rule');
  ok(run("clientDocText('First 30m² @ $8/m² · AquaSeal ($10/m²)')")==='First 30m² · AquaSeal' && run("clientDocText('Seal · 12m² (min charge $450)')")==='Seal · 12m² (min charge $450)','CLIENT DOC text cleaner keeps minimums, drops rates');
  run("S.lineEdits={}; S.custom.items=[]; confirmReset(false);");
+ run("confirmReset(false);"); var vq=run("quoteDocHtml()");
+ ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price.')>-1,'VALIDITY quote and contract both say 30 days, with the 14 day price lock');
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
