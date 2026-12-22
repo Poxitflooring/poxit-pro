@@ -1649,5 +1649,11 @@ setTimeout(async ()=>{try{
  run("S.lineEdits={}; S.custom.items=[]; confirmReset(false);");
  run("confirmReset(false);"); var vq=run("quoteDocHtml()");
  ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price.')>-1,'VALIDITY quote and contract both say 30 days, with the 14 day price lock');
+ // flake colour name and more suburbs (23 Dec)
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; S.epoxyZones[0].colour='Grey Granite'; showTab('services'); renderDetails(); calcAll();");
+ ok(run("document.querySelector('[data-bind=\"epoxyZones.0.colour\"]')")!==null && run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour: Grey Granite')>-1 && run("quoteDocHtml()").indexOf('Colour: Grey Granite')>-1,'FLAKE colour name box on the epoxy area and printed on the quote');
+ run("S.epoxyZones[0].colour=''; calcAll();"); ok(run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour:')<0,'FLAKE no colour line when left blank');
+ ok(run("PRICE.suburbKm['Thornlands']")>30 && run("PRICE.suburbKm['Cedar Creek']")>0 && run("suburbBillableKm('Brisbane City')")>20,'SUBURBS more Logan, Redlands, Brisbane south and hinterland suburbs');
+ run("S.client.suburb='Uki'"); ok(run("isNswJob()")===true,'SUBURBS Uki flagged as an NSW job'); run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

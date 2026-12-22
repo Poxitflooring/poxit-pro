@@ -616,9 +616,11 @@ const PRICE = {
     // Tweed (NSW)
     'Tweed Heads West':40.9, 'Bilambil':42.4, 'Tweed Heads South':43.1, 'Banora Point':44.4, 'Fingal Head':45.3,
     'Terranora':45.3, 'Chinderah':47.3, 'Tumbulgum':47.8, 'Cudgen':50.3, 'Kingscliff':50.7, 'Murwillumbah':51.3,
-    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9
+    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9,
+    // More suburbs (added 23 Dec 2026, approximate straight line km from Upper Coomera)
+    'Cedar Creek':10.3, 'Eagle Heights':10.3, 'North Tamborine':11.9, 'Gilberton':16.1, 'Belivah':16.3, 'Bahrs Scrub':18.8, 'Buccan':19.8, 'Mundoolun':22.3, 'Logan Reserve':25.4, 'Chambers Flat':25.5, 'Waterford West':25.6, 'Crestmead':29.3, 'Heritage Park':31.2, 'Austinville':31.4, 'Woodridge':32.6, 'Regents Park':33.3, 'Sheldon':33.4, 'Boronia Heights':34.0, 'Thornlands':34.4, 'Hillcrest':35.0, 'Greenbank':35.1, 'Calamvale':37.4, 'Eight Mile Plains':37.9, 'Alexandra Hills':38.8, 'Natural Bridge':39.1, 'Ormiston':40.0, 'Sunnybank':40.0, 'Mount Gravatt':42.7, 'Birkdale':42.8, 'Wellington Point':43.5, 'Carindale':45.2, 'Brisbane City':52.1, 'Tyalgum':54.3, 'Ipswich':60.0, 'Uki':60.3, 'Hastings Point':60.7, 'Boonah':61.8,
   },
-  nswSuburbs: ['Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
+  nswSuburbs: ['Hastings Point','Uki','Tyalgum','Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
                'Tumbulgum','Cudgen','Kingscliff','Murwillumbah','Casuarina','Bogangar','Cabarita Beach','Pottsville'],
   travelFreeKm: 25, travelRate: 2,
   gs: { 'Premium Grind & Seal':85, 'Elite Grind & Seal':90 },
@@ -1245,6 +1247,7 @@ function epoxySection() {
       '<div class="field"><label>Zone Name</label><input type="text" data-bind="epoxyZones.' + i + '.name" placeholder="e.g. Garage Floor"></div>' +
       '<div class="field"><label>System Type</label>' + pills(Object.keys(PRICE.epoxy), z.sys, 'setEZ_sys', i) + '</div>' +
       (!noFlakeSys(z.sys) ? '<div class="field"><label>Flake Range</label>' + pills(Object.keys(PRICE.flakeUp), z.flake, 'setEZ_flake', i) + '</div>' : '') +
+      '<div class="field"><label>' + (noFlakeSys(z.sys) ? 'Colour Name' : 'Flake Colour / Blend Name') + '</label><input type="text" data-bind="epoxyZones.' + i + '.colour" placeholder="' + (noFlakeSys(z.sys) ? 'e.g. Ocean Blue' : 'e.g. Grey Granite') + '"></div>' +
       '<div class="field"><label>Concrete Condition</label>' + pills(Object.keys(PRICE.conc), z.conc, 'setEZ_conc', i) + '</div>' +
       '<div class="field"><label>Existing Coating / Surface <span style="font-weight:400;opacity:.7;">(pick all that apply)</span></label><div class="radio-group">' + Object.keys(PRICE.coat).map(function(o) {
         const on = o === 'None' ? !coatList(z).length : hasCoat(z, o);
@@ -2599,6 +2602,7 @@ function buildSectionsRaw() {
     if (!z.area && !wallM2(z) && !epoxyHasExtras(z)) return;
     let desc = z.sys;
     if (!noFlakeSys(z.sys) && z.flake !== 'Standard') desc += ' — ' + z.flake;
+    if (z.colour && String(z.colour).trim()) desc += ' · Colour: ' + String(z.colour).trim();
     if (!z.area && !wallM2(z)) desc = 'Edges and add ons';
     else desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + (z.sys === 'Microcement' ? '' : ' · Diamond Grind Included');
     const t = zoneTier(z);
