@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: be81056c2ca6
+//  Pricing version: 41f749d87c54
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -69,11 +69,13 @@ const PRICE = {
     // Tweed (NSW)
     'Tweed Heads West':40.9, 'Bilambil':42.4, 'Tweed Heads South':43.1, 'Banora Point':44.4, 'Fingal Head':45.3,
     'Terranora':45.3, 'Chinderah':47.3, 'Tumbulgum':47.8, 'Cudgen':50.3, 'Kingscliff':50.7, 'Murwillumbah':51.3,
-    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9
+    'Casuarina':54.4, 'Bogangar':56.8, 'Cabarita Beach':57.5, 'Pottsville':62.9,
+    // More suburbs (added 23 Dec 2026, approximate straight line km from Upper Coomera)
+    'Cedar Creek':10.3, 'Eagle Heights':10.3, 'North Tamborine':11.9, 'Gilberton':16.1, 'Belivah':16.3, 'Bahrs Scrub':18.8, 'Buccan':19.8, 'Mundoolun':22.3, 'Logan Reserve':25.4, 'Chambers Flat':25.5, 'Waterford West':25.6, 'Crestmead':29.3, 'Heritage Park':31.2, 'Austinville':31.4, 'Woodridge':32.6, 'Regents Park':33.3, 'Sheldon':33.4, 'Boronia Heights':34.0, 'Thornlands':34.4, 'Hillcrest':35.0, 'Greenbank':35.1, 'Calamvale':37.4, 'Eight Mile Plains':37.9, 'Alexandra Hills':38.8, 'Natural Bridge':39.1, 'Ormiston':40.0, 'Sunnybank':40.0, 'Mount Gravatt':42.7, 'Birkdale':42.8, 'Wellington Point':43.5, 'Carindale':45.2, 'Brisbane City':52.1, 'Tyalgum':54.3, 'Ipswich':60.0, 'Uki':60.3, 'Hastings Point':60.7, 'Boonah':61.8,
   },
-  nswSuburbs: ['Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
+  nswSuburbs: ['Hastings Point','Uki','Tyalgum','Tweed Heads','Tweed Heads West','Bilambil','Tweed Heads South','Banora Point','Fingal Head','Terranora','Chinderah',
                'Tumbulgum','Cudgen','Kingscliff','Murwillumbah','Casuarina','Bogangar','Cabarita Beach','Pottsville'],
-  travelFreeKm: 25, travelRate: 1.75,
+  travelFreeKm: 25, travelRate: 2,
   gs: { 'Premium Grind & Seal':85, 'Elite Grind & Seal':90 },
   // Pressure washing, Standard (chlorine) tier: the whole area drops to this rate once a job is over the threshold
   pwBulk: { over:100, rate:6 },
@@ -153,7 +155,7 @@ const PRICE = {
     removal:    { label:'Old Line Removal (grind off)',      unit:'lm',  Paint:14,  Epoxy:14,  remark:false }
   },
   lmRemark: 0.75, lmMin: 450,
-  waste: { 'Light':0.39, 'Medium':0.86, 'Heavy':1.57 },
+  waste: { 'Light':1, 'Medium':2, 'Heavy':3 },
   wasteRun: 150
 };
 const FINISH_TIERS = ['classic','gold','platinum','blackLabel'];
@@ -299,7 +301,7 @@ function freshState() {
     pwZones: [], pwJob: { tier:'Standard', oil:false, aqua:false },
     pwPlan: { enabled:false, area:0, freq:'Six Monthly', tier:'Standard', reward:true, pay:'Client Chooses', showQuote:false, showInvoice:false },
     lmLines: [], lmJob: { material:'Epoxy', remark:false },
-    waste: { enabled:false, m2:0, tier:'Medium', runFee:true, runs:1 },
+    waste: { enabled:false, m2:0, tier:'Medium', runFee:false, runs:1 },
     demo: { carpet:0, laminate:0, vinyl:0, tile:0, tileMosaic:0, tileDouble:0, clientSkip:false, kitchenArea:0, cabinetryLm:0 },
     pwUpsell: { enabled:false, beds:'3', doubleStorey:false, diffAccess:false },
     roofWash: { enabled:false, beds:'3', doubleStorey:false },
@@ -727,7 +729,7 @@ function applyAutoSite() {
   if (a.travel) S.custom.travelKm = travelBillableAuto();
   if (a.waste) {
     const w = wasteAuto();
-    S.waste.enabled = w.m2 > 0; S.waste.m2 = w.m2; S.waste.tier = w.tier; S.waste.runFee = true; S.waste.runs = w.runs;
+    S.waste.enabled = w.m2 > 0; S.waste.m2 = w.m2; S.waste.tier = w.tier; S.waste.runs = w.runs; S.waste.runFee = false;   // tip run is a manual toggle: waste usually goes out with a later run
   }
 }
 function wasteSections() {
@@ -842,6 +844,7 @@ function buildSectionsRaw() {
     if (!z.area && !wallM2(z) && !epoxyHasExtras(z)) return;
     let desc = z.sys;
     if (!noFlakeSys(z.sys) && z.flake !== 'Standard') desc += ' — ' + z.flake;
+    if (z.colour && String(z.colour).trim()) desc += ' · Colour: ' + String(z.colour).trim();
     if (!z.area && !wallM2(z)) desc = 'Edges and add ons';
     else desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + (z.sys === 'Microcement' ? '' : ' · Diamond Grind Included');
     const t = zoneTier(z);
@@ -2175,6 +2178,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'be81056c2ca6', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '41f749d87c54', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

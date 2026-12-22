@@ -40,11 +40,11 @@ setTimeout(async ()=>{try{
  ok(total()===0,'pw aqua alone with no area = 0');
  // waste
  run("showTab('addons')"); ok(!!w.document.getElementById('badge-waste'),'waste card present');
- run("S.waste.enabled=true; S.waste.m2=160; S.waste.tier='Heavy'; renderAddons();"); t=total();
- ok(Math.abs(t-(160*1.57+150))<0.01,'waste heavy 160m2 + 1 run (got '+t+')');
+ run("S.waste.enabled=true; S.waste.m2=160; S.waste.tier='Heavy'; S.waste.runFee=true; renderAddons();"); t=total();
+ ok(Math.abs(t-(160*3+150))<0.01,'waste heavy 160m2 at $3/m2 + 1 run when ticked (got '+t+')');
  ok(sec('waste')&&sec('wasteRun'),'waste and run are separate lines');
- run("S.waste.runs=2"); t=total(); ok(Math.abs(t-(251.2+300))<0.01,'2 runs (got '+t+')');
- run("S.waste.runFee=false"); t=total(); ok(Math.abs(t-251.2)<0.01,'run fee off (got '+t+')');
+ run("S.waste.runs=2"); t=total(); ok(Math.abs(t-(480+300))<0.01,'2 runs (got '+t+')');
+ run("S.waste.runFee=false"); t=total(); ok(Math.abs(t-480)<0.01,'run fee off (got '+t+')');
  run("S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; S.services.gs=true; addZone('gs'); S.gsZones[0].area=25; useGrindArea();");
  ok(run('S.waste.m2')===65,'use job grind area = 65');
  // measure send-to pw
@@ -99,7 +99,7 @@ setTimeout(async ()=>{try{
  ok(run("suburbBillableKm('Nowhere Ville')")===0,'unknown suburb = 0km');
  run("document.getElementById('suburbSel').value='Coolangatta'; onSuburbChange();");
  ok(Math.abs(run('S.custom.travelKm')-15.4)<0.001,'selecting Coolangatta sets travelKm (got '+run('S.custom.travelKm')+')');
- ok(Math.abs(total()-53.9)<0.01,'Coolangatta travel fee, return trip = $53.90 (got '+total()+')');
+ ok(Math.abs(total()-61.6)<0.01,'Coolangatta travel fee at $2/km, return trip = $61.60 (got '+total()+')');
  ok(run("buildSections().some(function(x){return x.key==='travel' && x.desc.indexOf('Coolangatta')===0;})"),'travel line names the suburb');
  run("document.getElementById('suburbSel').value='Southport'; onSuburbChange();");
  ok(total()===0,'Southport charges no travel (got '+total()+')');
@@ -157,7 +157,7 @@ setTimeout(async ()=>{try{
  run("S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  ok(total()>0,'job priced before clear (got '+total()+')');
  run("confirmReset(); S.auto.travel=true; calcAll();");
- ok(run("S.epoxyZones.length")===0 && Math.abs(total()-53.9)<0.01,'Clear Job wipes job entries, only retained-suburb return travel remains (got '+total()+')');
+ ok(run("S.epoxyZones.length")===0 && Math.abs(total()-61.6)<0.01,'Clear Job wipes job entries, only retained-suburb return travel remains (got '+total()+')');
  ok(run("S.epoxyZones.length")===0,'Clear Job removes zones');
  ok(run("S.client.first")==='Bob','Clear Job keeps client first name');
  ok(run("S.client.phone")==='0400','Clear Job keeps phone');
@@ -170,7 +170,7 @@ setTimeout(async ()=>{try{
  run("S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  const jobTot = total();
  run("clearClient();");
- ok(Math.abs(jobTot-total()-53.9)<0.01,'Clear Client only removes the travel fee from total (got '+(jobTot-total())+')');
+ ok(Math.abs(jobTot-total()-61.6)<0.01,'Clear Client only removes the travel fee from total (got '+(jobTot-total())+')');
  ok(run("S.client.first")==='','Clear Client wipes name');
  ok(run("S.client.email")==='','Clear Client wipes email');
  ok(run("S.client.suburb")==='','Clear Client wipes suburb');
@@ -181,15 +181,15 @@ setTimeout(async ()=>{try{
  // ===== travel: return trip x days =====
  run("confirmReset(false); document.getElementById('suburbSel').value='Coolangatta'; onSuburbChange();");
  ok(run("S.custom.travelDays")===1,'travel days defaults to 1 (got '+run("S.custom.travelDays")+')');
- ok(Math.abs(total()-53.9)<0.01,'1 day Coolangatta = return 30.8km = $53.90 (got '+total()+')');
+ ok(Math.abs(total()-61.6)<0.01,'1 day Coolangatta = return 30.8km = $61.60 (got '+total()+')');
  run("S.custom.travelDays=2;");
- ok(Math.abs(total()-107.8)<0.01,'2 days = $107.80 (got '+total()+')');
+ ok(Math.abs(total()-123.2)<0.01,'2 days = $123.20 (got '+total()+')');
  run("S.custom.travelDays=3;");
- ok(Math.abs(total()-161.7)<0.01,'3 days = $161.70 (got '+total()+')');
+ ok(Math.abs(total()-184.8)<0.01,'3 days = $184.80 (got '+total()+')');
  ok(run("buildSections().find(x=>x.key==='travel').desc").indexOf('return trip x 3 days')>-1,'travel line states return trip and days');
  ok(run("buildSections().find(x=>x.key==='travel').desc").indexOf('92.4km')>-1,'travel line shows total km driven');
  run("S.custom.travelDays=0;");
- ok(Math.abs(total()-53.9)<0.01,'0 days floors to 1 (got '+total()+')');
+ ok(Math.abs(total()-61.6)<0.01,'0 days floors to 1 (got '+total()+')');
  run("S.custom.travelDays=1; document.getElementById('suburbSel').value='Southport'; onSuburbChange();");
  ok(total()===0,'free zone suburb still charges nothing regardless of days (got '+total()+')');
  ok(run("document.getElementById('travelDays')!==null"),'days on site field present');
@@ -1032,7 +1032,7 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].sys='Flake Internal'; S.demo.tile=30; calcAll();"); ok(run("S.custom.travelDays")===3,'SITE tile removal over 20m² adds a day');
  run("S.demo.tile=0; calcAll();");
  ok(run("S.waste.enabled")===true && run("S.waste.m2")===45 && run("S.waste.tier")==='Light' && run("S.waste.runs")===1,'SITE waste turns on from the grind area (45m² light, 1 run)');
- ok(Math.abs(JSON.parse(sec('waste')).subtotal-45*0.39)<0.001 && !!sec('wasteRun'),'SITE waste priced $0.39/m² + tip run');
+ ok(Math.abs(JSON.parse(sec('waste')).subtotal-45*1)<0.001 && sec('wasteRun')==='null','SITE waste priced $1/m² light, no automatic tip run');
  run("setEZ_coat(0,'Epoxy Removal')"); ok(run("S.waste.tier")==='Heavy','SITE epoxy removal makes the waste Heavy');
  run("setEZ_coat(0,'None')");
  run("showTab('site')"); ok(run("document.getElementById('siteDaysBox').innerHTML").indexOf('AUTO')>-1,'SITE shows AUTO tags');
@@ -1047,14 +1047,14 @@ setTimeout(async ()=>{try{
  // Travel: suburb and custom location
  run("var sel=document.querySelector('#siteTravelBox .suburb-sel'); sel.value='Burleigh Heads'; onSuburbChange(sel);");
  ok(run("S.client.suburb")==='Burleigh Heads' && run("S.custom.travelKm")===3.5,'TRAVEL suburb dropdown still works (3.5km billable)');
- ok(Math.abs(JSON.parse(sec('travel')).subtotal-3.5*2*2*1.75)<0.001,'TRAVEL Burleigh 2 days = $24.50');
+ ok(Math.abs(JSON.parse(sec('travel')).subtotal-3.5*2*2*2)<0.001,'TRAVEL Burleigh 2 days = $28.00');
  ok(run("document.getElementById('suburbSel').value")==='Burleigh Heads','TRAVEL client step dropdown follows');
  run("var sel=document.querySelector('#siteTravelBox .suburb-sel'); sel.value='__custom__'; onSuburbChange(sel);");
  ok(run("S.travel.mode")==='custom' && !!run("document.querySelector('#siteTravelBox [data-bind=\"travel.km\"]')"),'TRAVEL Custom location shows town and km boxes');
  run("var p=document.querySelector('#siteTravelBox [data-bind=\"travel.place\"]'); p.value='Toowoomba'; p.dispatchEvent(new Event('input',{bubbles:true})); var k=document.querySelector('#siteTravelBox [data-bind=\"travel.km\"]'); k.value='160'; k.dispatchEvent(new Event('input',{bubbles:true}));");
  ok(run("S.custom.travelKm")===135,'TRAVEL custom 160km one way → 135km billable');
- var tr=JSON.parse(sec('travel')); ok(Math.abs(tr.subtotal-135*2*2*1.75)<0.001 && tr.desc.indexOf('Toowoomba')===0,'TRAVEL Toowoomba 2 days = $945.00, named on the line (got '+tr.subtotal+')');
- ok(run("S.client.suburb")==='Toowoomba' && run("document.getElementById('travelCalcLine').textContent").indexOf('945.00')>-1,'TRAVEL site address and working line show Toowoomba');
+ var tr=JSON.parse(sec('travel')); ok(Math.abs(tr.subtotal-135*2*2*2)<0.001 && tr.desc.indexOf('Toowoomba')===0,'TRAVEL Toowoomba 2 days = $1,080.00, named on the line (got '+tr.subtotal+')');
+ ok(run("S.client.suburb")==='Toowoomba' && run("document.getElementById('travelCalcLine').textContent").indexOf('1,080.00')>-1,'TRAVEL site address and working line show Toowoomba');
  run("var b=document.querySelector('#siteTravelBox [data-bind=\"custom.travelKm\"]'); b.value='100'; b.dispatchEvent(new Event('input',{bubbles:true}));");
  ok(run("S.auto.travel")===false && run("S.custom.travelKm")===100,'TRAVEL billable km editable (100)');
  run("generatePDF()"); ok(run("window.__doc").indexOf('Toowoomba')>-1,'TRAVEL custom location prints on the quote');
@@ -1064,7 +1064,7 @@ setTimeout(async ()=>{try{
  run("confirmReset(false);");
  run("restoreQuote({state:{client:{first:'Legacy',last:'Job',suburb:'Coolangatta'},services:{epoxy:true},epoxyZones:[{name:'G',sys:'Flake Internal',flake:'Standard',conc:'Hard',coat:'None',area:45,addons:{}}],tintedZones:[],sealZones:[{name:'P',type:'Premium Gloss',area:20}],gsZones:[],aquaZones:[],grindZones:[],polishedZones:[],careZones:[],shineZones:[],waste:{enabled:false,m2:0,tier:'Medium',runFee:true,runs:1},custom:{adjustType:'none',adjustAmount:0,items:[],travelKm:10,travelDays:3,carePromo:false}},measureShapes:[]})");
  ok(run("S.auto.days")===false && run("S.auto.travel")===false && run("S.auto.waste")===false,'LEGACY older quotes load with auto-fill off');
- ok(Math.abs(total()-(45*90+20*35+10*2*3*1.75))<0.001,'LEGACY older quote total unchanged (old seal tier, own travel, no waste) got '+total());
+ ok(Math.abs(total()-(45*90+20*35+10*2*3*2))<0.001,'LEGACY older quote reprices travel at the current rate (old seal tier, own travel, no waste) got '+total());
  ok(JSON.parse(sec('epoxy-0')).desc.indexOf('finish')<0,'LEGACY older zones without a finish print as before');
  // Central quote numbers
  run("confirmReset(false); S.client.first='Ref'; S.client.last='Test'; S.client.location='Internal'; window.__fo17=window.fetch; window.__p17=[]; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); window.__p17.push(b); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:212,ref:'PXT-2026-212'}));}}); return Promise.resolve({text:function(){return Promise.resolve('{\"status\":\"ok\"}');}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[]});}}); };");
@@ -1684,5 +1684,11 @@ setTimeout(async ()=>{try{
  run("measureShapes=[]; renderMeasure(); confirmReset(false);");
  run("confirmReset(false);"); var vq=run("quoteDocHtml()");
  ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price.')>-1,'VALIDITY quote and contract both say 30 days, with the 14 day price lock');
+ // flake colour name and more suburbs (23 Dec)
+ run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; S.epoxyZones[0].colour='Grey Granite'; showTab('services'); renderDetails(); calcAll();");
+ ok(run("document.querySelector('[data-bind=\"epoxyZones.0.colour\"]')")!==null && run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour: Grey Granite')>-1 && run("quoteDocHtml()").indexOf('Colour: Grey Granite')>-1,'FLAKE colour name box on the epoxy area and printed on the quote');
+ run("S.epoxyZones[0].colour=''; calcAll();"); ok(run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour:')<0,'FLAKE no colour line when left blank');
+ ok(run("PRICE.suburbKm['Thornlands']")>30 && run("PRICE.suburbKm['Cedar Creek']")>0 && run("suburbBillableKm('Brisbane City')")>20,'SUBURBS more Logan, Redlands, Brisbane south and hinterland suburbs');
+ run("S.client.suburb='Uki'"); ok(run("isNswJob()")===true,'SUBURBS Uki flagged as an NSW job'); run("confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
