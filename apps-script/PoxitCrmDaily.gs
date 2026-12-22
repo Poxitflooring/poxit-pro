@@ -372,9 +372,29 @@ function PXD_remindText_(b, dates, addr) {
 function PXD_aftercareText_(b, p) {
   var what = PXD_jobWords_(p) || 'floor';
   return PXD_clean_('Hi' + (b.first ? ' ' + b.first : '') + ', thanks for having us out. Your ' + what + ' is all done. ' +
-    'For the next 24 hours keep it to light foot traffic only with clean shoes or socks, and keep it dry. ' +
-    'Give it 72 hours before any cars, heavy furniture or rolling anything across it. ' +
-    'Your final invoice is on its way. Any questions at all, just give me a call. Thanks, Dom');
+    PXD_cureText_(p) + ' Your final invoice is on its way. Any questions at all, just give me a call. Thanks, Dom');
+}
+
+/** Curing times by floor system (Dom, 22 Dec 2026). The slowest system on the job wins. */
+function PXD_cureText_(p) {
+  var types = (PXC_prop_(p, 'Job type').multi_select || []).map(function (x) { return x.name; });
+  var has = function (t) { return types.indexOf(t) >= 0; };
+  if (has('Epoxy') || has('Flake') || has('Metallic epoxy')) {
+    return 'For the next 24 hours keep it to light foot traffic only with clean shoes or socks, and keep it dry. ' +
+      'Give it 72 hours before any heavy furniture, and 4 days before any cars. It reaches full strength after 7 days, so go easy on it until then.';
+  }
+  if (has('Grind and seal') || has('Tinted sealer')) {
+    return 'For the next 24 hours keep it to light foot traffic only with clean shoes or socks, and keep it dry. ' +
+      'Give it 72 hours before any cars, heavy furniture or rolling anything across it.';
+  }
+  if (has('Line marking')) {
+    return 'Keep foot traffic off the new lines for the next few hours, and give them 24 hours before any vehicles drive over them.';
+  }
+  if (has('Pressure washing')) {
+    return 'It will be dry to walk on within a couple of hours.';
+  }
+  return 'For the next 24 hours keep it to light foot traffic only and keep it dry. ' +
+    'Give it 72 hours before any cars, heavy furniture or rolling anything across it.';
 }
 
 function PXD_visitText_(b, day, addr) {

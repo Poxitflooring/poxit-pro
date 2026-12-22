@@ -390,7 +390,7 @@ function planFor(w, today, settings) {
   const r26 = planFor(appt, '2026-12-26').drafts.find(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder');
   ok(!!r26 && /starting Monday 28 December/.test(r26.text), 'remind: Monday start reminded on the Saturday');
   const after = planFor(appt, '2026-12-24').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Aftercare');
-  ok(!!after && /thanks for having us out\. Your flake floor is all done/.test(after.text) && /24 hours/.test(after.text) && /72 hours/.test(after.text) && /final invoice is on its way/.test(after.text), 'aftercare: last job day thanks, care basics and invoice note');
+  ok(!!after && /thanks for having us out\. Your flake floor is all done/.test(after.text) && /24 hours/.test(after.text) && /72 hours before any heavy furniture, and 4 days before any cars/.test(after.text) && /full strength after 7 days/.test(after.text) && /final invoice is on its way/.test(after.text), 'aftercare: last job day thanks, care basics and invoice note');
   ok(!planFor(appt, '2026-12-23').drafts.some(d => d.client === 'Tess Booked' && d.type === 'Aftercare'), 'aftercare: not before the last day');
   const n17 = planFor(appt, '2026-12-17');
   ok(n17.notes.some(n => /Paid Pete: job finished 14 Dec and the final is paid\. Set Review to Approved/.test(n)) && !n17.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request'), 'review note: paid job 3 days on, note for Dom, no draft');
