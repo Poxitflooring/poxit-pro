@@ -1647,5 +1647,40 @@ setTimeout(async ()=>{try{
  ok(snap.indexOf('@ $')<0 && snap.indexOf('return trip')<0 && !/Medium grind/i.test(snap),'CLIENT DOC invoice snapshot for the sheet follows the same rule');
  ok(run("clientDocText('First 30m² @ $8/m² · AquaSeal ($10/m²)')")==='First 30m² · AquaSeal' && run("clientDocText('Seal · 12m² (min charge $450)')")==='Seal · 12m² (min charge $450)','CLIENT DOC text cleaner keeps minimums, drops rates');
  run("S.lineEdits={}; S.custom.items=[]; confirmReset(false);");
+ // ===================== PRO TOOLS (draft): measure, photos, floor preview =====================
+ run("confirmReset(false);");
+ ok(run("typeof PX")==='object' && !!run("document.getElementById('pxTools')") && !!run("document.getElementById('pxPhotos')"),'PRO tools and site photos cards are on the Measure step');
+ ok(run("Math.round(PX.geom.polyArea(PX.geom.wallsToPoints([{len:6,turn:'R'},{len:3,turn:'R'},{len:3,turn:'L'},{len:3,turn:'R'},{len:3,turn:'R'},{len:6,turn:'R'}]).pts)*100)/100")===27,'WALLS L shape 6 x 3 plus 3 x 3 = 27 m²');
+ ok(run("PX.geom.wallsToPoints([{len:5,turn:'R'},{len:4,turn:'R'},{len:5,turn:'R'},{len:4,turn:'R'}]).gap")<0.001,'WALLS a rectangle closes on its start');
+ ok(Math.abs(run("PX.geom.polyArea(PX.geom.wallsToPoints([{len:4,turn:'45'},{len:4,turn:'R'}]).pts)")-run("0.5*4*4*Math.sin(Math.PI/4)"))<0.01,'WALLS angled walls (45°) close with a straight line');
+ var ph=JSON.parse(run("(function(){var G=PX.geom,H=[[180,40,260],[-20,140,160],[0.01,0.12,1]],T=function(q){return G.applyH(H,q);};var a4=[[2,2],[2.297,2],[2.297,2.21],[2,2.21]].map(T),fl=[[0,0],[5,0],[5,4],[0,4]].map(T);var Hm=PX.photoComputeH(a4,[0.297,0.21]);var pts=fl.map(function(p){return G.applyH(Hm,p);});return JSON.stringify([G.polyArea(pts),G.perimeter(pts)]);})()"));
+ ok(Math.abs(ph[0]-20)<0.01 && Math.abs(ph[1]-18)<0.01,'PHOTO an A4 sheet in a tilted photo measures a 5 x 4 m floor as 20 m² and 18 m around');
+ ok(Math.abs(run("PX.geom.polyArea(PX.geom.llToMetres([[-27.9,153.3],[-27.9,153.3001],[-27.9001,153.3001],[-27.9001,153.3]]))")-109.27)<0.5,'MAP 0.0001° square on the Gold Coast is about 109 m²');
+ run("PX.openWalls(); PX.wallsPreset('L'); PX.W.label='Garage'; PX.wallsSave();");
+ ok(run("measureShapes.length")===1 && run("measureShapes[0].type")==='poly' && run("measureShapes[0].src")==='walls' && run("measureTotalM2()")===27 && run("document.getElementById('measureTotal').textContent")==='27.00 m²','WALLS saves a shape into Site Measure and the total');
+ ok(run("document.getElementById('measureShapesC').innerHTML").indexOf('<svg')>-1 && run("document.getElementById('pxScreen').style.display")==='none','WALLS shape shows its outline; the tool closes');
+ run("measureShapes.push({type:'rect',v1:2,v2:3,v3:0}); renderMeasure();");
+ ok(run("measureTotalM2()")===33,'MEASURE old rectangles and new outlines add together');
+ run("S.services.epoxy=true; renderServices(); populateMeasureDest(); document.getElementById('measureDest').value='NEW:epoxy'; sendMeasureTo();");
+ ok(run("S.epoxyZones.length")===1 && run("S.epoxyZones[0].area")===33,'MEASURE send to zone takes the outline areas');
+ run("PX.editShape(0); PX.W.walls[0].len=8; PX.wallsSave();");
+ ok(run("measureShapes.length")===2 && run("measureShapes[0].walls[0].len")===8 && run("measureShapes[0].label")==='Garage','WALLS Edit reopens the shape and replaces it in place');
+ run("PX.M={label:'Drive',ll:[[-27.9,153.3],[-27.9,153.3001],[-27.9001,153.3001],[-27.9001,153.3]],layer:'qld'}; PX.mapSave();");
+ ok(run("measureShapes[2].src")==='map' && Math.abs(run("measureShapes[2].area")-109.27)<0.5 && run("measureShapes[2].ll.length")===4,'MAP saves the outline with its corners');
+ ok(run("JSON.parse(JSON.stringify({m:measureShapes})).m.length")===3,'MEASURE outlines save with the quote');
+ // photos on the quote
+ run("PX.photos=[{id:'a',caption:'Garage before',onQuote:true,kind:'site',url:'data:image/jpeg;base64,AAAA',thumb:'',at:1},{id:'b',caption:'Preview: Flake, Grey granite',onQuote:true,kind:'preview',url:'data:image/jpeg;base64,BBBB',thumb:'',at:2},{id:'c',caption:'not ticked',onQuote:false,kind:'site',url:'data:image/jpeg;base64,CCCC',thumb:'',at:3}]; PX.photosRender();");
+ var qd=run("quoteDocHtml()");
+ ok(qd.indexOf('Site Photos')>-1 && qd.indexOf('Garage before')>-1 && qd.indexOf('Artist preview: Flake, Grey granite')>-1 && qd.indexOf('not ticked')<0 && qd.indexOf('Site Photos')<qd.lastIndexOf('doc-footer'),'PHOTOS ticked photos print on the quote above the footer; previews are marked artist preview');
+ ok(run("document.getElementById('pxPhotosCount').textContent")==='3 · 2 on quote','PHOTOS count shows on the card');
+ run("PX.photos=[]; PX.photosRender();"); ok(run("quoteDocHtml()").indexOf('Site Photos')<0,'PHOTOS no photos: no photo page');
+ ok(run("PX.FINISHES.length")>=15 && run("PX.FINISHES.every(function(f){return f.mix||f.metallic||f.solid||f.tint;})"),'PREVIEW finishes cover flake, metallic, solid and tinted seal');
+ ok(!!run("document.getElementById('pxVizBtn')"),'PREVIEW button on the AI Floor Visualiser card');
+ // audit fixes
+ ok(run("svcRateText(SERVICES.find(function(s){return s.key==='grind';}))")==='Light prep $'+run("Math.min.apply(null,Object.values(PRICE.grindType))")+' to heavy $'+run("Math.max.apply(null,Object.values(PRICE.grindType))")+'/m²','SERVICES grinding card reads the Price Table');
+ run("confirmReset(false); window.__al=[]; window.alert=function(m){window.__al.push(m);};");
+ ok(await run("bookIt()")===null && /nothing priced/.test(run("window.__al.join()")),'CLOSE Sign and book refuses an empty quote');
+ ok(await run("makeSignLink()")===null,'CLOSE no signing link for an empty quote');
+ run("measureShapes=[]; renderMeasure(); confirmReset(false);");
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
