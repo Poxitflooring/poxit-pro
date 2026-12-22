@@ -5840,5 +5840,24 @@ window.addEventListener('load', function() {
   syncPricesFromSheet();
 });
 </script>
+<script id="pxOffline">
+// Offline support: the phone keeps a copy of the tool so it opens with no signal (sw.js)
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+  navigator.serviceWorker.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'poxit-update-ready' || document.getElementById('pxUpdateBar')) return;
+    const b = document.createElement('button');
+    b.id = 'pxUpdateBar';
+    b.textContent = 'New version ready, tap to update';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:10050;background:#0ABAB5;color:#111;border:0;border-radius:20px;padding:10px 16px;font:700 13px "DM Sans",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;';
+    b.onclick = function () { location.reload(); };
+    document.body.appendChild(b);
+  });
+})();
+</script>
 </body>
 </html>
