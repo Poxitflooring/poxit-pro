@@ -15,8 +15,8 @@
  * With it off, PXX_sync and PXX_dryRun only log what they would do to the "Xero Sync" tab.
  *
  * What is held back, with the reason logged (never pushed until fixed):
- *   - void rows, and invoices on a Sole Trader quote (they stay out of the company file)
- *   - invoices dated before XERO_START (28 Sep 2026) or, when the quote is not in the sheet,
+ *   - void rows, and invoices whose Entity (on the row, else on the quote) is Sole Trader: they stay out of the company file
+ *   - invoices dated before XERO_START (28 Sep 2026) or, when no entity is recorded,
  *     before 15 Oct 2026 when the tool still printed sole trader details (one for Bilal)
  *   - an invoice number that is on more than one live row
  *   - more than one unpaid invoice of the same type for the same quote
@@ -203,7 +203,8 @@ function PXX_rows_(values, cols) {
       row: i + 1, no: no, ref: String(r[1] || '').trim(), key: String(r[2] || '').trim(), client: PXX_name_(r[3]), type: type,
       date: PXX_iso_(r[5]), jobTotal: PXX_num_(r[6]), amount: PXX_num_(r[7]), gst: PXX_num_(r[8]),
       paid: r[9] === true || String(r[9]).toUpperCase() === 'TRUE', paidDate: PXX_iso_(r[10]), source: String(r[11] || ''),
-      isVoid: /void/i.test(type) || /^void$/i.test(String(r[2] || '').trim()) || r[18] === true,
+      entity: String(r[12] || '').trim(),
+      isVoid: /void/i.test(type) || /^void$/i.test(String(r[2] || '').trim()) || r[18] === true || String(r[18]).toUpperCase() === 'TRUE',
       xeroId: cols.id >= 0 ? String(r[cols.id] || '').trim() : '',
       xeroStatus: cols.status >= 0 ? String(r[cols.status] || '').trim() : ''
     });
@@ -211,10 +212,10 @@ function PXX_rows_(values, cols) {
   return out;
 }
 
-/** Sheet1 quotes by key: { inc, entity, email, phone }. */
+/** Sheet1 quotes by key: { inc, entity, email, phone }. Sheet1 has no header row, so every row is read. */
 function PXX_quotes_(values) {
   var out = {};
-  for (var i = 1; i < values.length; i++) {
+  for (var i = 0; i < values.length; i++) {
     var r = values[i], key = String(r[0] || '').trim();
     if (!key) continue;
     var c = {};
@@ -248,7 +249,8 @@ function PXX_plan_(input) {
     if (byNo[v.no] > 1) { hold(v, 'number is on ' + byNo[v.no] + ' rows, each invoice needs its own number'); return; }
     if (!v.date) { hold(v, 'no invoice date'); return; }
     var q = quotes[v.key] || null;
-    if (q && /sole/i.test(q.entity)) { skipped.push({ no: v.no, why: 'sole trader quote, stays out of the company file' }); return; }
+    var entity = v.entity || (q && q.entity) || '';
+    if (/sole/i.test(entity)) { skipped.push({ no: v.no, why: 'sole trader invoice, stays out of the company file' }); return; }
     if (v.date < start) { skipped.push({ no: v.no, why: 'dated before ' + start }); return; }
     var force = /^force$/i.test(v.xeroStatus);
     if (!(v.amount > 0)) { hold(v, 'amount due is not above zero'); return; }
@@ -259,7 +261,7 @@ function PXX_plan_(input) {
       return;
     }
     if (!force) {
-      if ((!q || !q.entity) && v.date < PXX.ENTITY_SWITCH) { hold(v, 'dated before 15 Oct 2026, when invoices still carried sole trader details: confirm with Bilal'); return; }
+      if (!entity && v.date < PXX.ENTITY_SWITCH) { hold(v, 'dated before 15 Oct 2026, when invoices still carried sole trader details: confirm with Bilal'); return; }
       var kind = PXX_kind_(v.type);
       if (!v.paid && v.key && open[v.key + '|' + kind] > 1) { hold(v, open[v.key + '|' + kind] + ' unpaid ' + kind + ' invoices are open for this quote, void the extras first'); return; }
       if (q && q.inc > 0 && v.jobTotal > 0 && Math.abs(q.inc - v.jobTotal) > 0.05) {
