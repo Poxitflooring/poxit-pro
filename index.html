@@ -5572,6 +5572,17 @@ function renderSaveStatus() {
     : 'Not saved yet. Hit 💾 Save to give this quote its reference number.';
 }
 // "20/12/2026 5:36 pm", "20/12/2026 17:36" or "20/12/2026" -> a number to sort on (0 if unreadable)
+// Saved list: names, keys and dates come back from the sheet, so they go on the page as text only
+function escJsAttr(v) { return escHtml(String(v === undefined || v === null ? '' : v).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/[\r\n\u2028\u2029]+/g, ' ')); }
+// The sheet sends some dates as a long date string: show them as dd/mm/yyyy
+function saveDateLabel(v) {
+  const s = String(v === undefined || v === null ? '' : v);
+  if (/^\s*\d{1,2}\/\d{1,2}\/\d{4}/.test(s)) return s;
+  const t = Date.parse(s);
+  if (isNaN(t)) return s;
+  const d = new Date(t), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
 function saveDateMs(v) {
   const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]m)?)?/i);
   if (!m) { const t = Date.parse(v); return isNaN(t) ? 0 : t; }
@@ -5596,12 +5607,12 @@ async function openSaveLoad() {
       ? '<div class="text-muted" style="padding:16px 0;font-size:13px;">No saved quotes yet.</div>'
       : quotes.map(function(q) {
           return '<div class="save-item">' +
-            '<div class="save-item-main" onclick="loadQuote(\'' + q.key + '\')">' +
-            '<div class="save-item-name">' + q.name + (q.ref ? ' · ' + q.ref : '') + '</div>' +
-            '<div class="save-item-meta">' + (quoteServiceLabel(q.payload) || 'No services selected') + ' · ' + locationBadge(quoteLocation(q.payload)) + '</div>' +
-            '<div class="save-item-meta">' + (q.address || '—') + ' · ' + q.date + '</div></div>' +
+            '<div class="save-item-main" onclick="loadQuote(\'' + escJsAttr(q.key) + '\')">' +
+            '<div class="save-item-name">' + escHtml(q.name) + (q.ref ? ' · ' + escHtml(q.ref) : '') + '</div>' +
+            '<div class="save-item-meta">' + escHtml(quoteServiceLabel(q.payload) || 'No services selected') + ' · ' + locationBadge(quoteLocation(q.payload)) + '</div>' +
+            '<div class="save-item-meta">' + escHtml(q.address || '—') + ' · ' + escHtml(saveDateLabel(q.date)) + '</div></div>' +
             '<div class="save-item-total">$' + Math.round(q.total).toLocaleString() + '</div>' +
-            '<button class="save-item-del" onclick="deleteQuote(\'' + q.key + '\', \'' + (q.name||'').replace(/'/g,"\\'") + '\')">🗑</button></div>';
+            '<button class="save-item-del" onclick="deleteQuote(\'' + escJsAttr(q.key) + '\', \'' + escJsAttr(q.name) + '\')">🗑</button></div>';
         }).join('');
   } catch(e) {
     const saves = JSON.parse(localStorage.getItem('poxit_saves') || '[]');
@@ -5609,12 +5620,12 @@ async function openSaveLoad() {
       ? '<div class="text-muted" style="padding:16px 0;font-size:13px;">No saved quotes yet.</div>'
       : saves.slice().reverse().map(function(s) {
           return '<div class="save-item">' +
-            '<div class="save-item-main" onclick="loadQuoteLocal(\'' + s.key + '\')">' +
-            '<div class="save-item-name">' + s.name + (s.ref ? ' · ' + s.ref : '') + '</div>' +
-            '<div class="save-item-meta">' + (quoteServiceLabel(localStorage.getItem(s.key)) || 'No services selected') + ' · ' + locationBadge(quoteLocation(localStorage.getItem(s.key))) + '</div>' +
-            '<div class="save-item-meta">' + (s.address || '—') + ' · ' + s.date + ' (local)</div></div>' +
+            '<div class="save-item-main" onclick="loadQuoteLocal(\'' + escJsAttr(s.key) + '\')">' +
+            '<div class="save-item-name">' + escHtml(s.name) + (s.ref ? ' · ' + escHtml(s.ref) : '') + '</div>' +
+            '<div class="save-item-meta">' + escHtml(quoteServiceLabel(localStorage.getItem(s.key)) || 'No services selected') + ' · ' + locationBadge(quoteLocation(localStorage.getItem(s.key))) + '</div>' +
+            '<div class="save-item-meta">' + escHtml(s.address || '—') + ' · ' + escHtml(saveDateLabel(s.date)) + ' (local)</div></div>' +
             '<div class="save-item-total">$' + Math.round(s.total).toLocaleString() + '</div>' +
-            '<button class="save-item-del" onclick="deleteQuoteLocal(\'' + s.key + '\')">🗑</button></div>';
+            '<button class="save-item-del" onclick="deleteQuoteLocal(\'' + escJsAttr(s.key) + '\')">🗑</button></div>';
         }).join('');
   }
 }

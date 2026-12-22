@@ -663,6 +663,18 @@ setTimeout(async ()=>{try{
  var listTxt=run("document.getElementById('savedList').textContent");
  ok(listTxt.indexOf('Epoxy Flooring · 🌦 External')>=0 || listTxt.indexOf('· 🌦 External')>=0 || listTxt.indexOf('· 🏠🌦 Both')>=0,'saved list shows location next to the services');
  run("closeSaveLoad();");
+ // saved list: names, keys and dates from the sheet are shown as text, never run as markup
+ run("window.__hit=0; window.__f0=window.fetch; window.fetch=function(){return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({quotes:[{key:\"K1'x\",name:\"<img src=x onerror=window.__hit=1> O'Brien \\\"Slab\\\"\",address:'<b>1 Test St</b>',total:1234.4,date:'Tue Dec 22 2026 21:28:00 GMT+1000 (Australian Eastern Standard Time)',ref:'PXT-2026-900<i>',payload:'{}'},{key:'K2',name:'Plain Name',address:'2 Test St',total:50,date:'05/01/2026 9:15 am',ref:'PXT-2026-001',payload:'{}'}]});}});};");
+ await run("openSaveLoad()");
+ var slt=run("document.getElementById('savedList').textContent");
+ ok(run("document.querySelectorAll('#savedList img, #savedList b, #savedList i').length")===0 && run("window.__hit")===0,'SAVED LIST markup in a saved name, address or quote number is shown as text');
+ ok(slt.indexOf("<img src=x onerror=window.__hit=1> O'Brien \"Slab\"")>-1 && slt.indexOf('<b>1 Test St</b>')>-1 && slt.indexOf('PXT-2026-900<i>')>-1,'SAVED LIST the name, address and number read exactly as saved');
+ ok(slt.indexOf('22/12/2026')>-1 && slt.indexOf('GMT')<0 && slt.indexOf('05/01/2026 9:15 am')>-1,'SAVED LIST dates show as dd/mm/yyyy');
+ ok(run("document.querySelectorAll('#savedList .save-item').length")===2 && run("document.querySelector('#savedList .save-item-name').textContent").indexOf("O'Brien")>-1,'SAVED LIST both rows show, newest first');
+ run("window.__dq=null; window.__lq=null; window.__d0=window.deleteQuote; window.__l0=window.loadQuote; window.deleteQuote=function(k,n){window.__dq=[k,n];}; window.loadQuote=function(k){window.__lq=k;}; document.querySelector('#savedList .save-item-del').click(); document.querySelector('#savedList .save-item-main').click();");
+ ok(run("JSON.stringify(window.__dq)")===JSON.stringify(["K1'x","<img src=x onerror=window.__hit=1> O'Brien \"Slab\""]) && run("window.__lq")==="K1'x",'SAVED LIST open and delete still get the exact key and name');
+ run("window.deleteQuote=window.__d0; window.loadQuote=window.__l0; window.fetch=window.__f0; closeSaveLoad();");
+ ok(run("saveDateLabel('22/12/2026 21:28')")==='22/12/2026 21:28' && run("saveDateLabel('not a date')")==='not a date' && run("saveDateLabel('')")==='','SAVED LIST date label leaves normal dates and odd values alone');
  // clear job keeps it, clear client wipes it
  run("S.client.location='External'; window.confirm=function(){return true;}; confirmReset(true);");
  ok(run("S.client.location")==='External','Clear Job keeps the location with the site');
