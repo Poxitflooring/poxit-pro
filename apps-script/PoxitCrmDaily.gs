@@ -431,8 +431,9 @@ function PXD_careText_(b, p) {
 
 function PXD_followText_(b, p) {
   var what = PXD_jobWords_(p);
-  return PXD_clean_(PXD_hi_(b) + 'Your quote' + (what ? ' for the ' + what : '') +
-    ' is ready to go whenever you are. Let me know and I\'ll lock in your dates. Thanks, Dom');
+  // Dom's wording, 22 Dec 2026: short, works any time of year, assumes they're going ahead
+  return PXD_clean_('Hey' + (b.first ? ' ' + b.first : '') + ', just touching base on your ' + (what ? what + ' ' : '') +
+    'quote. The calendar\'s starting to fill up, so let me know when suits and I\'ll lock in your dates. Cheers, Dom');
 }
 
 /** Plain words for the job from Job type (e.g. "flake floor", "tinted seal"). */

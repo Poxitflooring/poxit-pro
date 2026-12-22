@@ -446,9 +446,9 @@ function planFor(w, today, settings) {
   ok(!plan.drafts.some(d => d.type === 'Quote follow up') && plan.held.some(h => /Follow Me/.test(h)), 'follow ups: OFF by default, only listed as held');
   const on = planFor(life, '2026-12-16', { followUps: true });
   const fol = on.drafts.find(d => d.client === 'Follow Me');
-  ok(!!fol && /Your quote for the epoxy floor is ready to go/.test(fol.text) && /Dom here from Poxit Flooring/.test(fol.text), 'follow ups: when switched on, drafts a re invite with the intro');
+  ok(!!fol && fol.text === "Hey Follow, just touching base on your epoxy floor quote. The calendar's starting to fill up, so let me know when suits and I'll lock in your dates. Cheers, Dom", 'follow ups: when switched on, drafts Dom\'s touching base text (22 Dec wording)');
   const ks = on.drafts.find(d => /Acme Gym/.test(d.client));
-  ok(!!ks && /^Hi Jo,/.test(ks.text) && /No mobile on file/.test(ks.why), 'copy: business row greets the person in brackets; no mobile is flagged');
+  ok(!!ks && /^Hey Jo,/.test(ks.text) && /No mobile on file/.test(ks.why), 'copy: business row greets the person in brackets; no mobile is flagged');
 
   // Copy rules over every draft
   const all = planFor(pay, '2026-12-13').drafts.concat(on.drafts, planFor(pay, '2026-12-21').drafts);
