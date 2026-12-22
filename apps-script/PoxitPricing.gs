@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: f3386cb43e26
+//  Pricing version: 8e9a3b044024
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -90,7 +90,7 @@ const PRICE = {
   gsMin: { 'Premium Grind & Seal':450, 'Elite Grind & Seal':450 },
   gsDesc: { 'Premium Grind & Seal':'Grind prep + Premium matte seal · complete finish', 'Elite Grind & Seal':'Grind prep + Elite matte seal · complete finish' },
   aqua: 20,
-  grindType: { 'Light Surface Prep':40, 'Medium Grind':45, 'Heavy Grind/Levelling':65 },
+  grindType: { 'Light Surface Prep':25, 'Medium Grind':35, 'Heavy Grind/Levelling':45 },
   grindMvb: 20, trip: 80, lip: 60,
   polished: 120,
   joint: 40, routing: 8, softcut: 12,
@@ -2172,6 +2172,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'f3386cb43e26', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '8e9a3b044024', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
