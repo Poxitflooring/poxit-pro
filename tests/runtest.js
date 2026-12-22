@@ -1690,5 +1690,8 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].colour=''; calcAll();"); ok(run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour:')<0,'FLAKE no colour line when left blank');
  ok(run("PRICE.suburbKm['Thornlands']")>30 && run("PRICE.suburbKm['Cedar Creek']")>0 && run("suburbBillableKm('Brisbane City')")>20,'SUBURBS more Logan, Redlands, Brisbane south and hinterland suburbs');
  run("S.client.suburb='Uki'"); ok(run("isNswJob()")===true,'SUBURBS Uki flagged as an NSW job'); run("confirmReset(false);");
+ // offline support
+ var swSrc=require('fs').readFileSync(require('path').join(__dirname,'..','sw.js'),'utf8');
+ ok(!!run("document.getElementById('pxOffline')") && /register\('sw\.js'\)/.test(run("document.getElementById('pxOffline').textContent")) && /crm\//.test(swSrc) && /script\.google\.com|location\.origin/.test(swSrc) && /poxit-update-ready/.test(swSrc),'OFFLINE tool registers sw.js; the CRM and Google are left alone; update banner wired');
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);
