@@ -58,6 +58,10 @@ var PXD = {
 function PXD_run() { return PXD_go_(false); }
 function PXD_dryRun() { return PXD_go_(true); }
 
+/** Run once to switch quote follow ups on (or off) without touching Project Settings. */
+function PXD_followUpsOn() { PropertiesService.getScriptProperties().setProperty('CRM_FOLLOWUPS', 'on'); Logger.log('Quote follow ups are ON'); return 'Quote follow ups are ON'; }
+function PXD_followUpsOff() { PropertiesService.getScriptProperties().setProperty('CRM_FOLLOWUPS', 'off'); Logger.log('Quote follow ups are OFF'); return 'Quote follow ups are OFF'; }
+
 /** Run once: installs the 6:40am daily trigger (Brisbane time). Asks for Calendar permission. */
 function PXD_setup() {
   PXD_settings_(PropertiesService.getScriptProperties());
@@ -87,6 +91,7 @@ function PXD_go_(dry) {
       if (!dry) PXD_writeDraft_(ctx, d, today);
     });
     plan.notes.forEach(function (n) { PXC_log_(ctx, 'note', '', n); });
+    plan.held.forEach(function (h) { PXC_log_(ctx, 'held', '', h); });
     PXC_log_(ctx, dry ? 'daily dry run' : 'daily run', '', JSON.stringify(plan.counts));
     return plan.counts;
   } finally {
@@ -274,7 +279,7 @@ function PXD_plan_(input) {
         var ftag = '[auto follow ' + PXD_shortId_(p.id) + ' ' + due + ']';
         if (canDraft(ftag, 0)) {
           var fd = PXD_draft_(base, 'Quote follow up', PXD_followText_(base, p), 'Quote sent ' + PXD_nice_(sent) + ', follow up due ' + PXD_nice_(due) + '. ' + ftag);
-          if (s.followUps) drafts.push(fd); else held.push(title + ': quote follow up would be drafted (follow ups are paused).');
+          if (s.followUps) drafts.push(fd); else held.push(title + ': quote follow up would be drafted (follow ups are paused): ' + fd.text + ' | ' + fd.why);
         }
       }
     }
