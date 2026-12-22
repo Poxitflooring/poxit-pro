@@ -1612,6 +1612,18 @@ setTimeout(async ()=>{try{
  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf("setTier(0,'blackLabel')")>-1,'TIER picker shows on metallic');
  run("confirmReset(false);");
 
+
+ // ===================== 22 DEC: polished concrete carries no workmanship warranty =====================
+ run("confirmReset(false); S.client.first='Ted'; S.client.location='Internal'; S.services.polished=true; addZone('polished'); S.polishedZones[0].area=129.18; calcAll();");
+ var pq=run("quoteDocHtml()");
+ ok(pq.indexOf('Workmanship warranty: 5')<0,'POLISHED no 5 year warranty line on a polished only quote');
+ ok(pq.indexOf('Polished concrete is not covered by a workmanship warranty')>-1,'POLISHED quote says polished concrete is not covered');
+ ok(pq.indexOf('Extend to 10 year workmanship warranty')<0,'POLISHED no warranty extension offered on a polished only quote');
+ run("S.services.gs=true; addZone('gs'); S.gsZones[0].area=40; calcAll();");
+ var pq2=run("quoteDocHtml()");
+ ok(pq2.indexOf('Every coating system')>-1 && pq2.indexOf('Polished concrete is not covered')>-1,'POLISHED with grind and seal: G&S keeps its warranty, polished excluded');
+ run("confirmReset(false);");
+
  // ===================== 22 DEC: client documents show quantities and totals only =====================
  run("confirmReset(false); S.client.first='Ted'; S.client.suburb='Palm Beach'; S.client.location='Internal'; S.services.grind=true; addZone('grind'); S.grindZones[0].area=250.15; S.grindZones[0].type='Medium Grind'; S.grindZones[0].name='Level 1'; S.services.gs=true; addZone('gs'); S.gsZones[0].area=40; S.custom.travelKm=6.8; S.custom.travelDays=4; S.waste.enabled=true; S.waste.m2=250.15; S.waste.tier='Medium'; S.waste.runFee=true; S.waste.runs=1; S.custom.items=[{desc:'Soft cut and tile lift',qty:4,unit:'lm',rate:25,price:100,note:'Cut at $8/lm, (charged $25 per lm)'}]; calcAll();");
  var rawSecs=run("JSON.stringify(buildSections().map(function(x){return [x.key, effSub(x)];}))");
