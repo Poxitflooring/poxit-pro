@@ -30,7 +30,7 @@
  * Do not contact rows and anyone named Rosemary are never drafted, on any channel.
  * No bank details, TFN or API keys go in any text: reminders point to the invoice for payment details.
  *
- * Script Properties (optional): CRM_FOLLOWUPS (off), CRM_PAY_DAYS (3), CRM_GATE_DAYS (5),
+ * Script Properties (optional): CRM_FOLLOWUPS (off), CRM_PAY_DAYS (3), CRM_GATE_DAYS (7),
  * CRM_CALENDAR (dominic@poxitflooring.com.au).
  *
  * Run PXD_dryRun first (logs what it would draft to the CRM Sync tab), then PXD_setup once.
@@ -41,7 +41,7 @@ var PXD = {
   CALENDAR: 'dominic@poxitflooring.com.au',
   REVIEW_LINK: 'https://g.page/r/CeyLbkWqNQ_hEBM/review',
   PAY_DAYS: 3,
-  GATE_DAYS: 5,
+  GATE_DAYS: 7,
   REVIEW_CATCHUP: 7,
   CARE_WINDOW: 60,
   FOLLOW_UP_MAX_AGE: 60,

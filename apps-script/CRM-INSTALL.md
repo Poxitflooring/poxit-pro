@@ -18,7 +18,7 @@ Install or update:
 4. Run `PXD_setup` once. It installs the daily trigger.
 
 Optional Script Properties: `CRM_FOLLOWUPS` = `on` restarts quote follow ups. `CRM_PAY_DAYS` (default 3) and
-`CRM_GATE_DAYS` (default 5) change the timing. `CRM_CALENDAR` (default dominic@poxitflooring.com.au).
+`CRM_GATE_DAYS` (default 7) change the timing. `CRM_CALENDAR` (default dominic@poxitflooring.com.au).
 
 ## 2. Phone app backend (its own Apps Script project)
 `PoxitCrmApi.gs`. The quote sheet's script already owns doGet and doPost, so this one lives on its own.
