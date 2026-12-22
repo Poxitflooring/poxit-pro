@@ -208,14 +208,14 @@ setTimeout(async ()=>{try{
    if(!o||!o.method||o.method==='GET'){ sv.gets.push(String(u)); if(sv.mode==='old'&&String(u).indexOf('action=save')>=0) return txt(JSON.stringify({status:'saved'})); if(sv.mode==='old'&&String(u).indexOf('action=load')>=0) return txt(JSON.stringify({quotes:[]})); return Promise.reject(new Error('offline')); }
    var b=JSON.parse(o.body); sv.posts.push(b);
    if(sv.mode==='down') return Promise.reject(new TypeError('Failed to fetch'));
-   if(sv.mode==='lost'){ if(b.action==='saveQuote'){ sv.rows[b.key]={ref:'PXT-2026-'+(++sv.n),sig:window.__svSig(b)}; } return Promise.reject(new TypeError('Load failed')); }
+   if(sv.mode==='lost'){ if(b.action==='saveQuote'){ sv.rows[b.key]={ref:'PXT-'+new Date().getFullYear()+'-'+(++sv.n),sig:window.__svSig(b)}; } return Promise.reject(new TypeError('Load failed')); }
    if(sv.mode==='old'){ if(b.action==='nextQuoteRef') return txt(JSON.stringify({status:'ok',number:77,ref:'PXT-2026-077'})); if(b.action==='saveQuote') return txt(JSON.stringify({status:'error',message:'Unknown action'})); return txt(JSON.stringify({status:'ok'})); }
    if(b.action==='saveQuote'){
      var sig=window.__svSig(b);
      if(sv.rows[b.key]){ sv.rows[b.key].sig=sig; return txt(JSON.stringify({status:'ok',saved:true,duplicate:false,created:false,key:b.key,ref:sv.rows[b.key].ref})); }
      var same=Object.keys(sv.rows).filter(function(k){return sv.rows[k].sig===sig;})[0];
      if(same) return txt(JSON.stringify({status:'ok',saved:true,duplicate:true,key:same,ref:sv.rows[same].ref}));
-     sv.rows[b.key]={ref:'PXT-2026-'+(++sv.n),sig:sig};
+     sv.rows[b.key]={ref:'PXT-'+new Date().getFullYear()+'-'+(++sv.n),sig:sig};
      return txt(JSON.stringify({status:'ok',saved:true,duplicate:false,created:true,key:b.key,ref:sv.rows[b.key].ref}));
    }
    return txt(JSON.stringify({status:'ok'}));
@@ -227,10 +227,10 @@ setTimeout(async ()=>{try{
  await run("saveQuote('new')");
  const k1 = run('S.saveKey'), r1 = run('S.client.ref');
  run("window.__keep1=JSON.parse(JSON.stringify({state:S,measureShapes:measureShapes}));");
- ok(saves()===1 && rowsN()===1 && r1==='PXT-2026-301', 'ONE STEP SAVE: one request, the sheet gives the number (got '+r1+')');
+ ok(saves()===1 && rowsN()===1 && r1==='PXT-'+run('new Date().getFullYear()')+'-301', 'ONE STEP SAVE: one request, the sheet gives the number (got '+r1+')');
  ok(run("window.__sv.posts[0].ref")==='' && run("window.__sv.gets.length")===0 && run("window.__sv.posts.filter(function(b){return b.action==='nextQuoteRef';}).length")===0, 'no separate number request, no list download and no GET before saving');
  ok(run("localStorage.getItem('poxit_quote_num')")==='301', 'the phone counter follows the sheet number');
- ok(alerts.some(a => a.indexOf('PXT-2026-301')>-1), 'the saved message shows the number');
+ ok(alerts.some(a => a.indexOf('PXT-'+run('new Date().getFullYear()')+'-301')>-1), 'the saved message shows the number');
  ok(run("document.getElementById('btnUpdate').style.display")!=='none', 'Update shows after the save');
  // slow save, three taps
  run("window.__sv.delay=120; S.client.notes='changed once';");
@@ -760,7 +760,7 @@ setTimeout(async ()=>{try{
  ok(run("document.getElementById('driveNote').textContent").indexOf('not switched on yet')>=0,'before the script is updated: says Drive saving is not switched on yet');
  run("window.__srv.mode='down'; closeDocOverlay(); localStorage.setItem('poxit_inv_num','50');");
  await run("makeInvoice('deposit')");
- ok(run("docCtx.html").indexOf('· INV-2026-051')>=0 && run("localStorage.getItem('poxit_inv_num')")==='51','offline: invoice falls back to the device counter');
+ ok(run("docCtx.html").indexOf('· INV-'+run('new Date().getFullYear()')+'-051')>=0 && run("localStorage.getItem('poxit_inv_num')")==='51','offline: invoice falls back to the device counter');
  run("closeDocOverlay(); window.__srv.mode='ok'; window.fetch=window.__fo7; window.alert=window.__alo7; renderPdfBlob=function(){ return new Promise(function(){}); }; confirmReset(false);");
  // ===== PDF maker: self-hosted, and never started on the frame's blank page =====
  var src2=fs.readFileSync(require('path').join(__dirname,'..','index.html'),'utf8');
@@ -1294,7 +1294,7 @@ setTimeout(async ()=>{try{
    ok(dom ? /QBCC/.test(cd) : !/QBCC/.test(cd),'TERMS '+jt+' custom deposit QBCC wording only on domestic');
    var pr=terms('progress',2000,[{invNo:'INV-2026-090',type:'Deposit',amount:1000,paid:true}]); TERMS[jt+' progress']=pr;
    ok(pr.indexOf('Progress payment of $2,000.00 is due now. The balance of '+run("fmt(r2("+tot+"-1000-2000))")+' is due within 7 days of practical completion.')>-1 && !/QBCC|deposit/i.test(pr),'TERMS '+jt+' progress: amount now, balance within 7 days of practical completion');
-   ok(Object.keys(TERMS).filter(function(k){return k.indexOf(jt)===0;}).every(function(k){ return /^All quotes are valid for 14 days from the date of issue\. /.test(TERMS[k]); }),'TERMS '+jt+' quote validity sentence unchanged');
+   ok(Object.keys(TERMS).filter(function(k){return k.indexOf(jt)===0;}).every(function(k){ return /^All quotes are valid for 30 days from the date of issue\. /.test(TERMS[k]); }),'TERMS '+jt+' quote validity sentence unchanged');
    ok(Object.keys(TERMS).every(function(k){ return !/[‐-―]| - /.test(TERMS[k]); }),'TERMS '+jt+' no hyphens or dashes');
  });
  run("setJobType('Domestic'); calcAll();");
@@ -1347,7 +1347,7 @@ setTimeout(async ()=>{try{
  // the quote: no contract, deposit shown
  setInc('Domestic',15000); run("S.client.addendum=true; S.client.businessName='Test Pty Ltd'; S.client.abn='12 345 678 901'; generatePDF();"); var qd=run("window.__doc");
  ok(qd.indexOf('WORK CONTRACT')<0 && qd.indexOf('sig-box')<0 && qd.indexOf('Governing Law')<0,'QUOTE has no Work Contract or signature page');
- ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>14 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
+ ok(qd.indexOf('Deposit to confirm booking: 10% (QBCC maximum)</td><td class="price-col">$1,500.00')>-1 && qd.indexOf('valid for <strong>30 days</strong>')>-1,'QUOTE shows the deposit row and the validity');
  SAMPLES.quoteRow=qd.match(/<tr class="total-dep">[\s\S]*?<\/tr>/)[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  SAMPLES.quoteTerms=qd.match(/Payment Terms<\/span><\/div><p[^>]*>([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g,'');
  run("closeDocOverlay();");
@@ -1682,5 +1682,7 @@ setTimeout(async ()=>{try{
  ok(await run("bookIt()")===null && /nothing priced/.test(run("window.__al.join()")),'CLOSE Sign and book refuses an empty quote');
  ok(await run("makeSignLink()")===null,'CLOSE no signing link for an empty quote');
  run("measureShapes=[]; renderMeasure(); confirmReset(false);");
+ run("confirmReset(false);"); var vq=run("quoteDocHtml()");
+ ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price.')>-1,'VALIDITY quote and contract both say 30 days, with the 14 day price lock');
  ok(errs.length===0,'no window errors '+errs.join('|'));
 }catch(e){console.log('HARNESS ERROR',e.stack);process.exitCode=1;}},300);

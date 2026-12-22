@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 6fc0320f77c7
+//  Pricing version: be81056c2ca6
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -1538,7 +1538,7 @@ function workContractHTML(money, c, sig) {
     ['2. Works', 'The Contractor agrees to carry out the works described in the attached Quote / Scope of Works (reference ' + (c.ref||'—') + ', dated ' + (c.date||'—') + ') at the site address stated in the Quote ("the Works").'],
     ['3. Price', 'The total price for the Works is <strong>' + fmt(incGst) + ' (inc GST)</strong> as set out in the attached Quote. All prices include GST unless stated otherwise.'],
     ['4. Deposit', depLine + ' The balance is due on completion of work before Poxit leaves the site' + (dep.domestic ? ', less any progress payments made' : '') + '.'],
-    ['5. Quote Validity', 'This quote is valid for 14 days from the date of issue. After this period pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
+    ['5. Quote Validity', 'This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price. After that, pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
     ['6. Scope Changes', 'Any change to the scope of works must be agreed in writing (email or text is sufficient) before the variation is carried out. Variations are charged at the rates set out in the Quote or, if not listed, at a reasonable rate.'],
     ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + (PRICE.trip || 80) + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
     ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
@@ -1753,7 +1753,7 @@ function depositInfo(contractInc) {
 function paymentTermsHTML(m) {
   const d = m.deposit;
   const dep = '<strong>' + (d.custom ? 'deposit of ' + fmt(d.amount) + ' (' + d.actualPct + '% of the contract price)' : d.pct + '% deposit (' + fmt(d.amount) + ')') + '</strong>';
-  return 'All quotes are valid for <strong>14 days</strong> from the date of issue. A ' + dep + ' is required to confirm booking and reserve the job date' +
+  return 'All quotes are valid for <strong>30 days</strong> from the date of issue. A ' + dep + ' is required to confirm booking and reserve the job date' +
     (d.domestic ? (d.overQbcc ? '' : ', in line with QBCC deposit limits for domestic building work') : ', non-refundable') +
     '. The balance' + (d.domestic || d.custom ? '' : ' (' + (100 - d.pct) + '%)') + ' is due on <strong>completion of work before Poxit leaves the site</strong>' +
     (d.domestic ? ', less any progress payments made' : '') + '.';
@@ -1883,7 +1883,7 @@ function invoiceCalc(stage, opts) {
 }
 function invoiceTermsHTML(stage, k, due) {
   const d = k.money.deposit;
-  let t = 'All quotes are valid for <strong>14 days</strong> from the date of issue. ';
+  let t = 'All quotes are valid for <strong>30 days</strong> from the date of issue. ';
   if (stage === 'full') t += 'Payment in full is required to confirm your booking.';
   else if (stage === 'deposit') {
     t += 'A <strong>' + (k.depCustom ? 'deposit' : d.pct + '% deposit') + ' of ' + fmt(k.amount) + '</strong> is required to confirm your booking' +
@@ -2175,6 +2175,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '6fc0320f77c7', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'be81056c2ca6', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
