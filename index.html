@@ -571,6 +571,9 @@ const PRICE = {
   microMin: 2500,      // microcement minimum job
   spray: { 'Standard':85, 'Stencil':95 }, // spraycrete resurfacing $/m², sealed
   sprayMin: 1500,
+  paint: { 'Bare':35, 'Painted':28 }, // wall painting $/m² of wall: bare block or render = primer + 2 coats; already painted = 2 coats
+  paintMin: 450,
+  paintLicence: 3300,  // QBCC painting licence needed over this, inc GST (warning only)
   steelPrep: 250,
   // QBCC licence: 0 = not issued yet (signing a domestic job over the limit shows a warning), 1 = issued
   qbcc: { licensed:0, domesticLimit:3300 },
@@ -737,6 +740,9 @@ function priceTableSpec() {
     { path:['microWet'], label:'Microcement showers and wet areas', unit:'$/m²' }, { path:['microMin'], label:'Microcement minimum', unit:'$' },
     { path:['spray','Standard'], label:'Spraycrete, plain finish', unit:'$/m²' }, { path:['spray','Stencil'], label:'Spraycrete, stencil pattern', unit:'$/m²' },
     { path:['sprayMin'], label:'Spraycrete minimum', unit:'$' } ] });
+  g.push({ title:'Wall painting', note:'Rates are per m² of wall. Minimum applies to the whole job. A warning shows over the licence limit.', rows: [
+    { path:['paint','Bare'], label:'Bare block or render: primer plus two coats', unit:'$/m²' }, { path:['paint','Painted'], label:'Already painted: two coats', unit:'$/m²' },
+    { path:['paintMin'], label:'Wall painting minimum', unit:'$' }, { path:['paintLicence'], label:'QBCC painting licence limit (inc GST, warning only)', unit:'$' } ] });
   g.push({ title:'Sanding and topcoat', note:'Sand back an existing coated floor and recoat it. Minimum applies to the whole job.', rows: [
     { path:['sandtop','UV Topcoat'], label:'Sand + UV topcoat', unit:'$/m²' }, { path:['sandtop','Polyaspartic Topcoat'], label:'Sand + polyaspartic topcoat', unit:'$/m²' },
     { path:['sandtopSecond','UV Topcoat'], label:'Second UV topcoat', unit:'$/m²' }, { path:['sandtopSecond','Polyaspartic Topcoat'], label:'Second polyaspartic topcoat', unit:'$/m²' },
@@ -899,6 +905,7 @@ function resetPriceTable() {
 const SERVICES = [
   { key:'epoxy',    icon:'🪨', name:'Epoxy Flooring', rate:'Flake / Quartz / Metallic / Solid Colour — from $65/m²' },
   { key:'micro',    icon:'🪣', name:'Microcement', rate:'Solidro · Floors $250/m² · Walls $290/m² · Wet areas $350/m²' },
+  { key:'paint',    icon:'🖌', name:'Wall Painting', rate:'Bare block or render $35/m² (primer + 2 coats) · Repaint $28/m² (2 coats)' },
   { key:'spray',    icon:'🧱', name:'Spraycrete Resurfacing', rate:'Spray on resurfacing, sealed · Plain $85/m² · Stencil $95/m²' },
   { key:'tinted',   icon:'🎨', name:'Tinted Sealant', rate:'Pressure wash $40/m² · Grind prep $70/m²' },
   { key:'seal',     icon:'💧', name:'Cleaning &amp; Sealing', rate:'Premium next-day sealer $30/m²' },
@@ -914,7 +921,7 @@ function freshState() {
     client: { first:'', last:'', phone:'', email:'', address:'', suburb:'', location:'', entity:'Company', jobType:'Domestic', area:'', date:'', valid:'', ref:'', internalNotes:'', clientNotes:'', businessName:'', abn:'', customDeposit:'', priorityMode:'commence', addendum:false },
     services: {},
     docService: '',
-    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [], microZones: [], sprayZones: [],
+    epoxyZones: [], tintedZones: [], sealZones: [], gsZones: [], aquaZones: [], grindZones: [], polishedZones: [], careZones: [], shineZones: [], sandtopZones: [], microZones: [], sprayZones: [], paintZones: [],
     fitout: { trades:false, on:false, hours:0 },
     grindExtras: { trip:0, lip:0 },
     cracks: [], spalling: { small:0, med:0, large:0, area:0 },
@@ -1248,6 +1255,7 @@ function renderDetails() {
     if (s.key === 'aqua') html += aquaSection();
     if (s.key === 'micro') html += microSection();
     if (s.key === 'spray') html += spraySection();
+    if (s.key === 'paint') html += paintSection();
     if (s.key === 'grind') html += grindSection();
     if (s.key === 'polished') html += polishedSection();
     if (s.key === 'care') html += careSection();
@@ -1502,6 +1510,38 @@ function spraySection() {
   h += '<button class="btn-add" onclick="addZone(\'spray\')">＋ Add Spraycrete Zone</button></div></div>';
   return h;
 }
+// Wall painting: area typed in, or walls entered as length x height (the walls then set the area)
+function paintArea(z) {
+  const w = (z && z.walls) || [];
+  if (w.length) return Math.round(w.reduce(function(t, x){ return t + (parseFloat(x.l) || 0) * (parseFloat(x.h) || 0); }, 0) * 100) / 100;
+  return parseFloat(z && z.area) || 0;
+}
+function addPaintWall(i) { const z = S.paintZones[i]; if (!z.walls) z.walls = []; z.walls.push({ l:0, h:2.4 }); renderDetails(); calcAll(); }
+function rmPaintWall(i, j) { S.paintZones[i].walls.splice(j, 1); renderDetails(); calcAll(); }
+function paintSection() {
+  let h = '<div class="card"><div class="card-header"><div class="card-title">🖌 Wall Painting <span class="badge" id="badge-paint">$0</span></div></div><div class="card-body"><div class="info-box" style="font-size:11px;">Rates per m² of wall. Bare block or render $' + PRICE.paint.Bare + '/m²: sealer and primer coat plus two top coats. Already painted and sound $' + PRICE.paint.Painted + '/m²: two top coats. $' + PRICE.paintMin + ' minimum job. Paint the walls before the floor goes down.</div>' +
+    '<div class="info-box" id="paintLicenceWarn" style="display:none;border-color:#f0c040;color:#f0c040;font-size:12px;"></div>';
+  S.paintZones.forEach(function(z, i) {
+    const walls = z.walls || [];
+    h += '<div class="zone-box"><div class="zone-box-head"><div class="zone-box-title">Zone ' + (i+1) + '</div><button class="btn-remove" onclick="rmZone(\'paintZones\',' + i + ')">✕</button></div>' +
+      '<div class="row"><div class="field"><label>Zone Name</label><input type="text" data-bind="paintZones.' + i + '.name" placeholder="e.g. Garage walls"></div>' +
+      (walls.length ? '<div class="field"><label>Wall Area (m²)</label><div style="padding:8px 0;font-weight:700;" id="paint-m2-' + i + '">' + paintArea(z) + 'm²</div></div>'
+        : '<div class="field"><label>Wall Area (m²)</label><input type="number" data-bind="paintZones.' + i + '.area" step="0.5" min="0" placeholder="0.00">' + importSel('paintZones.' + i + '.area') + '</div>') + '</div>' +
+      walls.map(function(w, j) {
+        return '<div class="row" style="padding-left:8px;"><div class="field"><label>Wall ' + (j+1) + ' Length (m)</label><input type="number" data-bind="paintZones.' + i + '.walls.' + j + '.l" step="0.1" min="0"></div>' +
+          '<div class="field"><label>Height (m)</label><input type="number" data-bind="paintZones.' + i + '.walls.' + j + '.h" step="0.1" min="0"></div>' +
+          '<button class="btn-remove" onclick="rmPaintWall(' + i + ',' + j + ')">✕</button></div>';
+      }).join('') +
+      '<button class="btn-add" style="margin:4px 0 8px;" onclick="addPaintWall(' + i + ')">＋ Add a wall (length × height)</button>' +
+      '<div class="radio-group">' + ['Bare','Painted'].map(function(t) {
+        return '<div class="radio-pill ' + (z.surface === t ? 'selected' : '') + '" onclick="S.paintZones[' + i + '].surface=\'' + t + '\';renderDetails();calcAll()">' + (t === 'Bare' ? 'Bare block or render' : 'Already painted') + ' <span style="opacity:.6;font-size:10px;">$' + PRICE.paint[t] + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="row"><div class="field"><label>Colour</label><input type="text" data-bind="paintZones.' + i + '.colour" placeholder="e.g. Dulux Lexicon Quarter"></div></div>' +
+      '<div class="zone-total-line"><div class="zt-label">Zone Total</div><div class="zt-value" id="zt-paint-' + i + '">$0</div></div></div>';
+  });
+  h += '<button class="btn-add" onclick="addZone(\'paint\')">＋ Add Wall Painting Zone</button></div></div>';
+  return h;
+}
 function setMZ_coat(i,v){ S.microZones[i].coat=toggleCoat(S.microZones[i].coat, v); renderDetails(); calcAll(); }
 function microLines(z) {
   const list = coatLines(z);
@@ -1593,6 +1633,7 @@ function zoneDefaults(type) {
   if (type === 'aqua') return { name:'', area:0, walls:false, wallM2:0, wallRate:'' };
   if (type === 'micro') return { name:'', area:0, coat:'None', finish:'Matte', steel:false, wet:false, walls:false, wallM2:0, wallRate:'' };
   if (type === 'spray') return { name:'', area:0, finish:'Standard', pattern:'', colour:'' };
+  if (type === 'paint') return { name:'', area:0, walls:[], surface:'Bare', colour:'' };
   if (type === 'sandtop') return { name:'', area:0, top:'UV Topcoat', finish:'Gloss', second:false, nonslip:false, pwFirst:false };
   if (type === 'grind') return { name:'', type:'Light Surface Prep', area:0, mvb:false };
   if (type === 'polished') return { name:'', gloss:'Satin', area:0 };
@@ -1602,7 +1643,7 @@ function zoneDefaults(type) {
   if (type === 'comm') return { name:'', system:'Hychem Premium', floor:0, wall:0, coving:0, joints:0, jointType:'Hyflex NS', routing:false, qty:1 };
   return null;
 }
-const ZONE_LISTS = { micro:'microZones', spray:'sprayZones', epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
+const ZONE_LISTS = { micro:'microZones', spray:'sprayZones', paint:'paintZones', epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones', comm:'commAreas' };
 function addZone(type) {
   if (type === 'pw') { S.pwZones.push(zoneDefaults('pw')); renderPw(); }
   else if (ZONE_LISTS[type] && type !== 'comm') S[ZONE_LISTS[type]].push(zoneDefaults(type));
@@ -2220,7 +2261,7 @@ function autoFlags() {
 // Days a 2 to 3 person crew needs: [days for the first block of m², m² per extra day]
 const DAY_RULES = {
   epoxy:[2,80], metallic:[3,60], solidNoTop:[1,80], tinted:[1,100], sealSame:[1,150], sealNext:[2,150],
-  gs:[2,80], grind:[1,80], polished:[3,60], aqua:[1,200], care:[1,100], shine:[1,150], sandtop:[1,150], spray:[2,80], comm:[3,60], pw:[1,300]
+  gs:[2,80], grind:[1,80], polished:[3,60], aqua:[1,200], care:[1,100], shine:[1,150], sandtop:[1,150], spray:[2,80], paint:[1,80], comm:[3,60], pw:[1,300]
 };
 function daysFor(rule, m2) {
   if (!(m2 > 0)) return 0;
@@ -2247,6 +2288,7 @@ function estimateDays() {
   add('AquaSeal', 'aqua', sumArea('aquaZones'));
   add('Microcement', 'metallic', sumArea('microZones'));
   add('Spraycrete', 'spray', sumArea('sprayZones'));
+  add('Wall painting', 'paint', Math.round((S.paintZones || []).reduce(function(t, z){ return t + paintArea(z); }, 0) * 100) / 100);
   add('Care plan refresh', 'care', sumArea('careZones'));
   add('Grip & shine', 'shine', sumArea('shineZones'));
   add('Sanding and topcoat', 'sandtop', sumArea('sandtopZones'));
@@ -2460,6 +2502,7 @@ function populateMeasureDest() {
     { key:'aqua',     list:'aquaZones',     icon:'🌧', label:'AquaSeal' },
     { key:'micro',    list:'microZones',    icon:'🪣', label:'Microcement' },
     { key:'spray',    list:'sprayZones',    icon:'🧱', label:'Spraycrete' },
+    { key:'paint',    list:'paintZones',    icon:'🖌', label:'Wall Painting' },
     { key:'grind',    list:'grindZones',    icon:'⚙️', label:'Grind' },
     { key:'polished', list:'polishedZones', icon:'✨', label:'Polished' },
     { key:'care',     list:'careZones',     icon:'♻️', label:'Care' },
@@ -2499,7 +2542,7 @@ function sendMeasureTo() {
   if (dest.indexOf('NEW:') === 0) {
     const key = dest.split(':')[1];
     addZone(key);
-    const listName = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', micro:'microZones', spray:'sprayZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones' }[key];
+    const listName = { epoxy:'epoxyZones', tinted:'tintedZones', seal:'sealZones', gs:'gsZones', aqua:'aquaZones', micro:'microZones', spray:'sprayZones', paint:'paintZones', grind:'grindZones', polished:'polishedZones', care:'careZones', shine:'shineZones', sandtop:'sandtopZones', pw:'pwZones' }[key];
     dest = listName + '.' + (S[listName].length - 1) + '.area';
   }
   setPath(S, dest, parseFloat(total.toFixed(2)));
@@ -2713,6 +2756,23 @@ function buildSectionsRaw() {
       sp[0].subtotal += PRICE.sprayMin - tot;
     }
     sp.forEach(function(x){ sections.push(x); });
+  })();
+  (function(){
+    const pt = [];
+    (S.paintZones || []).forEach(function(z,i) {
+      const area = paintArea(z);
+      if (!(area > 0)) return;
+      const bare = z.surface !== 'Painted';
+      const rate = PRICE.paint[bare ? 'Bare' : 'Painted'];
+      const desc = (bare ? 'Bare block or render · Sealer and primer coat plus two top coats' : 'Previously painted walls · Two top coats') + (z.colour ? ' · Colour: ' + z.colour : '') + ' · ' + area + 'm² of wall';
+      pt.push({ key:'paint-'+i, category:'🖌 Wall Painting', zoneName:z.name||('Zone '+(i+1)), desc:desc, addons:[], subtotal:area * rate });
+    });
+    const tot = pt.reduce(function(t,x){ return t + x.subtotal; }, 0);
+    if (pt.length && tot < PRICE.paintMin) {
+      pt[0].addons = [{ label:'Wall painting minimum job charge ($' + PRICE.paintMin + ')', price: PRICE.paintMin - tot }];
+      pt[0].subtotal += PRICE.paintMin - tot;
+    }
+    pt.forEach(function(x){ sections.push(x); });
   })();
   S.aquaZones.forEach(function(z,i) {
     if (!z.area && !wallM2(z)) return;
@@ -3338,7 +3398,7 @@ function calcAll() {
 
   const secByKey = {}; sections.forEach(function(x){ secByKey[x.key] = x; });
   renderDepositNote(money);
-  ['epoxy','micro','spray','tinted','seal','gs','aqua','polished','care','shine','sandtop'].forEach(function(t) {
+  ['epoxy','micro','spray','paint','tinted','seal','gs','aqua','polished','care','shine','sandtop'].forEach(function(t) {
     (S[t + 'Zones'] || []).forEach(function(z, i) {
       const el = document.getElementById('zt-' + t + '-' + i);
       if (el) el.textContent = '$' + Math.round(secByKey[t + '-' + i] ? secByKey[t + '-' + i].subtotal : 0).toLocaleString();
@@ -3356,6 +3416,11 @@ function calcAll() {
   badge('badge-sandtop', sumKeys('sandtop-'));
   badge('badge-micro', sumKeys('micro-'));
   badge('badge-spray', sumKeys('spray-'));
+  badge('badge-paint', sumKeys('paint-'));
+  (S.paintZones || []).forEach(function(z, i){ const el = document.getElementById('paint-m2-' + i); if (el) el.textContent = paintArea(z) + 'm²'; });
+  const pw = document.getElementById('paintLicenceWarn');
+  if (pw) { const pInc = paintIncGst(); pw.style.display = pInc > PRICE.paintLicence ? '' : 'none';
+    pw.textContent = '⚠ Wall painting is ' + fmt(pInc) + ' inc GST. Over $' + PRICE.paintLicence.toLocaleString() + ' needs a QBCC painting licence. Trim it under, or use a licensed painter. (Not shown on the quote.)'; }
   badge('badge-fitout', sumKeys('fitout'));
   badge('badge-grind', sumKeys('grind'));
   badge('badge-polished', sumKeys('polished-'));
@@ -4266,6 +4331,8 @@ function polishedOnQuote() { return buildSections().some(function(x){ return /^p
 function sealerOnlyOnQuote() { return buildSections().some(function(x){ return /^(tinted|seal|aqua|shine|care)-\d+$/.test(x.key); }); }
 function noWarrantyWork() { const p = polishedOnQuote(), s = sealerOnlyOnQuote(); return p && s ? 'Polished concrete and sealer work' : p ? 'Polished concrete' : 'Sealer work'; }
 function sealerWarrantyNote() { const w = noWarrantyWork(); return w + ' ' + (w.indexOf(' and ') >= 0 ? 'are' : 'is') + ' not covered by a workmanship warranty. Statutory warranties under Queensland law still apply.'; }
+// Painting total inc GST, for the QBCC painting licence warning
+function paintIncGst() { let t = 0; buildSections().forEach(function(x){ if (/^paint-\d+$/.test(x.key)) t += x.subtotal; }); return Math.round(t * 1.1 * 100) / 100; }
 function sealerOnQuote() { return buildSections().some(function(x){ return SEALER_KEY_RE.test(x.key); }); }
 function warrantedOnQuote() { return buildSections().some(function(x){ return WARRANTY_KEY_RE.test(x.key); }); }
 function sealerOnlyQuote() { return sealerOnQuote() && !warrantedOnQuote(); }
@@ -5283,7 +5350,7 @@ function renderDocName() {
 function docAreaLabel() {
   const a = (S.client.area || '').trim();
   if (a) return a;
-  const arrs = ['epoxyZones','microZones','sprayZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
+  const arrs = ['epoxyZones','microZones','sprayZones','paintZones','tintedZones','sealZones','gsZones','grindZones','polishedZones','careZones','shineZones','aquaZones','sandtopZones'];
   for (let i = 0; i < arrs.length; i++) {
     const z = (S[arrs[i]] || []).find(function(x){ return x && x.name && x.name.trim(); });
     if (z) return z.name.trim();
@@ -5774,6 +5841,7 @@ function applyRestoredPayload(payload) {
     if (!S.skim) S.skim = freshState().skim;
     if (!S.sandtopZones) S.sandtopZones = [];
     if (!S.sprayZones) S.sprayZones = [];
+    if (!S.paintZones) S.paintZones = [];
     if (!S.fitout) S.fitout = freshState().fitout;
     if (!S.lmLines) S.lmLines = [];
     if (!S.lmJob) S.lmJob = freshState().lmJob;

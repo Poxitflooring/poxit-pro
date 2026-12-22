@@ -1613,6 +1613,23 @@ setTimeout(async ()=>{try{
   ok(Math.abs(sp2.subtotal-5700)<0.001 && sp2.desc.indexOf('Stencil pattern: Slate')>-1 && sp2.desc.indexOf('Colour: Charcoal')>-1,'SPRAY stencil at $95 = $5,700 with pattern and colour on the quote');
   ok(!/[\u2014-]/.test(sp2.desc),'SPRAY quote wording has no hyphens or dashes');
   ok(run("estimateDays().parts.some(function(x){return x.label==='Spraycrete' && x.days===2;})"),'SPRAY 60 m² counts as 2 days in the days estimate');
+  // 23 DEC: wall painting, bare block $35 (primer + 2 coats), repaint $28, $450 minimum, licence warning over $3,300 inc GST
+  run("confirmReset(false); S.services.paint=true; addZone('paint'); S.paintZones[0].area=55; S.paintZones[0].colour='Lexicon Quarter'; calcAll();");
+  var pz=run("buildSections()").filter(function(x){return x.key==='paint-0';})[0];
+  ok(!!pz && Math.abs(pz.subtotal-1925)<0.001 && pz.desc.indexOf('primer coat plus two top coats')>-1 && pz.desc.indexOf('Colour: Lexicon Quarter')>-1,'PAINT 55 m² bare block at $35 = $1,925, primer plus two coats and colour on the quote');
+  ok(!/[\u2014-]/.test(pz.desc) && pz.desc.indexOf('$')<0,'PAINT quote line has no rate and no hyphens');
+  run("S.paintZones[0].surface='Painted'; calcAll();");
+  ok(Math.abs(run("buildSections()").filter(function(x){return x.key==='paint-0';})[0].subtotal-1540)<0.001,'PAINT repaint at $28 = $1,540, two coats');
+  run("addPaintWall(0); addPaintWall(0); S.paintZones[0].walls[0].l=6; S.paintZones[0].walls[0].h=2.5; S.paintZones[0].walls[1].l=5; S.paintZones[0].walls[1].h=2.5; calcAll();");
+  ok(run("paintArea(S.paintZones[0])")===27.5,'PAINT walls entered as length x height add up (27.5 m²)');
+  run("S.paintZones[0].walls=[]; S.paintZones[0].area=8; calcAll();");
+  ok(Math.abs(run("buildSections()").filter(function(x){return x.key==='paint-0';})[0].subtotal-450)<0.001,'PAINT small job tops up to the $450 minimum');
+  run("renderDetails(); S.paintZones[0].surface='Bare'; S.paintZones[0].area=90; calcAll();");
+  ok(run("document.getElementById('paintLicenceWarn').style.display")==='' && run("document.getElementById('paintLicenceWarn').textContent").indexOf('QBCC painting licence')>-1,'PAINT warning shows over $3,300 inc GST');
+  run("S.paintZones[0].area=50; calcAll();");
+  ok(run("document.getElementById('paintLicenceWarn').style.display")==='none','PAINT no warning under the licence limit');
+  ok(run("document.body.innerHTML").indexOf('Add a wall (length')>-1,'PAINT section shows when the service is on');
+  run("confirmReset(false); S.services.spray=true; addZone('spray'); S.sprayZones[0].area=60; calcAll();");
   run("S.sprayZones[0].area=10; calcAll();");
   var sp3=run("buildSections()").filter(function(x){return x.key==='spray-0';})[0];
   ok(Math.abs(sp3.subtotal-1500)<0.001,'SPRAY small job tops up to the $1,500 minimum');
