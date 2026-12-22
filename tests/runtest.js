@@ -1591,10 +1591,33 @@ setTimeout(async ()=>{try{
  // ===================== 13 DEC: microcement is its own service =====================
  run("confirmReset(false); S.services.micro=true; addZone('micro'); S.microZones[0].area=10; calcAll();");
  var mz=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
- ok(!!mz && Math.abs(mz.subtotal-2000)<0.001 && mz.category.indexOf('Microcement')>-1,'MICRO own service: 10 m² at $200 = $2,000');
+ ok(!!mz && Math.abs(mz.subtotal-2500)<0.001 && mz.category.indexOf('Microcement')>-1,'MICRO own service: 10 m² at $250 = $2,500');
  run("S.microZones[0].area=3.93; S.microZones[0].benchtop=true; S.microZones[0].steel=true; calcAll();");
  var mb=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
- ok(Math.abs(mb.subtotal-1036)<0.001,'MICRO benchtop 3.93 m² + steel prep = $1,036');
+ ok(Math.abs(mb.subtotal-2500)<0.001 && mb.addons.some(function(a){return a.label.indexOf('Microcement minimum')===0 && Math.abs(a.price-1267.5)<0.001;}),'MICRO benchtop 3.93 m² + steel prep ($1,232.50) tops up to the $2,500 minimum');
+  // 23 DEC: market sweep rates: floors $250, walls $290, wet areas $350, $2,500 minimum
+  run("confirmReset(false); S.services.micro=true; addZone('micro'); S.microZones[0].area=20; S.microZones[0].walls=true; S.microZones[0].wallM2=10; calcAll();");
+  var mw=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
+  ok(Math.abs(mw.subtotal-7900)<0.001 && mw.addons.some(function(a){return a.label==='Walls (10m² @ $290/m²)';}),'MICRO 20 m² floor at $250 + 10 m² walls at $290 = $7,900');
+  run("S.microZones[0].wet=true; calcAll();");
+  var mwet=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
+  ok(Math.abs(mwet.subtotal-10500)<0.001 && mwet.desc.indexOf('licensed waterproofer')>-1,'MICRO wet area: floor and walls at $350 = $10,500, membrane noted as not included');
+  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf('Shower or wet area')>-1,'MICRO wet area toggle shows on the zone');
+  ok(run("priceTableSpec().some(function(g){return g.title==='Microcement and spraycrete';})"),'MICRO and spraycrete rates are in the price table');
+  // 23 DEC: spraycrete resurfacing, plain $85, stencil $95, $1,500 minimum
+  run("confirmReset(false); S.services.spray=true; addZone('spray'); S.sprayZones[0].area=60; calcAll();");
+  var sp=run("buildSections()").filter(function(x){return x.key==='spray-0';})[0];
+  ok(!!sp && Math.abs(sp.subtotal-5100)<0.001 && sp.category.indexOf('Spraycrete')>-1,'SPRAY 60 m² plain at $85 = $5,100');
+  run("S.sprayZones[0].finish='Stencil'; S.sprayZones[0].pattern='Slate'; S.sprayZones[0].colour='Charcoal'; calcAll();");
+  var sp2=run("buildSections()").filter(function(x){return x.key==='spray-0';})[0];
+  ok(Math.abs(sp2.subtotal-5700)<0.001 && sp2.desc.indexOf('Stencil pattern: Slate')>-1 && sp2.desc.indexOf('Colour: Charcoal')>-1,'SPRAY stencil at $95 = $5,700 with pattern and colour on the quote');
+  ok(!/[\u2014-]/.test(sp2.desc),'SPRAY quote wording has no hyphens or dashes');
+  ok(run("estimateDays().parts.some(function(x){return x.label==='Spraycrete' && x.days===2;})"),'SPRAY 60 m² counts as 2 days in the days estimate');
+  run("S.sprayZones[0].area=10; calcAll();");
+  var sp3=run("buildSections()").filter(function(x){return x.key==='spray-0';})[0];
+  ok(Math.abs(sp3.subtotal-1500)<0.001,'SPRAY small job tops up to the $1,500 minimum');
+  run("renderDetails();"); ok(run("document.body.innerHTML").indexOf('Add Spraycrete Zone')>-1,'SPRAY section shows when the service is on');
+  run("confirmReset(false);");
  run("confirmReset(false); S.services.micro=true; addZone('micro'); S.microZones[0].area=20; setMZ_coat(0,'Over Existing Tiles'); calcAll();");
  var mt=run("buildSections()").filter(function(x){return x.key==='micro-0';})[0];
  ok(mt.addons.some(function(a){return a.label.indexOf('Over existing tiles')===0;}),'MICRO tile overlay pick works');
