@@ -84,6 +84,7 @@ the app, and is never sent or approved by the script again until he approves it 
 | `TOO LATE` | it had a set time and that time passed by more than 4 hours |
 | `LANDLINE`, `NO NUMBER`, `NO EMAIL`, `EMPTY` | it cannot be sent as it stands |
 | `DO NOT CONTACT` | the client is marked Do not contact |
+| `NO CLIENT` | the client row behind the message could not be read, so it was not sent |
 
 ## Known limits
 

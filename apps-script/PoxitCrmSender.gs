@@ -12,7 +12,7 @@
  *   - A row is marked Sent with the time and how it went.
  *   - Anything Dom needs to look at goes back to Drafted with the reason in capitals at the front
  *     of Why flagged, so it shows in the app's Outbox: SEND FAILED, NOT DELIVERED, TOO LATE,
- *     LANDLINE, NO NUMBER, NO EMAIL, EMPTY, DO NOT CONTACT. A flagged row is never sent or
+ *     LANDLINE, NO NUMBER, NO EMAIL, EMPTY, DO NOT CONTACT, NO CLIENT. A flagged row is never sent or
  *     approved by the script. It goes again only when Dom approves it again.
  *   - A message with a set time (the 4pm reminder) that is more than 4 hours late is not sent.
  *   - Nothing is sent outside sending hours, and nothing on Christmas Day.
@@ -27,8 +27,8 @@
  * Order: CSND_dryRun (shows what it would do), CRM_SEND = on, CSND_setup (the 10 minute timer).
  */
 
-var CSND = { BATCH: 5, MAX_EMAILS: 10, TZ: 'Australia/Brisbane', HOURS: '07:30-19:30', LATE_HOURS: 4, UPDATE_HOURS: 24,
-  SEP: ' || ', FLAGS: /^(DO NOT CONTACT|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|SEND FAILED|NOT DELIVERED|TOO LATE)/,
+var CSND = { BATCH: 5, MAX_EMAILS: 10, MEMO_DAYS: 3, TZ: 'Australia/Brisbane', HOURS: '07:30-19:30', LATE_HOURS: 4, UPDATE_HOURS: 24,
+  SEP: ' || ', FLAGS: /^(DO NOT CONTACT|NO CLIENT|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|SEND FAILED|NOT DELIVERED|TOO LATE)/,
   AUTO_TAG: /\[auto [a-z]+ /, NO_AUTO_TYPES: { 'Other': 1, 'Weather change': 1, 'Payment reminder': 1 } };
 
 /* ------------------------------------------------------------------ entry points */
@@ -94,10 +94,13 @@ function CSND_plan_(input) {
     var timed = String(r.sendOn || '').length > 10;
     var dueMs = r.sendOn ? CSND_time_(r.sendOn) : 0;
     var due = dueMs <= nowMs;
-    var blocked = (r.clientIds || []).some(function (id) { return !!(input.blocked && input.blocked[id]); });
+    var marks = (r.clientIds || []).map(function (id) { return (input.blocked && input.blocked[id]) || ''; });
+    var blocked = !!r.never || marks.some(function (m) { return m === true || m === 'y'; });
+    var gone = marks.some(function (m) { return m === 'missing'; });
     var flagged = CSND.FLAGS.test(String(r.why || ''));
     var problem = '';
     if (blocked) problem = 'DO NOT CONTACT: this client is marked Do not contact.';
+    else if (gone) problem = 'NO CLIENT: the client row for this message could not be read, so Do not contact could not be checked. Fix the row, then approve it again.';
     else if (isText && !CSND_mobile_(r.sendTo)) problem = r.sendTo ? 'LANDLINE: ' + r.sendTo + ' cannot take a text. Switch it to email or call.' : 'NO NUMBER: add a mobile or switch it to email.';
     else if (!isText && !r.emailTo) problem = 'NO EMAIL: add an email address.';
     else if (!String(r.text || '').trim()) problem = 'EMPTY: there is no message text.';
@@ -138,15 +141,27 @@ function CSND_go_(dry) {
     }
     plan.flag.forEach(function (f) { CSND_flag_(f.id, f.why); done.flagged++; });
     plan.approve.forEach(function (id) { CAPI_notion_('patch', '/pages/' + id, { properties: { 'Status': { status: { name: 'Approved' } } } }); done.approved++; });
+    var props = PropertiesService.getScriptProperties();
     plan.emails.forEach(function (r) {
-      try {
-        GmailApp.sendEmail(r.emailTo, r.subject || 'Poxit Flooring', r.text, r.emailCc ? { cc: r.emailCc } : {});
-        CSND_markSent_(r.id, r.clientIds, nowD, 'Emailed ' + Utilities.formatDate(nowD, CSND.TZ, 'd MMM h:mm a'));
+      // An email that has gone is written down here before Notion is told. If Notion does not take the
+      // update, the next run marks the row and does NOT send the email a second time.
+      var key = 'CSND_SENT_' + String(r.id).replace(/-/g, ''), memo = null;
+      try { memo = JSON.parse(props.getProperty(key) || 'null'); } catch (e0) { memo = null; }
+      if (memo && nowD.getTime() - memo.at > CSND.MEMO_DAYS * 86400000) memo = null;
+      if (!memo) {
+        try {
+          GmailApp.sendEmail(r.emailTo, r.subject || 'Poxit Flooring', r.text, r.emailCc ? { cc: r.emailCc } : {});
+        } catch (e) {
+          try { CSND_flag_(r.id, 'SEND FAILED: ' + String((e && e.message) || e).slice(0, 140)); } catch (e1) {}
+          done.failed++;
+          return;
+        }
+        memo = { at: nowD.getTime(), note: 'Emailed ' + Utilities.formatDate(nowD, CSND.TZ, 'd MMM h:mm a') };
+        props.setProperty(key, JSON.stringify(memo));
         done.emailed++;
-      } catch (e) {
-        CSND_flag_(r.id, 'SEND FAILED: ' + String((e && e.message) || e).slice(0, 140));
-        done.failed++;
       }
+      try { CSND_markSent_(r.id, r.clientIds, new Date(memo.at), memo.note); props.deleteProperty(key); }
+      catch (e2) { done.unmarked = (done.unmarked || 0) + 1; }
     });
     console.log(JSON.stringify(done));
     return done;
@@ -221,11 +236,16 @@ function CSND_rows_() {
       emailCc: CAPI_read_(P['Email cc'], 'rich_text') || '', subject: CAPI_read_(P['Subject'], 'rich_text') || '',
       text: CAPI_read_(P['Text'], 'rich_text') || '', why: CAPI_read_(P['Why flagged'], 'rich_text') || '',
       type: CAPI_read_(P['Type'], 'select') || '', message: CAPI_read_(P['Message'], 'title') || '',
-      sendOn: so ? so.start : '', clientIds: CAPI_read_(P['Client'], 'relation') || [] };
+      sendOn: so ? so.start : '', clientIds: CAPI_read_(P['Client'], 'relation') || [],
+      never: CAPI_isNeverContact_(CAPI_read_(P['Message'], 'title') || '') };
   });
 }
 
-/** { clientId: true } for clients who must not be contacted. Looked up for Approved rows, remembered for 30 minutes. */
+/**
+ * { clientId: true } for clients who must not be contacted, { clientId: 'missing' } for a client row that
+ * cannot be read (one bad row must never stop everyone else's messages). Looked up for Approved rows only
+ * and remembered for 5 minutes, so a client ticked Do not contact is respected on the next run.
+ */
 function CSND_blocked_(rows) {
   var out = {}, cache = CacheService.getScriptCache(), seen = {};
   (rows || []).forEach(function (r) {
@@ -235,11 +255,14 @@ function CSND_blocked_(rows) {
       seen[id] = true;
       var hit = cache.get('csnd_dnc_' + id);
       if (hit === null || hit === undefined) {
-        var c = CAPI_toJob_(CAPI_notion_('get', '/pages/' + id));
-        hit = (c.doNotContact || CAPI_isNeverContact_(c.client)) ? 'y' : 'n';
-        cache.put('csnd_dnc_' + id, hit, 1800);
+        try {
+          var c = CAPI_toJob_(CAPI_notion_('get', '/pages/' + id));
+          hit = (c.doNotContact || CAPI_isNeverContact_(c.client)) ? 'y' : 'n';
+          cache.put('csnd_dnc_' + id, hit, 300);
+        } catch (e) { hit = 'missing'; }
       }
       if (hit === 'y') out[id] = true;
+      else if (hit === 'missing') out[id] = 'missing';
     });
   });
   return out;
@@ -273,8 +296,9 @@ function CSND_markSent_(id, clientIds, nowD, note) {
     'Sent at': { date: { start: CSND_now_(nowD) } },
     'Why flagged': CAPI_rt_(CSND_unflag_(CSND_why_(id)) + ' | ' + note)
   } });
+  // The row is what matters. A client row that will not take the date must not make a sent message look unsent.
   var today = CSND_now_(nowD).slice(0, 10);
   (clientIds || []).forEach(function (cid) {
-    CAPI_notion_('patch', '/pages/' + cid, { properties: { 'Last contact': { date: { start: today } } } });
+    try { CAPI_notion_('patch', '/pages/' + cid, { properties: { 'Last contact': { date: { start: today } } } }); } catch (e) {}
   });
 }

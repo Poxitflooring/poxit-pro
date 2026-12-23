@@ -83,7 +83,7 @@ function makeWorld(opts) {
     console,
     Logger: { log() {} },
     SpreadsheetApp: { getActive: () => ss, openById: () => ss },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: k => { delete props[k]; } }) },
     CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ setMimeType() { return this; }, getContent: () => s }), MimeType: { JSON: 'json' } },
@@ -800,6 +800,10 @@ function planFor(w, today, settings) {
   const land = plan([row({ id: 'l', sendTo: '07 5550 0123' }), row({ id: 'n', sendTo: '' }), row({ id: 'e', channel: 'Email', emailTo: '' }), row({ id: 'm', text: '  ' })]);
   ok(land.texts.length === 0 && land.emails.length === 0 && land.flag.length === 4 && /^LANDLINE: 07 5550 0123 cannot take a text/.test(land.flag[0].why) && /^NO NUMBER/.test(land.flag[1].why) && /^NO EMAIL/.test(land.flag[2].why) && /^EMPTY/.test(land.flag[3].why), 'send: landline, no number, no email and no text are flagged, never sent');
   ok(plan([row({ id: 'x' })], {}, { c1: true }).flag[0].why.indexOf('DO NOT CONTACT') === 0, 'send: a Do not contact client is flagged, never sent');
+  const never = plan([row({ id: 'nv', never: true, clientIds: [] })]);
+  ok(never.texts.length === 0 && /^DO NOT CONTACT/.test(never.flag[0].why), 'send: a name on the never contact list is stopped even on a hand made row with no client linked');
+  const gone = plan([row({ id: 'gone' }), row({ id: 'fine', clientIds: ['c2'] })], {}, { c1: 'missing' });
+  ok(gone.texts.length === 1 && gone.texts[0].id === 'fine' && /^NO CLIENT/.test(gone.flag[0].why), 'send: a message whose client row cannot be read is held back, and everyone else\'s still go');
   ok(plan([row({ id: 'f', status: 'Drafted', sendTo: '07 5550 0123', why: 'LANDLINE: 07 5550 0123 cannot take a text. Switch it to email or call. || Quote sent 13 Dec' })]).flag.length === 0, 'send: a row already flagged is not flagged again');
   const late = plan([row({ id: 'late', sendOn: '2027-01-03T16:00:00+10:00' })], {}, {}, '2027-01-04T07:30:00+10:00');
   ok(late.texts.length === 0 && late.flag.length === 1 && /^TOO LATE: this was due at 16:00 on 2027-01-03/.test(late.flag[0].why), 'late: a 4pm reminder is not sent the next morning, it is flagged TOO LATE');
@@ -872,6 +876,15 @@ function planFor(w, today, settings) {
   ok(isXmas || (run.emailed === 1 && mail.length === 1 && mail[0].to === 'eve@example.com' && mail[0].subject === 'Your Poxit Flooring booking' && /confirming your booking/.test(mail[0].body) && !('name' in mail[0].opts) && st(mEve) === 'Sent' && /\| Emailed /.test(why(mEve))), 'run: an approved email is sent from Dom\'s Gmail under his own name and marked Sent');
   ok(isXmas || (run.failed === 1 && st(mBob) === 'Drafted' && /^SEND FAILED: Invalid address: bounce@example\.com \|\| Booked\. \[auto confirm x\]$/.test(why(mBob))), 'run: an email that fails goes back to Drafted with the reason');
   ok(isXmas || (w.run('CSND_run()').emailed === 0 && w.run('__mail').length === 1), 'run: nothing is sent twice');
+  // Notion goes down right after an email has gone: it must not go a second time
+  const mNed = set(draft(eve, { channel: 'Email', emailTo: 'ned@example.com', subject: 'Looking after your new floor', sendTo: '', why: 'Job finished. [auto aftercare qq]' }), 'Approved');
+  w.run("__markSent = CSND_markSent_; CSND_markSent_ = function () { throw new Error('Notion 502'); }");
+  const down1 = w.run('CSND_run()'), down2 = w.run('CSND_run()');
+  const toNed = () => w.run('__mail').filter(m => m.to === 'ned@example.com').length;
+  ok(isXmas || (toNed() === 1 && down1.emailed === 1 && down1.unmarked === 1 && down2.emailed === 0 && down2.unmarked === 1 && st(mNed) === 'Approved'), 'run: Notion down after an email goes, the email is NOT sent again on the next run');
+  w.run('CSND_markSent_ = __markSent');
+  const up = w.run('CSND_run()');
+  ok(isXmas || (toNed() === 1 && up.emailed === 0 && st(mNed) === 'Sent' && /\| Emailed /.test(why(mNed)) && w.run("PropertiesService.getScriptProperties().getProperty('CSND_SENT_" + mNed.id.replace(/-/g, '') + "')") === null), 'run: Notion back, the row is marked Sent, the note is cleared, and still only one email went');
   w.run("PropertiesService.getScriptProperties().setProperty('CRM_AUTO_FROM', '" + plus(0) + "')");
   const aNew = draft(ann, { why: 'Booked. [auto remind zz]' }), aHand = draft(ann, { why: 'Dom asked for this one' });
   w.notion.pages[aNew.id].properties['Send on'] = { date: { start: plus(0) } };
@@ -885,6 +898,17 @@ function planFor(w, today, settings) {
   const wpost = b => JSON.parse(weak.ctx.doPost({ postData: { contents: JSON.stringify(b) } }).getContent());
   const none = makeWorld({ sheets: {}, props: {} });
   ok(wpost({ sender: 'short-key', action: 'senderPing' }).code === 'setup' && JSON.parse(none.ctx.doPost({ postData: { contents: JSON.stringify({ sender: '', action: 'senderDue' }) } }).getContent()).code === 'setup', 'mac: with no sender key set, or one under 24 characters, the sender calls are closed to everyone');
+  // a deleted client row, and a name on the never contact list, through the real calls
+  const ghost = 'ffffeeeeddddcccc00000000deadbeef';
+  const tGhost = set(w.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, { type: 'Quote follow up', pageId: ghost, client: 'Gone Client', sendTo: '0400 930 009', text: 'Hey, just touching base', why: 'x [auto follow deadbeef d3]' }, plus(-1)), 'Approved');
+  const tRosy = set(w.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, { type: 'Quote follow up', pageId: ann.id, client: 'Rosemary Example', sendTo: '0400 930 008', text: 'Hey Rosemary', why: 'hand made' }, plus(-1)), 'Approved');
+  const tOk = set(draft(ann, { why: 'fifth [auto x]' }), 'Approved');
+  w.run("PropertiesService.getScriptProperties().deleteProperty('CRM_AUTO_FROM')");
+  const due2 = post({ sender: KEY, action: 'senderDue' });
+  ok(isXmas || (due2.status === 'ok' && due2.due.some(x => x.id === tOk.id) && !due2.due.some(x => x.id === tGhost.id || x.id === tRosy.id) && /^NO CLIENT/.test(why(tGhost)) && st(tGhost) === 'Drafted' && /^DO NOT CONTACT/.test(why(tRosy)) && st(tRosy) === 'Drafted'), 'mac: a deleted client row or a never contact name is pulled back, and the other texts are still handed over');
+  let threw = false;
+  try { w.run('CSND_markSent_')(tOk.id, [ghost], new Date(), 'Delivered 9:02 am'); } catch (e) { threw = true; }
+  ok(!threw && st(tOk) === 'Sent', 'mac: a client row that will not take the date does not stop the message being marked Sent');
   for (let i = 0; i < 9; i++) post({ sender: 'nope', action: 'senderDue' });
   ok(post({ sender: KEY, action: 'senderDue' }).code === 'locked', 'mac: eight wrong keys lock the sender out for 15 minutes');
   ok(post({ pin: '246810', action: 'ping' }).status === 'ok', 'app: the phone app still gets in with its PIN while the sender is locked out');

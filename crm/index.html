@@ -422,7 +422,7 @@
         (list.length ? list.map(function (x) { return card(x.j, x.fs); }).join('') : '<div class="empty">' + none + '</div>');
     }
     var drafted = state.outbox.filter(function (o) { return o.status === 'Drafted'; }).length;
-    var stuck = state.outbox.filter(function (o) { return o.status === 'Drafted' && /^(SEND FAILED|NOT DELIVERED|TOO LATE|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|DO NOT CONTACT):/.test(String(o.why || '')); }).length;
+    var stuck = state.outbox.filter(function (o) { return o.status === 'Drafted' && /^(SEND FAILED|NOT DELIVERED|TOO LATE|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|DO NOT CONTACT|NO CLIENT):/.test(String(o.why || '')); }).length;
     return (stuck ? '<div class="card" data-goto="outbox"><div class="row"><div class="name" style="color:var(--red)">' + stuck + ' message' + (stuck > 1 ? 's' : '') + ' did not go. Tap to sort ' + (stuck > 1 ? 'them' : 'it') + ' out</div><div class="amt">›</div></div></div>' : '') +
       (drafted ? '<div class="card" data-goto="outbox"><div class="row"><div class="name">✉ ' + drafted + ' text' + (drafted > 1 ? 's' : '') + ' waiting for your OK</div><div class="amt">›</div></div></div>' : '') +
       sec('Chase before the job', groups.gate, 'Every job in the next 7 days has its contract and deposit.') +
@@ -647,7 +647,7 @@
     state.jobs.forEach(function (j) { jobById[j.id.replace(/-/g, '')] = j; });
     if (!items.length) return '<h2>Outbox</h2><div class="empty">No texts waiting. Each day\'s follow ups, payment reminders and review requests will land here for your OK.</div>';
     // A message the sender could not send or could not confirm comes back with the reason in capitals: those go first, in red.
-    var flagOf = function (o) { var m = String(o.why || '').match(/^((?:SEND FAILED|NOT DELIVERED|TOO LATE|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|DO NOT CONTACT):[\s\S]*?) \|\| /); return m ? m : null; };
+    var flagOf = function (o) { var m = String(o.why || '').match(/^((?:SEND FAILED|NOT DELIVERED|TOO LATE|LANDLINE|NO NUMBER|NO EMAIL|EMPTY|DO NOT CONTACT|NO CLIENT):[\s\S]*?) \|\| /); return m ? m : null; };
     items = items.filter(flagOf).concat(items.filter(function (o) { return !flagOf(o); }));
     return '<h2>Outbox<span class="n">' + items.length + '</span></h2>' + items.map(function (o) {
       var j = (o.client || []).map(function (id) { return jobById[id.replace(/-/g, '')]; }).filter(Boolean)[0];
