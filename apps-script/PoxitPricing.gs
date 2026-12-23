@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 41f749d87c54
+//  Pricing version: ef9654dadf2f
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -345,6 +345,7 @@ function finishText(z) { return z && z.finish ? ' · ' + z.finish + ' finish' : 
 function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' || sys === 'Microcement' || sys.indexOf('Solid Colour') === 0; }
 function tierApplies(z) { return !!z && !!PRICE.epoxy[z.sys]; }
 function isFlakeSys(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
+function quoteFinishTier(z) { const t = zoneTier(z); return t === 'classic' && noFlakeSys(z.sys) ? '' : t; }
 function migrateMicroZones() {
   if (!S.microZones) S.microZones = [];
   const keep = [];
@@ -847,7 +848,7 @@ function buildSectionsRaw() {
     if (z.colour && String(z.colour).trim()) desc += ' · Colour: ' + String(z.colour).trim();
     if (!z.area && !wallM2(z)) desc = 'Edges and add ons';
     else desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + (z.sys === 'Microcement' ? '' : ' · Diamond Grind Included');
-    const t = zoneTier(z);
+    const t = quoteFinishTier(z);
     sections.push({ key:'epoxy-'+i, category:'🪨 Epoxy Floor System', zoneName:z.name||('Zone '+(i+1)), desc:desc, addons:epoxyAddonsList(z), subtotal:epoxyZoneTotal(z),
       finish: t ? { tier:t, name:tierName(t), desc:PRICE.finishDesc[t] || '' } : null });
   });
@@ -2178,6 +2179,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '41f749d87c54', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'ef9654dadf2f', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();
