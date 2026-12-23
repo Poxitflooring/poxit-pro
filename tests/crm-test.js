@@ -428,8 +428,8 @@ function planFor(w, today, settings) {
     { name: 'Gate Both', stage: 'Quoted', keys: 'PXT-1796000002001', phone: '0400 200 100', job: ['2026-12-21', '2026-12-23'] },
     { name: 'Gate Contract', stage: 'Quoted', keys: 'PXT-1796000002002', phone: '0400 200 200', job: ['2026-12-20'], deposit: true },
     { name: 'Gate Clear', stage: 'Booked', keys: 'PXT-1796000002003', phone: '0400 200 300', job: ['2026-12-19'], deposit: true, contract: true },
-    { name: 'Review Yes', stage: 'Booked', keys: 'PXT-1796000002004', phone: '0400 200 400', job: ['2026-12-14', '2026-12-16'], review: 'Approved', types: ['Flake'], photos: 'https://drive.google.com/folder/x', contract: true, deposit: true },
-    { name: 'Review Not Asked', stage: 'Booked', keys: 'PXT-1796000002005', phone: '0400 200 500', job: ['2026-12-16'], contract: true, deposit: true },
+    { name: 'Review Yes', stage: 'In progress', keys: 'PXT-1796000002004', phone: '0400 200 400', job: ['2026-12-14', '2026-12-16'], review: 'Approved', types: ['Flake'], photos: 'https://drive.google.com/folder/x', contract: true, deposit: true },
+    { name: 'Review Not Asked', stage: 'In progress', keys: 'PXT-1796000002005', phone: '0400 200 500', job: ['2026-12-16'], contract: true, deposit: true },
     { name: 'Care Due', stage: 'Done', keys: 'PXT-1796000002006', phone: '0400 200 600', job: ['2026-02-10', '2026-02-12'], review: 'Received', types: ['Grind and seal'], talkOften: true },
     { name: 'Care Signed', stage: 'Done', keys: 'PXT-1796000002007', phone: '0400 200 700', job: ['2025-12-10'], carePlan: true },
     { name: 'Follow Me', stage: 'Quoted', keys: 'PXT-1796000002008', phone: '0400 200 800', sent: '2026-12-05', types: ['Epoxy'] },
@@ -736,6 +736,28 @@ function planFor(w, today, settings) {
   const rv = q1.drafts.find(d => d.client === 'Rita Homeowner' && d.type === 'Review request');
   ok(!!rv && /Homeowner, so asked by default/.test(rv.why) && /g\.page\/r\//.test(rv.text), 'review: every homeowner is asked on the completion day');
   ok(!q1.drafts.some(d => /Bizco/.test(d.client) && d.type === 'Review request') && q1.notes.some(n => /Bizco.*Business client/.test(n)), 'review: a business is only asked when Review is Approved');
+  // found by the rehearsal on the real records, 23 Dec: a past calendar entry with the client's name is not a finished job
+  const w3 = dailyWorld([
+    { name: 'Vera Visited', stage: 'Quoted', keys: 'PXT-1796000009401', phone: '0400 940 001', sent: '2026-12-13', types: ['Grind and seal'] },
+    { name: 'Lena Lead', stage: 'Site visit', keys: 'PXT-1796000009402', phone: '0400 940 002' },
+    { name: 'Bo Booked', stage: 'Booked', keys: 'PXT-1796000009403', phone: '0400 940 003', contract: true, deposit: true },
+    { name: 'Ida Inprogress', stage: 'In progress', keys: 'PXT-1796000009404', phone: '0400 940 004', types: ['Flake'] },
+    { name: 'Dana Double', stage: 'Quoted', keys: 'PXT-1796000009405', phone: '0400 940 005', sent: '2026-12-01', types: ['Grind and seal'] },
+    { name: 'Dana Double', stage: 'Quoted', keys: 'PXT-1796000009406', phone: '+61 400 940 005', sent: '2026-12-01' },
+    { name: 'Emma Emailonly', stage: 'Quoted', keys: 'PXT-1796000009407', email: 'Emma@Example.com', sent: '2026-12-01' },
+    { name: 'Emma Emailonly', stage: 'Quoted', keys: 'PXT-1796000009408', email: 'emma@example.com', sent: '2026-12-01' }
+  ]);
+  const visits = ['Vera Visited', 'Lena Lead', 'Bo Booked', 'Ida Inprogress'].map(n => ({ title: n + ', site look', start: '2026-12-18', end: '2026-12-18' }));
+  const r3 = run(w3, '2026-12-23', {}, [], undefined, visits);
+  const asked3 = r3.drafts.filter(d => d.type === 'Review request').map(d => d.client);
+  ok(asked3.length === 1 && asked3[0] === 'Ida Inprogress', 'review: a Lead, Quoted or Booked client with a past calendar entry (a site visit) is NOT asked for a review, only a job that was done');
+  ok(!run(w3, '2026-12-23', { newCopy: true }, [{ why: '[auto review ' + sid(w3, 'Vera Visited') + ']', status: 'Sent', sendOn: '2026-12-18' }], undefined, visits).drafts.some(d => d.client === 'Vera Visited' && d.type === 'Review request'), 'review nudge: never for a client whose job has not been done');
+  const dd = fu(r3, 'Dana Double'), ee = fu(r3, 'Emma Emailonly');
+  ok(dd.length === 1 && ee.length === 1 && r3.held.filter(h => /has the same phone or email and already has one today\. Merge the two rows\./.test(h)).length === 2, 'follow ups: a person on two rows gets one follow up, not two (matched by phone or by email)');
+  const ids3 = clientsOf(w3).filter(p => titleOf(p) === 'Dana Double').map(p => w3.run('PXD_shortId_')(p.id));
+  const waiting = run(w3, '2026-12-23', {}, [{ why: '[auto follow ' + ids3[0] + ' d14]', status: 'Drafted', sendOn: '2026-12-22', sendTo: '0400 940 005' }]);
+  ok(fu(waiting, 'Dana Double').length === 0 && waiting.held.some(h => /Dana Double: no follow up drafted\. Another row with the same phone or email has a follow up waiting/.test(h)), 'follow ups: the second row gets none while the first row\'s follow up is still waiting in the Outbox');
+  ok(w3.run('PXD_contactKey_')('0400 940 005', '') === w3.run('PXD_contactKey_')('+61 400 940 005', 'x@y.z') && w3.run('PXD_contactKey_')('', ' A@B.com ') === 'ea@b.com' && w3.run('PXD_contactKey_')('', '') === '', 'contact key: the same mobile in any format is one person, email when there is no phone');
   const asked = n => [{ why: '[auto review ' + sid(w2, n) + ']', status: 'Sent', sendOn: '2026-12-16' }];
   const n4off = run(w2, '2026-12-20', {}, asked('Rita Homeowner'));
   ok(!n4off.drafts.some(d => /n4\]/.test(d.why)) && n4off.held.some(h => /Rita Homeowner: review nudge \(day 4\)/.test(h)), 'review nudge: waits until the new wording is approved');

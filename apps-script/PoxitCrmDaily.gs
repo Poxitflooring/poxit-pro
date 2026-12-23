@@ -154,6 +154,13 @@ function PXD_settings_(props) {
  */
 // Stage names since 22 Dec: a finished job is Invoiced or Paid (Done on old rows); a locked in job is Booked or In progress.
 function PXD_doneLike_(stage) { return stage === 'Done' || stage === 'Invoiced' || stage === 'Paid'; }
+/** One key per person: the last 9 digits of the phone, else the email. '' when there is neither. */
+function PXD_contactKey_(phone, email) {
+  var d = String(phone || '').replace(/\D/g, '');
+  if (d.length >= 9) return 'p' + d.slice(-9);
+  var e = String(email || '').trim().toLowerCase();
+  return e ? 'e' + e : '';
+}
 function PXD_bookedLike_(stage) { return stage === 'Booked' || stage === 'In progress'; }
 
 function PXD_plan_(input) {
@@ -170,10 +177,13 @@ function PXD_plan_(input) {
     return { drafts: [], notes: ['Christmas Day: nothing drafted.'], held: [], lost: [], events: [], counts: { drafts: 0, held: 0, notes: 1 } };
   }
   var proof = input.proof || null;
-  var followHist = {};
+  var followHist = {}, followContact = {}, followedNow = {};
   (input.outbox || []).forEach(function (r) {
     var m = String(r.why || '').match(/\[auto follow ([0-9a-z]+) [^\]]+\]/i);
-    if (m) (followHist[m[1]] = followHist[m[1]] || []).push(r);
+    if (!m) return;
+    (followHist[m[1]] = followHist[m[1]] || []).push(r);
+    var k = PXD_contactKey_(r.sendTo, r.emailTo);
+    if (k) (followContact[k] = followContact[k] || []).push(r);
   });
 
   function canDraft(tag, repeat) {
@@ -293,7 +303,10 @@ function PXD_plan_(input) {
     var homeowner = !/[()]/.test(title) && !PXD.BUSINESS_WORDS.test(title);
     var askReview = review === 'Approved' || (!review && homeowner);
     var rtag = '[auto review ' + PXD_shortId_(p.id) + ']';
-    if (dates.end && today >= dates.end && PXD_daysBetween_(dates.end, today) <= PXD.REVIEW_CATCHUP && stage !== 'Lost') {
+    // Only a job that has been done. A Lead, Quoted or Booked row can have a past calendar entry with the
+    // client's name on it (a site visit), and that is not a finished job.
+    var jobDone = stage === 'In progress' || PXD_doneLike_(stage);
+    if (jobDone && dates.end && today >= dates.end && PXD_daysBetween_(dates.end, today) <= PXD.REVIEW_CATCHUP) {
       if (askReview) {
         if (canDraft(rtag, 0)) {
           var d = PXD_draft_(base, 'Review request', PXD_reviewText_(base, p),
@@ -305,7 +318,7 @@ function PXD_plan_(input) {
         notes.push(title + ' finishes today. Business client and Review is not Approved, so no review request drafted.');
       }
     }
-    if (askReview && dates.end && (tags[rtag] || []).some(function (h) { return h.status === 'Sent'; })) {
+    if (jobDone && askReview && dates.end && (tags[rtag] || []).some(function (h) { return h.status === 'Sent'; })) {
       [[4, 'n4'], [10, 'n10']].forEach(function (n) {
         var since = PXD_daysBetween_(dates.end, today);
         if (since < n[0] || since > n[0] + 5) return;
@@ -368,7 +381,13 @@ function PXD_plan_(input) {
           if (s.followUps) lost.push({ pageId: p.id, client: title, why: 'Quote went out ' + PXD_nice_(sentOn) + ', ' + age + ' days ago. Followed up, no booking.' });
         } else if (step && !pending && !recent) {
           var ftag = '[auto follow ' + sid + ' d' + step + ']';
-          if (canDraft(ftag, 0)) {
+          // The same person can be on two rows. One follow up per phone or email, not one per row.
+          var ckey = PXD_contactKey_(base.sendTo, base.email), chist = ckey ? (followContact[ckey] || []) : [];
+          var otherRow = chist.some(function (h) { return h.status === 'Drafted' || h.status === 'Approved' || (h.sendOn && PXD_daysBetween_(h.sendOn, today) < PXD.FOLLOW_GAP); });
+          if (ckey && (followedNow[ckey] || otherRow)) {
+            if (canDraft(ftag, 0)) held.push(title + ': no follow up drafted. ' + (followedNow[ckey] ? followedNow[ckey] + ' has the same phone or email and already has one today' : 'Another row with the same phone or email has a follow up waiting or just sent') + '. Merge the two rows.');
+          } else if (canDraft(ftag, 0)) {
+            if (ckey && !hadLine) followedNow[ckey] = title;
             var fd = PXD_draft_(base, 'Quote follow up', s.newCopy ? PXD_followStepText_(base, p, step) : PXD_followText_(base, p),
               'Quote sent ' + PXD_nice_(sentOn) + ', day ' + step + ' follow up. ' + ftag);
             if (hadLine) held.push(title + ': day ' + step + ' follow up not drafted. They have had the one approved follow up line already, and the other lines wait on Dom\'s yes (CRM_NEW_COPY).');
@@ -752,7 +771,8 @@ function PXD_outboxRows_(ctx) {
     var res = PXC_notion_(ctx, 'post', '/databases/' + PXD.OUTBOX_DB + '/query', body);
     (res.results || []).forEach(function (p) {
       var so = PXC_prop_(p, 'Send on').date;
-      out.push({ why: PXC_text_(p, 'Why flagged'), status: PXC_status_(p, 'Status'), sendOn: so ? so.start.slice(0, 10) : '' });
+      out.push({ why: PXC_text_(p, 'Why flagged'), status: PXC_status_(p, 'Status'), sendOn: so ? so.start.slice(0, 10) : '',
+        sendTo: PXC_prop_(p, 'Send to').phone_number || '', emailTo: PXC_prop_(p, 'Email to').email || '' });
     });
     cursor = res.has_more ? res.next_cursor : null;
   } while (cursor);
