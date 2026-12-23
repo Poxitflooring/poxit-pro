@@ -130,6 +130,8 @@ var CAPI_OUTBOX_FIELDS = {
   status:   ['Status', 'status'],
   type:     ['Type', 'select'],
   sendTo:   ['Send to', 'phone_number'],
+  channel:  ['Channel', 'select'],
+  emailTo:  ['Email to', 'email'],
   sendOn:   ['Send on', 'date'],
   why:      ['Why flagged', 'rich_text'],
   photo:    ['Photo', 'url'],
@@ -154,6 +156,8 @@ function doPost(e) {
 }
 
 function CAPI_handle_(body) {
+  // The Mac sender has its own key and its own two actions (PoxitCrmSender.gs). It never uses the PIN.
+  if (body && body.sender !== undefined) return CSND_handle_(body);
   var auth = CAPI_checkPin_(body.pin);
   if (auth) return auth;
   switch (body.action) {

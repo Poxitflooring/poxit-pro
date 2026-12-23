@@ -37,7 +37,7 @@ function makeWorld(opts) {
   }
   function addPage(db, properties) {
     const id = 'aaaabbbbccccdddd00000000'.slice(0, 24) + ('0000000000000000' + (++notion.seq).toString(16)).slice(-8); // unique in the last 8, like a real Notion id
-    const p = { id: id, url: 'https://www.notion.so/' + id, db: db, last_edited_time: new Date().toISOString(), properties: {} };
+    const p = { id: id, url: 'https://www.notion.so/' + id, db: db, parent: { type: 'database_id', database_id: String(db).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') }, last_edited_time: new Date().toISOString(), properties: {} };
     Object.keys(properties).forEach(k => { p.properties[k] = norm(properties[k]); });
     notion.pages[id] = p;
     return p;
@@ -92,7 +92,12 @@ function makeWorld(opts) {
       formatDate(d, tz, fmt) {
         const s = new Date(d.getTime()); // tests run with TZ=Australia/Brisbane
         const iso = s.getFullYear() + '-' + pad(s.getMonth() + 1) + '-' + pad(s.getDate());
-        return fmt === 'yyyy-MM-dd' ? iso : iso;
+        if (!/HH|h:mm/.test(String(fmt))) return iso;
+        // formats with a time in them are formatted for real (the sender needs the hour)
+        const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const map = { yyyy: s.getFullYear(), MMM: M[s.getMonth()], MM: pad(s.getMonth() + 1), dd: pad(s.getDate()), d: s.getDate(), HH: pad(s.getHours()),
+          h: s.getHours() % 12 || 12, mm: pad(s.getMinutes()), ss: pad(s.getSeconds()), a: s.getHours() < 12 ? 'AM' : 'PM' };
+        return String(fmt).replace(/'([^']*)'|yyyy|MMM|MM|dd|d|HH|h|mm|ss|a/g, (m, lit) => (lit !== undefined ? lit : map[m]));
       }
     },
     UrlFetchApp,
@@ -108,12 +113,15 @@ function makeWorld(opts) {
           getAllDayStartDate: () => new Date(e.start + 'T00:00:00'),
           getAllDayEndDate: () => { const d = new Date(e.end + 'T00:00:00'); d.setDate(d.getDate() + 1); return d; }
         })),
+        getEventsForDay: day => { const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); return events.filter(e => e.start <= iso(day) && iso(day) <= e.end).map(e => ({ getTitle: () => e.title })); },
         createAllDayEvent: (title, st, en) => { const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); const last = new Date(en.getTime()); last.setDate(last.getDate() - 1); events.push({ title, start: iso(st), end: iso(last) }); return {}; }
       })
     }
   };
+  g.__mail = [];
+  g.GmailApp = { search: () => [], sendEmail: (to, subject, body, opts) => { if (/bounce/.test(to)) throw new Error('Invalid address: ' + to); g.__mail.push({ to, subject, body, opts }); } };
   const ctx = vm.createContext(g);
-  ['PoxitCrmSync.gs', 'PoxitCrmBackfill.gs', 'PoxitCrmDaily.gs', 'PoxitCrmApi.gs'].forEach(f => {
+  ['PoxitCrmSync.gs', 'PoxitCrmBackfill.gs', 'PoxitCrmDaily.gs', 'PoxitCrmApi.gs', 'PoxitCrmSender.gs'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', f), 'utf8'), ctx, { filename: f });
   });
   return { ctx, notion, props, sheets, triggers, run: code => vm.runInContext(code, ctx) };
@@ -691,8 +699,15 @@ function planFor(w, today, settings) {
   ok(p1.lost.some(l => l.client === 'Olga Old' && /Too old for a last message/.test(l.why)) && fu(p1, 'Olga Old').length === 0, 'lost: over 180 days goes straight to Lost with no message');
   const sentRow = { why: 'x [auto follow ' + sid(w, 'Fay Fourteen') + ' d14]', status: 'Sent', sendOn: '2026-12-16' };
   ok(fu(run(w, '2026-12-17', {}, [sentRow]), 'Fay Fourteen').length === 0, 'rhythm: the same day is never drafted twice');
-  const d30 = fu(run(w, '2026-12-27', {}, [sentRow]), 'Fay Fourteen');
-  ok(d30.length === 1 && /d30\]/.test(d30[0].why), 'rhythm: the next one comes at day 30');
+  const d30 = fu(run(w, '2026-12-27', { newCopy: true }, [sentRow]), 'Fay Fourteen');
+  ok(d30.length === 1 && /d30\]/.test(d30[0].why) && /has just run past its 30 days/.test(d30[0].text), 'rhythm: with the new wording on, the next one comes at day 30 in its own words');
+  const same30 = run(w, '2026-12-27', {}, [sentRow]);
+  ok(fu(same30, 'Fay Fourteen').length === 0 && same30.held.some(h => /Fay Fourteen: day 30 follow up not drafted\. They have had the one approved follow up line already/.test(h)), 'rhythm: with only the one approved line, nobody is sent that same line a second time');
+  const at97 = run(w, '2027-03-03', {}, [sentRow]), at96 = run(w, '2027-03-02', {}, [sentRow]);
+  ok(at97.lost.some(l => l.client === 'Fay Fourteen' && /Followed up, no booking/.test(l.why)) && !at96.lost.some(l => l.client === 'Fay Fourteen') && fu(at97, 'Fay Fourteen').length === 0, 'lost: with only the one line, the quote still goes to Lost 97 days after it was sent');
+  ok(!run(w, '2027-03-03', {}, [sentRow, { why: '[auto follow ' + sid(w, 'Fay Fourteen') + ' d60]', status: 'Drafted', sendOn: '2027-01-25' }]).lost.some(l => l.client === 'Fay Fourteen'), 'lost: never while a follow up is still waiting in the Outbox');
+  const heldLate = run(w, '2026-12-16', {}, [{ why: '[auto follow ' + sid(w, 'Hal Held') + ' d90]', status: 'Sent', sendOn: '2026-12-01' }]);
+  ok(!heldLate.lost.some(l => l.client === 'Hal Held') && heldLate.held.some(h => /Hal Held: follow up held until 30 Dec/.test(h)), 'lost: a Next follow up date on the row holds Lost as well as messages');
   ok(fu(run(w, T, {}, [{ why: '[auto follow ' + sid(w, 'Fay Fourteen') + ' 2026-12-10]', status: 'Drafted', sendOn: '2026-12-10' }]), 'Fay Fourteen').length === 0, 'rhythm: a follow up still waiting in the Outbox blocks the next one');
   const finalSent = [{ why: '[auto follow ' + sid(w, 'Nina Ninety') + ' d90]', status: 'Sent', sendOn: '2026-12-08' }];
   ok(run(w, T, {}, finalSent).lost.some(l => l.client === 'Nina Ninety'), 'lost: a week after the day 90 message with no booking');
@@ -755,8 +770,124 @@ function planFor(w, today, settings) {
   const made = live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Ivy Incrm/.test(e.title));
   ok(isXmas ? stage('Stale Quote') === 'Quoted' : (stage('Stale Quote') === 'Lost' && counts.lost === 1), 'daily run: an old dead quote is set to Lost on the row');
   ok(isXmas ? made.length === 0 : (made.length === 1 && made[0].title === 'Ivy Incrm - flake floor (CONFIRMED)' && made[0].start === plus(12) && made[0].end === plus(13)), 'daily run: the job event is made in the calendar, first to last day');
+  live.run('PXD_run()');
+  ok(live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Ivy Incrm/.test(e.title)).length === (isXmas ? 0 : 1), 'daily run: the next morning does not make the job event a second time');
+  const ev = { title: 'Far Away - epoxy floor (CONFIRMED)', start: plus(200), end: plus(201) };
+  live.run('PXD_createEvent_')('x', ev); live.run('PXD_createEvent_')('x', ev);
+  ok(live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Far Away/.test(e.title)).length === 1, 'calendar: the same job event is never made twice, even when asked twice');
+  const far = dailyWorld([{ name: 'Yara Nextyear', stage: 'Booked', keys: 'PXT-1796000009203', phone: '0400 920 003', job: ['2028-03-01', '2028-03-02'], contract: true, deposit: true }]);
+  ok(run(far, T).events.length === 0 && run(far, '2027-03-01').events.length === 1 && live.run('PXD.CALENDAR_AHEAD') >= 365, 'calendar: the daily run reads a full year ahead, and leaves a job further out than that for later');
   const again = live.run('PXD_run()');
   ok(isXmas || (again.calendar === 0 && live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Ivy Incrm/.test(e.title)).length === 1), 'daily run: the event is not made twice');
+})();
+
+/* ================================================================== 7. sending: emails from the script, texts handed to the Mac */
+(function senderTests() {
+  const KEY = 'sender-key-0123456789-abcdef';
+  const NOW = '2026-12-28T09:00:00+10:00';
+  const row = o => Object.assign({ id: 'r' + Math.random().toString(16).slice(2), status: 'Approved', channel: 'Text', sendTo: '0400 111 222', emailTo: '', emailCc: '', subject: '', text: 'Hi there', why: 'Booked, contract signed and deposit paid. [auto confirm abcd1234]', type: 'Appointment confirmation', message: 'Appointment confirmation: Ann', sendOn: '2026-12-28', clientIds: ['c1'] }, o);
+  const w = makeWorld({ sheets: {}, props: { CRM_SENDER_KEY: KEY } });
+  const plan = (rows, settings, blocked, now) => w.run('CSND_plan_')({ rows, now: now || NOW, settings: Object.assign({ send: true, autoFrom: '' }, settings || {}), blocked: blocked || {} });
+
+  // ---- the plan: what may go, what is flagged, what waits
+  ok(w.run('CSND_mobile_')('0400 111 222') === '+61400111222' && w.run('CSND_mobile_')('+61 491 570 156') === '+61491570156' && w.run('CSND_mobile_')('61412345678') === '+61412345678', 'mobile: 04, +61 4 and 61 4 forms all become +614');
+  ok(w.run('CSND_mobile_')('07 5550 0123') === '' && w.run('CSND_mobile_')('') === '' && w.run('CSND_mobile_')('0400 111 22') === '', 'mobile: a landline, a blank and a short number are not mobiles');
+  const p1 = plan([row({ id: 'a' }), row({ id: 'b', sendOn: '2026-12-28T16:00:00+10:00' }), row({ id: 'c', channel: 'Email', emailTo: 'x@example.com', subject: 'Hello' }), row({ id: 'd', status: 'Drafted' })]);
+  ok(p1.texts.length === 1 && p1.texts[0].id === 'a' && p1.texts[0].to === '+61400111222', 'send: an approved text that is due goes to the Mac with the number in +61 form');
+  ok(!p1.texts.some(t => t.id === 'b') && plan([row({ id: 'b', sendOn: '2026-12-28T16:00:00+10:00' })], {}, {}, '2026-12-28T16:00:05+10:00').texts.length === 1, 'send: a 4pm reminder waits until 4pm');
+  ok(p1.emails.length === 1 && p1.emails[0].id === 'c' && p1.approve.length === 0, 'send: an approved email goes from the script; a draft is never sent or approved by itself');
+  ok(plan([row({ id: 'a' })], { send: false }).texts.length === 0, 'send: nothing goes while CRM_SEND is off');
+  const land = plan([row({ id: 'l', sendTo: '07 5550 0123' }), row({ id: 'n', sendTo: '' }), row({ id: 'e', channel: 'Email', emailTo: '' }), row({ id: 'm', text: '  ' })]);
+  ok(land.texts.length === 0 && land.emails.length === 0 && land.flag.length === 4 && /^LANDLINE: 07 5550 0123 cannot take a text/.test(land.flag[0].why) && /^NO NUMBER/.test(land.flag[1].why) && /^NO EMAIL/.test(land.flag[2].why) && /^EMPTY/.test(land.flag[3].why), 'send: landline, no number, no email and no text are flagged, never sent');
+  ok(plan([row({ id: 'x' })], {}, { c1: true }).flag[0].why.indexOf('DO NOT CONTACT') === 0, 'send: a Do not contact client is flagged, never sent');
+  ok(plan([row({ id: 'f', status: 'Drafted', sendTo: '07 5550 0123', why: 'LANDLINE: 07 5550 0123 cannot take a text. Switch it to email or call. || Quote sent 13 Dec' })]).flag.length === 0, 'send: a row already flagged is not flagged again');
+  const late = plan([row({ id: 'late', sendOn: '2027-01-03T16:00:00+10:00' })], {}, {}, '2027-01-04T07:30:00+10:00');
+  ok(late.texts.length === 0 && late.flag.length === 1 && /^TOO LATE: this was due at 16:00 on 2027-01-03/.test(late.flag[0].why), 'late: a 4pm reminder is not sent the next morning, it is flagged TOO LATE');
+  ok(plan([row({ id: 'ok', sendOn: '2027-01-03T16:00:00+10:00' })], {}, {}, '2027-01-03T19:20:00+10:00').texts.length === 1, 'late: the same reminder still goes up to 4 hours late');
+  ok(plan([row({ id: 'days', sendOn: '2026-12-22' })]).texts.length === 1, 'late: a message with a day and no set time still goes days later (the six waiting now)');
+  const AUTO = { autoFrom: '2026-12-29' }, AT = '2026-12-29T07:40:00+10:00', d = o => row(Object.assign({ status: 'Drafted', sendOn: '2026-12-29' }, o));
+  const auto = plan([d({ id: 'new' }), d({ id: 'old', sendOn: '2026-12-24' }), d({ id: 'bad', sendTo: '07 5550 0123' }), d({ id: 'failed', why: 'SEND FAILED: not delivered || x [auto confirm abcd1234]' }),
+    d({ id: 'hand', why: 'Written by hand for Dom' }), d({ id: 'other', type: 'Other' }), d({ id: 'undeliv', why: 'NOT DELIVERED: sent 9:02 am, not delivered after 3 hours. Call them, or approve it again to resend. || x [auto confirm abcd1234]' })], AUTO, {}, AT);
+  ok(auto.approve.length === 1 && auto.approve[0] === 'new', 'automatic: only clean drafts made by the daily rules and dated from the set day are approved');
+  ok(plan([d({ id: 'new' })], { autoFrom: '' }, {}, AT).approve.length === 0 && plan([d({ id: 'new' })], AUTO, {}, '2026-12-28T09:00:00+10:00').approve.length === 0, 'automatic: off unless a date is set, and not before that date');
+  const xm = plan([row({ id: 'a', sendOn: '2026-12-24' })], { autoFrom: '2026-12-20' }, {}, '2026-12-25T10:00:00+10:00');
+  ok(xm.texts.length === 0 && xm.approve.length === 0 && xm.flag.length === 0 && /Christmas Day/.test(xm.note), 'Christmas Day: nothing is sent, approved or changed');
+  ok(plan(Array.from({ length: 9 }, (_, i) => row({ id: 't' + i }))).texts.length === 5, 'send: at most 5 texts are handed over at a time');
+  const early = plan([row({ id: 'a' }), row({ id: 'c', channel: 'Email', emailTo: 'x@example.com' })], {}, {}, '2026-12-28T06:50:00+10:00');
+  ok(early.texts.length === 0 && early.emails.length === 0 && /Outside sending hours/.test(early.note) && plan([row({ id: 'a' })], {}, {}, '2026-12-28T07:30:00+10:00').texts.length === 1 && plan([row({ id: 'a' })], {}, {}, '2026-12-28T19:31:00+10:00').texts.length === 0, 'send: nothing goes to a client before 7:30am or after 7:30pm');
+  ok(plan([row({ id: 'a' })], { hours: '06:00-21:00' }, {}, '2026-12-28T06:50:00+10:00').texts.length === 1, 'send: the hours can be changed');
+  ok(w.run('CSND_unflag_')('SEND FAILED: Invalid address: a.b@c.com.au || Booked. [auto confirm x]') === 'Booked. [auto confirm x]' && w.run('CSND_unflag_')('Booked. Paid in full || not a flag') === 'Booked. Paid in full || not a flag', 'flag: the reason comes off cleanly, and text that is not a flag is left alone');
+  ok(!/PX[CDIA]_/.test(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'PoxitCrmSender.gs'), 'utf8')), 'sender file only uses the app script helpers (it lives in the Poxit CRM API project)');
+
+  // ---- through the web entry and the 10 minute run, on the real clock
+  const iso = dt => dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+  const plus = n => { const dt = new Date(); dt.setDate(dt.getDate() + n); return iso(dt); };
+  const isXmas = /-12-25$/.test(plus(0));
+  const post = b => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify(b) } }).getContent());
+  const ann = clientPage(w, { name: 'Ann Texted', stage: 'Booked', keys: 'PXT-1796000009301', phone: '0400 930 001' });
+  const dnc = clientPage(w, { name: 'Dee Donot', stage: 'Booked', keys: 'PXT-1796000009302', phone: '0400 930 002', dnc: true });
+  const eve = clientPage(w, { name: 'Eve Emailed', stage: 'Booked', keys: 'PXT-1796000009303', email: 'eve@example.com' });
+  const bob = clientPage(w, { name: 'Bob Bounce', stage: 'Booked', keys: 'PXT-1796000009304', email: 'bounce@example.com' });
+  const draft = (c, o) => w.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, Object.assign({ type: 'Appointment confirmation', pageId: c.id, client: titleOf(c), sendTo: (c.properties.Phone || {}).phone_number || '', text: 'Hi, confirming your booking. Thanks, Dom', why: 'Booked. [auto confirm x]' }, o || {}), plus(-1));
+  const set = (pg, st) => { w.notion.pages[pg.id].properties.Status = { status: { name: st } }; return pg; };
+  const st = pg => w.notion.pages[pg.id].properties.Status.status.name;
+  const why = pg => text(w.notion.pages[pg.id], 'Why flagged');
+  const patches = () => w.notion.calls.filter(c => c.method === 'patch').length;
+  const tAnn = set(draft(ann), 'Approved'), tDnc = set(draft(dnc), 'Approved'), tDraft = draft(ann, { why: 'second [auto remind x]' });
+  const mEve = set(draft(eve, { channel: 'Email', emailTo: 'eve@example.com', subject: 'Your Poxit Flooring booking', sendTo: '' }), 'Approved');
+  const mBob = set(draft(bob, { channel: 'Email', emailTo: 'bounce@example.com', subject: 'Your Poxit Flooring booking', sendTo: '' }), 'Approved');
+
+  ok(post({ sender: 'wrong', action: 'senderDue' }).code === 'key' && post({ pin: '246810', sender: '', action: 'senderDue' }).code === 'key', 'mac: a wrong or blank sender key is refused, and the app PIN does not work here');
+  ok(post({ pin: '246810', action: 'senderDue' }).status === 'error' && post({ pin: '246810', action: 'senderMark', id: tAnn.id, result: 'sent' }).status === 'error' && st(tAnn) === 'Approved', 'mac: the sender actions cannot be reached with the app PIN');
+  const offDue = post({ sender: KEY, action: 'senderDue' });
+  ok(offDue.status === 'ok' && offDue.due.length === 0 && /switched off/.test(offDue.note) && post({ sender: KEY, action: 'senderPing' }).sending === 'off', 'mac: nothing is handed over while CRM_SEND is off');
+  w.run("PropertiesService.getScriptProperties().setProperty('CRM_SEND_HOURS', '00:00-23:59')");
+  const before = patches();
+  const offRun = w.run('CSND_run()'), dry = w.run('CSND_dryRun()');
+  ok(offRun.sending === 'off' && patches() === before && w.run('__mail').length === 0 && st(mEve) === 'Approved' && st(tDnc) === 'Approved', 'run: with sending off nothing is sent and nothing is changed');
+  ok(isXmas || (dry.wouldEmail === 2 && dry.wouldText === 1 && dry.wouldFlag.join() === 'DO NOT CONTACT' && patches() === before && w.run('__mail').length === 0), 'dry run: says what it would send and flag, and changes nothing');
+  w.run("PropertiesService.getScriptProperties().setProperty('CRM_SEND', 'on')");
+  const due = post({ sender: KEY, action: 'senderDue' });
+  ok(isXmas ? due.due.length === 0 : (due.due.length === 1 && due.due[0].id === tAnn.id && due.due[0].to === '+61400930001' && /confirming your booking/.test(due.due[0].text)), 'mac: gets the approved, due text and nothing else');
+  ok(isXmas || (st(tDnc) === 'Drafted' && /^DO NOT CONTACT: .* \|\| Booked\. \[auto confirm x\]$/.test(why(tDnc))), 'mac: a Do not contact client\'s text is pulled back and flagged, with the old note kept');
+  ok(post({ sender: KEY, action: 'senderMark', id: tDraft.id, result: 'sent' }).status === 'error' && post({ sender: KEY, action: 'senderMark', id: ann.id, result: 'sent' }).status === 'error' && st(tDraft) === 'Drafted', 'mac: cannot mark a draft, or anything that is not an Outbox message');
+  const marked = post({ sender: KEY, action: 'senderMark', id: tAnn.id, result: 'sent', note: 'Sent by iMessage 9:02 am, not delivered yet' });
+  ok(marked.status === 'ok' && st(tAnn) === 'Sent' && /\| Sent by iMessage 9:02 am, not delivered yet$/.test(why(tAnn)) && !!w.notion.pages[tAnn.id].properties['Sent at'].date.start && w.notion.pages[ann.id].properties['Last contact'].date.start === plus(0), 'mac: a sent text is marked Sent with the time, how it went, and the client\'s Last contact');
+  ok(post({ sender: KEY, action: 'senderMark', id: tAnn.id, result: 'sent', note: 'again' }).status === 'ok' && !/again/.test(why(tAnn)), 'mac: telling the CRM twice that a text was sent changes nothing');
+  ok(post({ sender: KEY, action: 'senderMark', id: tAnn.id, result: 'delivered', note: 'Delivered 9:40 am' }).status === 'ok' && st(tAnn) === 'Sent' && /not delivered yet \| Delivered 9:40 am$/.test(why(tAnn)), 'mac: a later delivery report is added to the sent row');
+  const t3 = set(draft(ann, { why: 'fourth [auto x]' }), 'Approved');
+  post({ sender: KEY, action: 'senderMark', id: t3.id, result: 'sent', note: 'Sent by iMessage 9:02 am, not delivered yet' });
+  ok(post({ sender: KEY, action: 'senderMark', id: t3.id, result: 'undelivered', note: 'Sent by iMessage 9:02 am, still not delivered after 3 hours.' }).status === 'ok' && st(t3) === 'Drafted' && /^NOT DELIVERED: Sent by iMessage 9:02 am, still not delivered after 3 hours\. Call them, or approve it again to resend\. \|\| fourth \[auto x\] \| Sent by iMessage/.test(why(t3)), 'mac: a text still not delivered after 3 hours comes back to Dom flagged NOT DELIVERED');
+  w.notion.pages[tAnn.id].properties['Sent at'] = { date: { start: plus(-2) + 'T09:00:00+10:00' } };
+  ok(post({ sender: KEY, action: 'senderMark', id: tAnn.id, result: 'failed', note: 'x' }).code === 'state' && st(tAnn) === 'Sent', 'mac: a message sent more than a day ago cannot be changed');
+  ok(post({ sender: KEY, action: 'senderMark', id: mEve.id, result: 'sent' }).code === 'state' && st(mEve) === 'Approved', 'mac: cannot mark an email, those are sent by the script');
+  const t2 = set(draft(ann, { why: 'third [auto x]' }), 'Approved');
+  post({ sender: KEY, action: 'senderMark', id: t2.id, result: 'failed', note: 'iMessage error 22 | SMS error 1' });
+  ok(st(t2) === 'Drafted' && why(t2) === 'SEND FAILED: iMessage error 22 / SMS error 1 || third [auto x]', 'mac: a failed text goes back to Drafted with SEND FAILED at the front');
+  set(t2, 'Approved');
+  post({ sender: KEY, action: 'senderMark', id: t2.id, result: 'sent', note: 'Delivered 2:15 pm' });
+  ok(st(t2) === 'Sent' && why(t2) === 'third [auto x] | Delivered 2:15 pm', 'mac: when Dom approves it again and it sends, the old failure note comes off');
+  const run = w.run('CSND_run()');
+  const mail = w.run('__mail');
+  ok(isXmas || (run.emailed === 1 && mail.length === 1 && mail[0].to === 'eve@example.com' && mail[0].subject === 'Your Poxit Flooring booking' && /confirming your booking/.test(mail[0].body) && !('name' in mail[0].opts) && st(mEve) === 'Sent' && /\| Emailed /.test(why(mEve))), 'run: an approved email is sent from Dom\'s Gmail under his own name and marked Sent');
+  ok(isXmas || (run.failed === 1 && st(mBob) === 'Drafted' && /^SEND FAILED: Invalid address: bounce@example\.com \|\| Booked\. \[auto confirm x\]$/.test(why(mBob))), 'run: an email that fails goes back to Drafted with the reason');
+  ok(isXmas || (w.run('CSND_run()').emailed === 0 && w.run('__mail').length === 1), 'run: nothing is sent twice');
+  w.run("PropertiesService.getScriptProperties().setProperty('CRM_AUTO_FROM', '" + plus(0) + "')");
+  const aNew = draft(ann, { why: 'Booked. [auto remind zz]' }), aHand = draft(ann, { why: 'Dom asked for this one' });
+  w.notion.pages[aNew.id].properties['Send on'] = { date: { start: plus(0) } };
+  w.notion.pages[aHand.id].properties['Send on'] = { date: { start: plus(0) } };
+  const autoRun = w.run('CSND_run()');
+  ok(isXmas || (autoRun.approved === 1 && st(aNew) === 'Approved' && st(aHand) === 'Drafted' && st(tDraft) === 'Drafted' && st(mBob) === 'Drafted'), 'automatic: the run approves today\'s rule made draft and leaves hand made, older and failed ones for Dom');
+  const stray = 'ffffeeeeddddcccc0000000012345678';
+  w.notion.pages[stray] = { id: stray, db: 'f'.repeat(32), parent: { type: 'database_id', database_id: 'f'.repeat(32) }, properties: { 'Status': { status: { name: 'Approved' } }, 'Why flagged': { rich_text: [] } } };
+  ok(post({ sender: KEY, action: 'senderMark', id: stray, result: 'sent' }).code === 'state' && w.notion.pages[stray].properties.Status.status.name === 'Approved', 'mac: a page outside the Outbox cannot be marked, whatever its status says');
+  const weak = makeWorld({ sheets: {}, props: { CRM_SENDER_KEY: 'short-key' } });
+  const wpost = b => JSON.parse(weak.ctx.doPost({ postData: { contents: JSON.stringify(b) } }).getContent());
+  const none = makeWorld({ sheets: {}, props: {} });
+  ok(wpost({ sender: 'short-key', action: 'senderPing' }).code === 'setup' && JSON.parse(none.ctx.doPost({ postData: { contents: JSON.stringify({ sender: '', action: 'senderDue' }) } }).getContent()).code === 'setup', 'mac: with no sender key set, or one under 24 characters, the sender calls are closed to everyone');
+  for (let i = 0; i < 9; i++) post({ sender: 'nope', action: 'senderDue' });
+  ok(post({ sender: KEY, action: 'senderDue' }).code === 'locked', 'mac: eight wrong keys lock the sender out for 15 minutes');
+  ok(post({ pin: '246810', action: 'ping' }).status === 'ok', 'app: the phone app still gets in with its PIN while the sender is locked out');
 })();
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed');

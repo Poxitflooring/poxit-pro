@@ -61,6 +61,7 @@ var PXD = {
   CARE_MONTHS: 10,
   CHECKIN_MONTHS: [3, 6, 9, 12, 15, 18, 21, 24],
   REMIND_AT: '16:00',
+  CALENDAR_AHEAD: 370,
   REPEAT_DAYS: 7,
   INVOICE_TERMS: 7,
   PHONE: '0478 495 995',
@@ -233,7 +234,7 @@ function PXD_plan_(input) {
     /* ---- appointment confirmation and day before reminder (Booked jobs with a start date ahead) */
     var addr = PXD_address_(p);
     if (stage === 'Booked' && dates.start && today < dates.start) {
-      if (dates.source !== 'calendar') newEvents.push({ pageId: p.id, client: title, title: title + ' - ' + (PXD_jobWords_(p) || 'job') + ' (CONFIRMED)', start: dates.start, end: dates.end || dates.start });
+      if (dates.source !== 'calendar' && PXD_daysBetween_(today, dates.start) <= PXD.CALENDAR_AHEAD) newEvents.push({ pageId: p.id, client: title, title: title + ' - ' + (PXD_jobWords_(p) || 'job') + ' (CONFIRMED)', start: dates.start, end: dates.end || dates.start });
       var atag = '[auto confirm ' + PXD_shortId_(p.id) + ' ' + dates.start + ']';
       if (canDraft(atag, 0)) {
         drafts.push(PXD_viaEmail_(base, PXD_draft_(base, 'Appointment confirmation', PXD_confirmText_(base, dates, addr),
@@ -352,21 +353,27 @@ function PXD_plan_(input) {
         var hist = followHist[sid] || [];
         var pending = hist.some(function (h) { return h.status === 'Drafted' || h.status === 'Approved'; });
         var recent = hist.some(function (h) { return h.sendOn && PXD_daysBetween_(h.sendOn, today) < PXD.FOLLOW_GAP; });
+        // Without the per day wording there is only one follow up line, and nobody is sent the same line twice.
+        var hadLine = !s.newCopy && hist.some(function (h) { return h.status === 'Sent'; });
         var finalRow = (tags['[auto follow ' + sid + ' d' + lastStep + ']'] || [])[0];
-        if (finalRow) {
+        if (hold && hold > today) {
+          if (step) held.push(title + ': follow up held until ' + PXD_nice_(hold) + ' (Next follow up on the row).');
+        } else if (finalRow) {
           if ((finalRow.status === 'Sent' || finalRow.status === 'Skipped') && finalRow.sendOn && PXD_daysBetween_(finalRow.sendOn, today) >= PXD.LOST_GRACE && s.followUps) {
             lost.push({ pageId: p.id, client: title, why: 'Last follow up was ' + PXD_nice_(finalRow.sendOn) + ' and no booking came of it.' });
           }
         } else if (age > PXD.FOLLOW_UP_MAX_AGE) {
           if (s.followUps) lost.push({ pageId: p.id, client: title, why: 'Quote went out ' + PXD_nice_(sentOn) + ', ' + age + ' days ago, with no booking. Too old for a last message.' });
-        } else if (step && hold && hold > today) {
-          held.push(title + ': follow up held until ' + PXD_nice_(hold) + ' (Next follow up on the row).');
+        } else if (hadLine && !pending && age >= lastStep + PXD.LOST_GRACE) {
+          if (s.followUps) lost.push({ pageId: p.id, client: title, why: 'Quote went out ' + PXD_nice_(sentOn) + ', ' + age + ' days ago. Followed up, no booking.' });
         } else if (step && !pending && !recent) {
           var ftag = '[auto follow ' + sid + ' d' + step + ']';
           if (canDraft(ftag, 0)) {
             var fd = PXD_draft_(base, 'Quote follow up', s.newCopy ? PXD_followStepText_(base, p, step) : PXD_followText_(base, p),
               'Quote sent ' + PXD_nice_(sentOn) + ', day ' + step + ' follow up. ' + ftag);
-            if (s.followUps) drafts.push(fd); else held.push(title + ': quote follow up would be drafted (follow ups are paused): ' + fd.text + ' | ' + fd.why);
+            if (hadLine) held.push(title + ': day ' + step + ' follow up not drafted. They have had the one approved follow up line already, and the other lines wait on Dom\'s yes (CRM_NEW_COPY).');
+            else if (s.followUps) drafts.push(fd);
+            else held.push(title + ': quote follow up would be drafted (follow ups are paused): ' + fd.text + ' | ' + fd.why);
           }
         }
       }
@@ -687,7 +694,7 @@ function PXD_invoiceList_(rows) {
 function PXD_calendarEvents_(calId, today) {
   var cal = CalendarApp.getCalendarById(calId);
   if (!cal) return [];
-  var from = new Date(PXD_isoToUtc_(PXD_addDays_(today, -400))), to = new Date(PXD_isoToUtc_(PXD_addDays_(today, 60)));
+  var from = new Date(PXD_isoToUtc_(PXD_addDays_(today, -400))), to = new Date(PXD_isoToUtc_(PXD_addDays_(today, PXD.CALENDAR_AHEAD)));
   return cal.getEvents(from, to).map(function (e) {
     var tz = 'Australia/Brisbane';
     var s = e.isAllDayEvent() ? e.getAllDayStartDate() : e.getStartTime();
@@ -731,6 +738,9 @@ function PXD_createEvent_(calId, ev) {
   var cal = CalendarApp.getCalendarById(calId);
   if (!cal) return null;
   var day = function (iso) { var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/); return new Date(+m[1], +m[2] - 1, +m[3]); };
+  // never the same event twice, whatever the daily read did or did not see
+  var same = cal.getEventsForDay(day(ev.start)).some(function (e) { return e.getTitle() === ev.title; });
+  if (same) return null;
   return cal.createAllDayEvent(ev.title, day(ev.start), day(PXD_addDays_(ev.end, 1)));
 }
 

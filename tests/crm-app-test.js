@@ -28,7 +28,9 @@ const JOBS = [
   job({ id: 'a8', client: 'Care Person', stage: 'Done', careCheckIn: { start: '2027-05-30', end: null }, jobDate: { start: '2026-05-30' } })
 ];
 for (let i = 0; i < 45; i++) JOBS.push(job({ client: 'Backfill ' + i, stage: ['Lead', 'Quoted', 'Done'][i % 3], firstContact: { start: '2026-0' + (1 + (i % 9)) + '-10', end: null }, totalInc: 1000 + i }));
-const OUTBOX = [{ id: 'ob1', message: 'Payment reminder: Quoted But Done', text: 'Hi, invoice 900 for $4,000.00', status: 'Drafted', type: 'Payment reminder', sendTo: '0400 000 001', sendOn: { start: iso(0) }, why: 'x [auto pay INV-2026-900]', photo: null, client: ['a1'] }];
+const OUTBOX = [{ id: 'ob1', message: 'Payment reminder: Quoted But Done', text: 'Hi, invoice 900 for $4,000.00', status: 'Drafted', type: 'Payment reminder', sendTo: '0400 000 001', sendOn: { start: iso(0) }, why: 'x [auto pay INV-2026-900]', photo: null, client: ['a1'] },
+  { id: 'ob2', message: 'Aftercare: Emailed Person', text: 'Hi, here is how to look after the floor', status: 'Approved', type: 'Aftercare', sendTo: null, channel: 'Email', emailTo: 'emailed@example.com', sendOn: { start: iso(1) }, why: 'Job finished [auto aftercare zz]', photo: null, client: [] },
+  { id: 'ob3', message: 'Appointment reminder: Late <b>Person</b>', text: 'Quick reminder', status: 'Drafted', type: 'Appointment reminder', sendTo: '0400 000 003', sendOn: { start: iso(2) }, why: 'SEND FAILED: iMessage not delivered <img src=x onerror=alert(1)> || Booked. [auto remind yy]', photo: null, client: [] }];
 
 const LEADS = [
   { id: 'l1', name: 'Due Lead', status: 'Contacted', type: 'Builder', campaign: 'Builder outreach', nextFollowUp: { start: iso(-1) }, phone: '0400 555 555', followUps: 0, doNotContact: false, converted: [] },
@@ -84,7 +86,8 @@ const section = title => { const h = $$('h2').find(x => x.textContent.indexOf(ti
   ok(/Done No Date/.test(owed) && /Final unpaid, \$499\.99/.test(owed), 'today: a Done job with no job date and an unpaid final shows under Money owed');
   ok(!/Lost Void|Paid Done/.test(owed), 'today: Lost, void and paid jobs are not owed');
   ok(/Starts Soon/.test(section('Chase before the job').map(e => e.textContent).join('|')), 'today: job starting within 7 days without a contract is in Chase before the job');
-  ok(/1 text waiting/.test($('#view').textContent), 'today: shows the waiting Outbox count');
+  ok(/2 texts waiting/.test($('#view').textContent), 'today: shows the waiting Outbox count');
+  ok(/1 message did not go\. Tap to sort it out/.test($('#view').textContent), 'today: says when a message failed to send');
 
   $$('nav button').find(b => b.dataset.tab === 'pipeline').click(); await tick();
   const counts = {}; JOBS.forEach(j => { counts[j.stage] = (counts[j.stage] || 0) + 1; });
@@ -113,8 +116,11 @@ const section = title => { const h = $$('h2').find(x => x.textContent.indexOf(ti
   $('#backBtn').click(); await tick();
 
   $$('nav button').find(b => b.dataset.tab === 'outbox').click(); await tick();
-  ok(/Quoted But Done/.test($('.ob').textContent) && /Payment reminder/.test($('.ob').textContent), 'outbox: shows the draft with its client and type');
-  $('[data-obact=Approved]').click(); await tick();
+  const obs = $$('.ob');
+  ok(obs.length === 3 && /Late <b>Person<\/b>/.test(obs[0].textContent) && obs[0].classList.contains('flagged') && /^SEND FAILED: iMessage not delivered <img/.test(obs[0].querySelector('.flag').textContent) && obs[0].querySelector('.why').textContent === 'Booked. [auto remind yy]' && !obs[0].querySelector('img') && !obs[0].querySelector('b'), 'outbox: a message that failed to send comes first with the reason in red, shown as plain text');
+  ok(/Quoted But Done/.test(obs[1].textContent) && /Payment reminder/.test(obs[1].textContent) && !obs[1].querySelector('.flag') && !obs[1].classList.contains('flagged'), 'outbox: shows the draft with its client and type');
+  ok(/emailed@example\.com/.test(obs[2].querySelector('.sub').textContent), 'outbox: an email shows the address it will go to');
+  obs[1].querySelector('[data-obact=Approved]').click(); await tick();
   const set = calls.filter(c => c.action === 'outboxSet').pop();
   ok(set && set.status === 'Approved' && set.id === 'ob1', 'outbox: Approve only marks the row Approved');
   ok(!calls.some(c => /send/i.test(c.action)), 'outbox: the app never asks to send anything');
