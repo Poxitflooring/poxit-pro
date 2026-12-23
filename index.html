@@ -1120,6 +1120,9 @@ function noFlakeSys(sys) { sys = sys || ''; return sys === 'Metallic Internal' |
 // Finish tiers (Classic, Gold, Platinum, Black Label) are on every epoxy system
 function tierApplies(z) { return !!z && !!PRICE.epoxy[z.sys]; }
 function isFlakeSys(z) { return !!z && /^(Flake|Quartz) /.test(z.sys || ''); }
+// The finish line printed on the quote. Classic's wording (textured, garages and outdoor areas) is written for flake and quartz,
+// so it stays off solid colour and metallic floors. A chosen upgrade (Gold, Platinum, Black Label) still prints on any system.
+function quoteFinishTier(z) { const t = zoneTier(z); return t === 'classic' && noFlakeSys(z.sys) ? '' : t; }
 // Old quotes and API input: no tier means Classic; the old fast cure add-on on a flake or quartz zone becomes Platinum
 // Older quotes held microcement as an epoxy system; it is its own service now
 function migrateMicroZones() {
@@ -2687,7 +2690,7 @@ function buildSectionsRaw() {
     if (z.colour && String(z.colour).trim()) desc += ' · Colour: ' + String(z.colour).trim();
     if (!z.area && !wallM2(z)) desc = 'Edges and add ons';
     else desc += ' · ' + (z.area || 0) + 'm²' + finishText(z) + (z.sys === 'Microcement' ? '' : ' · Diamond Grind Included');
-    const t = zoneTier(z);
+    const t = quoteFinishTier(z);
     sections.push({ key:'epoxy-'+i, category:'🪨 Epoxy Floor System', zoneName:z.name||('Zone '+(i+1)), desc:desc, addons:epoxyAddonsList(z), subtotal:epoxyZoneTotal(z),
       finish: t ? { tier:t, name:tierName(t), desc:PRICE.finishDesc[t] || '' } : null });
   });

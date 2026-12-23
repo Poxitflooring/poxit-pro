@@ -1695,6 +1695,16 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].colour=''; calcAll();"); ok(run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour:')<0,'FLAKE no colour line when left blank');
  ok(run("PRICE.suburbKm['Thornlands']")>30 && run("PRICE.suburbKm['Cedar Creek']")>0 && run("suburbBillableKm('Brisbane City')")>20,'SUBURBS more Logan, Redlands, Brisbane south and hinterland suburbs');
  run("S.client.suburb='Uki'"); ok(run("isNswJob()")===true,'SUBURBS Uki flagged as an NSW job'); run("confirmReset(false);");
+ // Classic finish wording stays off solid colour and metallic quotes (23 Dec)
+ run("confirmReset(false); S.client.first='Fin'; S.client.last='Line'; S.client.location='Internal'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=70; S.epoxyZones[0].sys='Solid Colour — Full System'; calcAll();");
+ var fq=function(){ return run("quoteDocHtml()"); }, fz=function(){ return JSON.parse(sec('epoxy-0')); };
+ ok(run("S.epoxyZones[0].tier")==='classic' && fz().finish===null && fq().indexOf('Classic finish')<0 && fq().indexOf('durable textured finish')<0 && Math.abs(fz().subtotal-70*75)<0.001,'FINISH LINE Classic wording stays off solid colour epoxy, price unchanged (70m² @ $75)');
+ run("S.epoxyZones[0].sys='Metallic Internal'; calcAll();"); ok(fz().finish===null && fq().indexOf('Classic finish')<0,'FINISH LINE Classic wording stays off metallic too');
+ run("setTier(0,'gold')"); ok(!!fz().finish && fz().finish.tier==='gold' && fq().indexOf('<strong>Gold finish:</strong>')>-1,'FINISH LINE a chosen upgrade still prints on metallic');
+ run("S.epoxyZones[0].sys='Solid Colour — Full System'; setTier(0,'platinum');"); ok(!!fz().finish && fz().finish.tier==='platinum' && fq().indexOf('<strong>Platinum finish:</strong>')>-1,'FINISH LINE a chosen upgrade still prints on solid colour');
+ run("S.epoxyZones[0].sys='Flake Internal'; setTier(0,'classic');"); ok(!!fz().finish && fz().finish.tier==='classic' && fq().indexOf('<strong>Classic finish:</strong> a durable textured finish')>-1,'FINISH LINE Classic still prints on flake');
+ run("S.epoxyZones[0].sys='Quartz Internal'; calcAll();"); ok(!!fz().finish && fz().finish.tier==='classic','FINISH LINE Classic still prints on quartz');
+ run("confirmReset(false);");
  // offline support
  var swSrc=require('fs').readFileSync(require('path').join(__dirname,'..','sw.js'),'utf8');
  ok(!!run("document.getElementById('pxOffline')") && /register\('sw\.js'\)/.test(run("document.getElementById('pxOffline').textContent")) && /crm\//.test(swSrc) && /script\.google\.com|location\.origin/.test(swSrc) && /poxit-update-ready/.test(swSrc),'OFFLINE tool registers sw.js; the CRM and Google are left alone; update banner wired');
