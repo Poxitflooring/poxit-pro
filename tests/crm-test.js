@@ -36,7 +36,7 @@ function makeWorld(opts) {
     return v;
   }
   function addPage(db, properties) {
-    const id = ('0000000000000000' + (++notion.seq).toString(16)).slice(-8) + 'aaaabbbbccccdddd00000000'.slice(0, 24);
+    const id = 'aaaabbbbccccdddd00000000'.slice(0, 24) + ('0000000000000000' + (++notion.seq).toString(16)).slice(-8); // unique in the last 8, like a real Notion id
     const p = { id: id, url: 'https://www.notion.so/' + id, db: db, last_edited_time: new Date().toISOString(), properties: {} };
     Object.keys(properties).forEach(k => { p.properties[k] = norm(properties[k]); });
     notion.pages[id] = p;
@@ -107,7 +107,8 @@ function makeWorld(opts) {
           getTitle: () => e.title, isAllDayEvent: () => true,
           getAllDayStartDate: () => new Date(e.start + 'T00:00:00'),
           getAllDayEndDate: () => { const d = new Date(e.end + 'T00:00:00'); d.setDate(d.getDate() + 1); return d; }
-        }))
+        })),
+        createAllDayEvent: (title, st, en) => { const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); const last = new Date(en.getTime()); last.setDate(last.getDate() - 1); events.push({ title, start: iso(st), end: iso(last) }); return {}; }
       })
     }
   };
@@ -316,7 +317,7 @@ function planFor(w, today, settings) {
     inv('INV-2026-508', 'PXT-1796000001001', 'Void', '1/12/2026', 500, 500, false, true)
   ]);
   let plan = planFor(pay, '2026-12-12');
-  ok(!plan.drafts.some(d => d.client === 'Lee Payer'), 'pay: no reminder before last day + 3 (10 Dec + 3 = 13 Dec)');
+  ok(!plan.drafts.some(d => d.client === 'Lee Payer' && d.type === 'Payment reminder'), 'pay: no reminder before last day + 3 (10 Dec + 3 = 13 Dec)');
   plan = planFor(pay, '2026-12-13');
   const lee = plan.drafts.find(d => d.client === 'Lee Payer');
   ok(!!lee && lee.type === 'Payment reminder', 'pay: reminder on last day + 3');
@@ -325,7 +326,7 @@ function planFor(w, today, settings) {
   ok(lee && !/INV-2026-508/.test(lee.why), 'pay: void invoice ignored');
   const sam = plan.drafts.find(d => d.client === 'Sam Small');
   ok(!!sam && !/early payment/i.test(sam.why), 'pay: under $3,000 has no early payment note');
-  ok(!plan.drafts.some(d => d.client === 'Held Client') && plan.held.some(h => /Held Client/.test(h)), 'pay: future Next follow up holds the reminder');
+  ok(!plan.drafts.some(d => d.client === 'Held Client' && d.type === 'Payment reminder') && plan.held.some(h => /Held Client/.test(h)), 'pay: future Next follow up holds the reminder');
   ok(planFor(pay, '2026-12-21').drafts.some(d => d.client === 'Held Client'), 'pay: reminder drafts once the hold date arrives');
   ok(!planFor(pay, '2026-12-10').drafts.some(d => d.client === 'No Date'), 'pay: no job date waits for invoice date + 7 + 3');
   ok(planFor(pay, '2026-12-11').drafts.some(d => d.client === 'No Date'), 'pay: no job date reminder on invoice date + 10');
@@ -387,13 +388,14 @@ function planFor(w, today, settings) {
   const r22 = planFor(appt, '2026-12-22').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Appointment reminder');
   ok(!!r22 && /Quick reminder we're starting tomorrow at 12 Reef Ct/.test(r22.text) && /in the morning/.test(r22.text), 'remind: day before, tomorrow, morning arrival');
   ok(!planFor(appt, '2026-12-25').drafts.some(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder'), 'remind: Monday start not reminded on Friday');
-  const r26 = planFor(appt, '2026-12-26').drafts.find(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder');
-  ok(!!r26 && /starting Monday 28 December/.test(r26.text), 'remind: Monday start reminded on the Saturday');
+  ok(!planFor(appt, '2026-12-26').drafts.some(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder'), 'remind: Monday start not reminded on the Saturday any more');
+  const r27 = planFor(appt, '2026-12-27').drafts.find(d => d.client === 'Monty Monday' && d.type === 'Appointment reminder');
+  ok(!!r27 && /starting tomorrow/.test(r27.text) && r27.sendAt === '2026-12-27T16:00:00+10:00' && /at 4pm/.test(r27.why), 'remind: Monday start reminded on the Sunday, held until 4pm');
   const after = planFor(appt, '2026-12-24').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Aftercare');
   ok(!!after && /thanks for having us out\. Your flake floor is all done/.test(after.text) && /24 hours/.test(after.text) && /72 hours before any heavy furniture, and 4 days before any cars/.test(after.text) && /full strength after 7 days/.test(after.text) && /final invoice is on its way/.test(after.text), 'aftercare: last job day thanks, care basics and invoice note');
   ok(!planFor(appt, '2026-12-23').drafts.some(d => d.client === 'Tess Booked' && d.type === 'Aftercare'), 'aftercare: not before the last day');
   const n17 = planFor(appt, '2026-12-17');
-  ok(n17.notes.some(n => /Paid Pete: job finished 14 Dec and the final is paid\. Set Review to Approved/.test(n)) && !n17.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request'), 'review note: paid job 3 days on, note for Dom, no draft');
+  ok(a1.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request' && /Homeowner, so asked by default/.test(d.why)) && !n17.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request'), 'review: a homeowner is asked by default, up to 7 days after the job, and only once');
   ok(!planFor(appt, '2026-12-16').notes.some(n => /Paid Pete: job finished/.test(n)), 'review note: not before 3 days');
   const vis = a1.drafts.find(d => d.client === 'Vera Visit' && d.type === 'Site visit confirmation');
   ok(!!vis && /Just confirming I'll come out on Monday 21 December to 5 Sun St to measure up/.test(vis.text), 'visit: calendar site visit within 3 days gets a confirmation');
@@ -420,7 +422,7 @@ function planFor(w, today, settings) {
     { name: 'Gate Clear', stage: 'Booked', keys: 'PXT-1796000002003', phone: '0400 200 300', job: ['2026-12-19'], deposit: true, contract: true },
     { name: 'Review Yes', stage: 'Booked', keys: 'PXT-1796000002004', phone: '0400 200 400', job: ['2026-12-14', '2026-12-16'], review: 'Approved', types: ['Flake'], photos: 'https://drive.google.com/folder/x', contract: true, deposit: true },
     { name: 'Review Not Asked', stage: 'Booked', keys: 'PXT-1796000002005', phone: '0400 200 500', job: ['2026-12-16'], contract: true, deposit: true },
-    { name: 'Care Due', stage: 'Done', keys: 'PXT-1796000002006', phone: '0400 200 600', job: ['2025-12-10', '2025-12-12'], types: ['Grind and seal'], talkOften: true },
+    { name: 'Care Due', stage: 'Done', keys: 'PXT-1796000002006', phone: '0400 200 600', job: ['2026-02-10', '2026-02-12'], review: 'Received', types: ['Grind and seal'], talkOften: true },
     { name: 'Care Signed', stage: 'Done', keys: 'PXT-1796000002007', phone: '0400 200 700', job: ['2025-12-10'], carePlan: true },
     { name: 'Follow Me', stage: 'Quoted', keys: 'PXT-1796000002008', phone: '0400 200 800', sent: '2026-12-05', types: ['Epoxy'] },
     { name: 'Acme Gym (Jo Smith)', stage: 'Quoted', keys: 'PXT-1796000002009', sent: '2026-12-06' },
@@ -438,10 +440,10 @@ function planFor(w, today, settings) {
   const rev = plan.drafts.find(d => d.client === 'Review Yes' && d.type === 'Review request');
   ok(!!rev && rev.type === 'Review request' && /g\.page\/r\/CeyLbkWqNQ_hEBM\/review/.test(rev.text) && /flake floor/.test(rev.text), 'review: drafted on the completion day for an Approved client with the review link');
   ok(rev && rev.photo === 'https://drive.google.com/folder/x', 'review: photo link from the job card attached');
-  ok(!plan.drafts.some(d => d.client === 'Review Not Asked' && d.type === 'Review request') && plan.notes.some(n => /Review Not Asked/.test(n)), 'review: not Approved means no draft, just a note for Dom');
+  ok(plan.drafts.some(d => d.client === 'Review Not Asked' && d.type === 'Review request'), 'review: a homeowner with Review blank is asked on the completion day');
   ok(!planFor(life, '2026-12-15').drafts.some(d => d.client === 'Review Yes' && d.type === 'Review request'), 'review: not drafted before the job finishes');
   const care = plan.drafts.find(d => d.client === 'Care Due');
-  ok(!!care && care.type === 'Care Plan check in' && /^Hi Care, It's been 12 months/.test(care.text.replace("Hi Care, it", 'Hi Care, It')), 'care: check in at 12 months; Talk often skips the intro');
+  ok(!!care && care.type === 'Care Plan check in' && /^Hi Care, It's been 10 months/.test(care.text.replace("Hi Care, it", 'Hi Care, It')), 'care: Care Plan offer at 10 months; Talk often skips the intro');
   ok(!plan.drafts.some(d => d.client === 'Care Signed'), 'care: already on a Care Plan, nothing drafted');
   ok(!plan.drafts.some(d => d.type === 'Quote follow up') && plan.held.some(h => /Follow Me/.test(h)), 'follow ups: OFF by default, only listed as held');
   const on = planFor(life, '2026-12-16', { followUps: true });
@@ -472,7 +474,7 @@ function planFor(w, today, settings) {
   ok(dates.source === 'calendar' && dates.end === '2026-12-05' && dates.moved === true, 'calendar: matching event overrides the CRM job date');
   const p2 = cal.run('PXD_plan_')({ pages: clientsOf(cal), invoices: cal.run('PXD_invoiceList_')(cal.sheets.Invoices.getDataRange().getValues()),
     events: [{ title: 'Robin Calendar flake garage', start: '2026-12-03', end: '2026-12-05' }], outbox: [], today: '2026-12-07', settings: {} });
-  ok(p2.drafts.length === 0, 'calendar: reminder waits for the calendar last day + 3 (5 Dec + 3 = 8 Dec)');
+  ok(!p2.drafts.some(d => d.type === 'Payment reminder'), 'calendar: reminder waits for the calendar last day + 3 (5 Dec + 3 = 8 Dec)');
 
   // End to end through Apps Script entry points
   const e2e = dailyWorld([{ name: 'Lee Payer', stage: 'Done', keys: 'PXT-1796000001001', phone: '0400 100 100', total: 4400 }],
@@ -661,6 +663,100 @@ function planFor(w, today, settings) {
   const nc = clientPage(w2, { name: 'Nora Nocal', stage: 'Quoted', keys: 'PXT-1796200000001', pdf: 'https://drive.google.com/q', contract: true, job: ['2026-12-20', '2026-12-23'] });
   const r3 = w2.run('PXC_syncAll()');
   ok(w2.notion.pages[nc.id].properties.Stage.status.name === 'In progress' && r3.stages.calendar === 'not available', 'sync stages: with no calendar access it still runs, using invoices and the CRM job date');
+})();
+
+/* ================================================================== 6. stage 2 rules: follow up rhythm, Lost, 4pm reminder, Christmas, reviews, check ins, calendar */
+(function stage2Tests() {
+  const T = '2026-12-16';
+  const run = (w, today, settings, outbox, proof, events) => w.run('PXD_plan_')({ pages: JSON.parse(JSON.stringify(clientsOf(w))), invoices: [], events: events || [],
+    outbox: outbox || [], today, settings: Object.assign({ followUps: true, payDays: 3, gateDays: 7 }, settings || {}), proof });
+  const full = (w, n) => clientsOf(w).find(p => titleOf(p) === n).id;
+  const sid = (w, n) => w.run('PXD_shortId_')(full(w, n));
+  const fu = (plan, n) => plan.drafts.filter(d => d.client === n && d.type === 'Quote follow up');
+
+  const w = dailyWorld([
+    { name: 'Fay Fourteen', stage: 'Quoted', keys: 'PXT-1796000009001', phone: '0400 900 001', sent: '2026-11-26', types: ['Epoxy'] },
+    { name: 'Tom Two', stage: 'Quoted', keys: 'PXT-1796000009002', phone: '0400 900 002', sent: '2026-12-14' },
+    { name: 'Hal Held', stage: 'Quoted', keys: 'PXT-1796000009003', phone: '0400 900 003', sent: '2026-12-01', next: '2026-12-30' },
+    { name: 'Nina Ninety', stage: 'Quoted', keys: 'PXT-1796000009004', phone: '0400 900 004', sent: '2026-09-10' },
+    { name: 'Olga Old', stage: 'Quoted', keys: 'PXT-1796000009005', phone: '0400 900 005', sent: '2026-05-01' },
+    { name: 'Noel Noproof', stage: 'Quoted', keys: 'PXT-1796000009006', phone: '0400 900 006', email: 'noel@example.com', sent: '2026-12-01' }
+  ]);
+  const p1 = run(w, T);
+  const fay = fu(p1, 'Fay Fourteen')[0];
+  ok(fu(p1, 'Fay Fourteen').length === 1 && /\[auto follow \w+ d14\]/.test(fay.why) && /day 14 follow up/.test(fay.why) && /just touching base on your epoxy floor quote/.test(fay.text), 'rhythm: 20 days after the quote, one follow up for day 14 in Dom\'s wording');
+  ok(fu(p1, 'Tom Two').length === 0, 'rhythm: nothing before day 3');
+  ok(fu(p1, 'Hal Held').length === 0 && p1.held.some(h => /Hal Held: follow up held until 30 Dec/.test(h)), 'rhythm: Next follow up on the row holds it');
+  ok(fu(p1, 'Nina Ninety').length === 1 && /d90\]/.test(fu(p1, 'Nina Ninety')[0].why) && !p1.lost.some(l => l.client === 'Nina Ninety'), 'rhythm: past 90 days gets its last message first, not Lost yet');
+  ok(p1.lost.some(l => l.client === 'Olga Old' && /Too old for a last message/.test(l.why)) && fu(p1, 'Olga Old').length === 0, 'lost: over 180 days goes straight to Lost with no message');
+  const sentRow = { why: 'x [auto follow ' + sid(w, 'Fay Fourteen') + ' d14]', status: 'Sent', sendOn: '2026-12-16' };
+  ok(fu(run(w, '2026-12-17', {}, [sentRow]), 'Fay Fourteen').length === 0, 'rhythm: the same day is never drafted twice');
+  const d30 = fu(run(w, '2026-12-27', {}, [sentRow]), 'Fay Fourteen');
+  ok(d30.length === 1 && /d30\]/.test(d30[0].why), 'rhythm: the next one comes at day 30');
+  ok(fu(run(w, T, {}, [{ why: '[auto follow ' + sid(w, 'Fay Fourteen') + ' 2026-12-10]', status: 'Drafted', sendOn: '2026-12-10' }]), 'Fay Fourteen').length === 0, 'rhythm: a follow up still waiting in the Outbox blocks the next one');
+  const finalSent = [{ why: '[auto follow ' + sid(w, 'Nina Ninety') + ' d90]', status: 'Sent', sendOn: '2026-12-08' }];
+  ok(run(w, T, {}, finalSent).lost.some(l => l.client === 'Nina Ninety'), 'lost: a week after the day 90 message with no booking');
+  ok(!run(w, '2026-12-12', {}, finalSent).lost.some(l => l.client === 'Nina Ninety'), 'lost: not inside the week');
+  const off = run(w, T, { followUps: false }, finalSent);
+  ok(off.lost.length === 0 && off.drafts.every(d => d.type !== 'Quote follow up') && off.held.some(h => /Fay Fourteen: quote follow up would be drafted/.test(h)), 'follow ups off: nothing drafted, nothing set to Lost');
+  const nc = fu(run(w, T, { newCopy: true }), 'Fay Fourteen')[0];
+  ok(/locking in jobs for the next few weeks/.test(nc.text) && !hasDash(nc.text), 'new wording: day 14 has its own line once CRM_NEW_COPY is on');
+  ok([3, 7, 14, 30, 60, 90].every(n => { const t = w.run('PXD_followStepText_')({ first: 'Sam' }, clientsOf(w)[0], n); return /^Hey Sam, /.test(t) && /Cheers, Dom$/.test(t) && !hasDash(t); }), 'new wording: every day\'s line greets by name, signs off, no dashes');
+  const proof = {}; proof[full(w, 'Noel Noproof')] = '';
+  const np = run(w, T, {}, [], proof);
+  ok(fu(np, 'Noel Noproof').length === 0 && np.held.some(h => /Noel Noproof: no sent email found for this quote/.test(h)), 'proof: no sent email means no follow up, only a note');
+  proof[full(w, 'Noel Noproof')] = '2026-12-09';
+  const wp = fu(run(w, T, {}, [], proof), 'Noel Noproof');
+  ok(wp.length === 1 && /Quote sent 9 Dec, day 7 follow up/.test(wp[0].why), 'proof: counted from the day the quote was emailed, not the day the PDF was made');
+
+  const w2 = dailyWorld([
+    { name: 'Rita Homeowner', stage: 'In progress', keys: 'PXT-1796000009101', phone: '0400 910 001', job: ['2026-12-14', '2026-12-16'], types: ['Flake'], contract: true, deposit: true },
+    { name: 'Bizco Pty Ltd (Sam)', stage: 'In progress', keys: 'PXT-1796000009102', phone: '0400 910 002', job: ['2026-12-16'], contract: true, deposit: true },
+    { name: 'Rhea Received', stage: 'Paid', keys: 'PXT-1796000009103', phone: '0400 910 003', job: ['2026-12-12'], review: 'Received', finalPaid: true },
+    { name: 'Quin Quarter', stage: 'Paid', keys: 'PXT-1796000009104', phone: '0400 910 004', job: ['2026-09-10', '2026-09-12'], finalPaid: true, review: 'Received', types: ['Grind and seal'] },
+    { name: 'Cara Tenmonths', stage: 'Paid', keys: 'PXT-1796000009105', phone: '0400 910 005', job: ['2026-02-10', '2026-02-12'], finalPaid: true, review: 'Received' },
+    { name: 'Bo Booked', stage: 'Booked', keys: 'PXT-1796000009106', phone: '0400 910 006', job: ['2027-01-04', '2027-01-06'], contract: true, deposit: true, types: ['Epoxy'] }
+  ]);
+  const q1 = run(w2, T);
+  const rv = q1.drafts.find(d => d.client === 'Rita Homeowner' && d.type === 'Review request');
+  ok(!!rv && /Homeowner, so asked by default/.test(rv.why) && /g\.page\/r\//.test(rv.text), 'review: every homeowner is asked on the completion day');
+  ok(!q1.drafts.some(d => /Bizco/.test(d.client) && d.type === 'Review request') && q1.notes.some(n => /Bizco.*Business client/.test(n)), 'review: a business is only asked when Review is Approved');
+  const asked = n => [{ why: '[auto review ' + sid(w2, n) + ']', status: 'Sent', sendOn: '2026-12-16' }];
+  const n4off = run(w2, '2026-12-20', {}, asked('Rita Homeowner'));
+  ok(!n4off.drafts.some(d => /n4\]/.test(d.why)) && n4off.held.some(h => /Rita Homeowner: review nudge \(day 4\)/.test(h)), 'review nudge: waits until the new wording is approved');
+  const n4 = run(w2, '2026-12-20', { newCopy: true }, asked('Rita Homeowner')).drafts.find(d => /n4\]/.test(d.why));
+  ok(!!n4 && n4.client === 'Rita Homeowner' && /hope you're loving the new flake floor/.test(n4.text) && !hasDash(n4.text.replace(/https:\S+/, '')), 'review nudge: day 4 once the request has been sent');
+  const n10 = run(w2, '2026-12-26', { newCopy: true }, asked('Rita Homeowner').concat([{ why: '[auto review ' + sid(w2, 'Rita Homeowner') + ' n4]', status: 'Sent', sendOn: '2026-12-20' }])).drafts.filter(d => d.client === 'Rita Homeowner' && d.type === 'Review request');
+  ok(n10.length === 1 && /n10\]/.test(n10[0].why) && /last one from me/.test(n10[0].text), 'review nudge: day 10 is the last');
+  ok(!run(w2, '2026-12-16', { newCopy: true }, asked('Rhea Received')).drafts.some(d => d.client === 'Rhea Received'), 'review nudge: Review set to Received stops them');
+  ok(q1.held.some(h => /Quin Quarter: 3 month check in is due, but there is no news line yet/.test(h)) && !q1.drafts.some(d => d.client === 'Quin Quarter'), 'check in: due at 3 months but held with no news line');
+  const ci = run(w2, T, { newCopy: true, news: 'We now do microcement and spraycrete' }).drafts.find(d => d.client === 'Quin Quarter');
+  ok(!!ci && ci.type === 'Care Plan check in' && /\[auto checkin \w+ m3\]/.test(ci.why) && /We now do microcement and spraycrete\. Got another area/.test(ci.text) && !hasDash(ci.text), 'check in: every 3 months, carrying the news line');
+  const care10 = q1.drafts.find(d => d.client === 'Cara Tenmonths');
+  ok(!!care10 && /It's been 10 months since we did your floor/.test(care10.text) && /10 months since the job/.test(care10.why), 'care: the Care Plan offer goes at 10 months');
+  ok(q1.events.length === 1 && q1.events[0].title === 'Bo Booked - epoxy floor (CONFIRMED)' && q1.events[0].start === '2027-01-04' && q1.events[0].end === '2027-01-06', 'calendar: a Booked job with dates only in the CRM gets a calendar event');
+  ok(run(w2, T, {}, [], undefined, [{ title: 'Bo Booked epoxy', start: '2027-01-04', end: '2027-01-06' }]).events.length === 0, 'calendar: nothing made when the event is already there');
+  ok(!run(w2, '2027-01-02').drafts.some(d => d.client === 'Bo Booked' && d.type === 'Appointment reminder'), 'remind: Monday 4 Jan start, nothing on the Saturday');
+  const sun = run(w2, '2027-01-03').drafts.find(d => d.client === 'Bo Booked' && d.type === 'Appointment reminder');
+  ok(!!sun && sun.sendAt === '2027-01-03T16:00:00+10:00' && /starting tomorrow/.test(sun.text), 'remind: Monday 4 Jan start is reminded Sunday 3 Jan at 4pm');
+  const xmas = run(w2, '2026-12-25', { newCopy: true, news: 'x' });
+  ok(xmas.drafts.length === 0 && xmas.lost.length === 0 && xmas.events.length === 0 && /Christmas Day/.test(xmas.notes[0]), 'Christmas Day: nothing is drafted');
+
+  // through the real daily run: Lost is written to the row and the calendar event is made
+  const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+  const live = dailyWorld([
+    { name: 'Stale Quote', stage: 'Quoted', keys: 'PXT-1796000009201', phone: '0400 920 001', sent: plus(-400) },
+    { name: 'Ivy Incrm', stage: 'Booked', keys: 'PXT-1796000009202', phone: '0400 920 002', job: [plus(12), plus(13)], contract: true, deposit: true, types: ['Flake'] }
+  ], [], [], { CRM_FOLLOWUPS: 'on', CRM_FOLLOW_PROOF: 'off' });
+  const counts = live.run('PXD_run()');
+  const isXmas = /-12-25$/.test(plus(0));
+  const stage = n => clientsOf(live).find(p => titleOf(p) === n).properties.Stage.status.name;
+  const made = live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Ivy Incrm/.test(e.title));
+  ok(isXmas ? stage('Stale Quote') === 'Quoted' : (stage('Stale Quote') === 'Lost' && counts.lost === 1), 'daily run: an old dead quote is set to Lost on the row');
+  ok(isXmas ? made.length === 0 : (made.length === 1 && made[0].title === 'Ivy Incrm - flake floor (CONFIRMED)' && made[0].start === plus(12) && made[0].end === plus(13)), 'daily run: the job event is made in the calendar, first to last day');
+  const again = live.run('PXD_run()');
+  ok(isXmas || (again.calendar === 0 && live.run('PXD_calendarEvents_')('x', plus(0)).filter(e => /Ivy Incrm/.test(e.title)).length === 1), 'daily run: the event is not made twice');
 })();
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed');
