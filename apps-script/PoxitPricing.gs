@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: df3bed187adf
+//  Pricing version: 510d144572bc
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -90,7 +90,7 @@ const PRICE = {
   // Offers, upgrades and deposits (all editable in the Price Table)
   offers: { warrantyStdYears:5, warrantyExtYears:10, warrantyPct:10, warrantyCap:0,
             priorityPct:5, priorityMin:250, priorityMax:1500, priorityDays:7,
-            bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:14, maxOffers:2,
+            bundlePct:10, onsitePct:15, bookNowPct:2, promoPct:10, newServicePct:10, showcaseFlakeM2:10, priceLockDays:30, maxOffers:2,
             earlyPct:3, earlyMin:3000, depositCommercialPct:50, referralPer:100, referralMax:300, afterEveningPct:20, afterWeekendPct:20, afterNightPct:30, shiftMaxHours:10, dayHours:8,
             domTier1Max:3300, domTier1Pct:20, domTier2Max:19999, domTier2Pct:10, domTier3Pct:5 },
   // Basic Care Plan price by floor size (the Care Plan sign up credit)
@@ -1618,7 +1618,7 @@ function workContractHTML(money, c, sig) {
     ['2. Works', 'The Contractor agrees to carry out the works described in the attached Quote / Scope of Works (reference ' + (c.ref||'—') + ', dated ' + (c.date||'—') + ') at the site address stated in the Quote ("the Works").'],
     ['3. Price', 'The total price for the Works is <strong>' + fmt(incGst) + ' (inc GST)</strong> as set out in the attached Quote. All prices include GST unless stated otherwise.'],
     ['4. Deposit', depLine + ' The balance is due on completion of work before Poxit leaves the site' + (dep.domestic ? ', less any progress payments made' : '') + '.'],
-    ['5. Quote Validity', 'This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price. After that, pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
+    ['5. Quote Validity', 'This quote is valid for 30 days from the date of issue. Accept within 30 days to lock in the quoted price. After that, pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
     ['6. Scope Changes', 'Any change to the scope of works must be agreed in writing (email or text is sufficient) before the variation is carried out. Variations are charged at the rates set out in the Quote or, if not listed, at a reasonable rate.'],
     ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + (PRICE.trip || 80) + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
     ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
@@ -1850,12 +1850,16 @@ function priceLockInfo(now) {
   const lock = new Date(qd.getFullYear(), qd.getMonth(), qd.getDate() + days);
   const today = now || new Date();
   const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  return { days: days, lockDate: fmtAUDate(lock), expiry: S.client.valid || '', locked: t0 <= lock };
+  // A lock that runs to the expiry date or past it covers the whole life of the quote
+  const exp = parseAUDate(S.client.valid);
+  const whole = !!exp && lock >= exp;
+  return { days: whole ? Math.round((exp - qd) / 86400000) : days, lockDate: fmtAUDate(whole ? exp : lock), expiry: S.client.valid || '', locked: t0 <= (whole ? exp : lock), whole: whole };
 }
 function priceLockText(now) {
   const p = priceLockInfo(now);
   if (!p) return S.client.valid ? 'This quote expires on ' + S.client.valid + '.' : '';
   if (!p.locked) return 'This quote expires on ' + p.expiry + '.';
+  if (p.whole) return 'Your price is locked in for ' + p.days + ' days. Accept by ' + p.lockDate + ' to keep it. After that, this quote expires.';
   return 'Accept within ' + p.days + ' days (by ' + p.lockDate + ') to lock in this price. After that, pricing may be reviewed until this quote expires on ' + p.expiry + '.';
 }
 function bookingText() {
@@ -2257,6 +2261,6 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: 'df3bed187adf', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: '510d144572bc', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
 })();

@@ -1146,8 +1146,19 @@ setTimeout(async ()=>{try{
  run("S.epoxyZones[0].area=300; calcAll();"); ok(run("quoteMoney().deposit.pct")===5,'DEPOSIT domestic $20,000 and over = 5%');
  run("S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].area=30; S.offers.bundle=true; S.offers.bookNow=true; calcAll();");
  // price lock
- run("S.client.date=fmtAUDate(new Date()); S.client.valid='01/01/2099';"); ok(/^Accept within 14 days \(by \d\d\/\d\d\/\d{4}\) to lock in this price\. After that, pricing may be reviewed until this quote expires on 01\/01\/2099\.$/.test(run("priceLockText()")),'PRICE LOCK shows the lock deadline');
- run("S.client.date=fmtAUDate(new Date(Date.now()-16*86400000));"); ok(run("priceLockText()")==='This quote expires on 01/01/2099.','PRICE LOCK after 14 days shows just the expiry');
+ run("S.client.date=fmtAUDate(new Date()); S.client.valid='01/01/2099';"); ok(/^Accept within 30 days \(by \d\d\/\d\d\/\d{4}\) to lock in this price\. After that, pricing may be reviewed until this quote expires on 01\/01\/2099\.$/.test(run("priceLockText()")),'PRICE LOCK shows the lock deadline');
+ run("S.client.date=fmtAUDate(new Date(Date.now()-32*86400000));"); ok(run("priceLockText()")==='This quote expires on 01/01/2099.','PRICE LOCK after 30 days shows just the expiry');
+ // price lock runs the full 30 days of the quote (25 Dec 2026, was 14)
+ ok(run("PRICE_DEFAULTS.offers.priceLockDays")===30,'PRICE LOCK default is 30 days');
+ run("stampQuoteDates();"); var lk=run("priceLockInfo()"); var lkExp=run("fmtAUDate(parseAUDate(S.client.valid))");
+ ok(lk.whole===true && lk.days===30 && lk.lockDate===lkExp,'PRICE LOCK ends the same day the quote expires');
+ ok(run("priceLockText()")==='Your price is locked in for 30 days. Accept by '+lkExp+' to keep it. After that, this quote expires.','PRICE LOCK line reads cleanly when the lock covers the whole quote');
+ ok(run("priceLockText()").indexOf('may be reviewed')<0 && run("quoteDocHtml()").indexOf('Your price is locked in for 30 days. Accept by '+lkExp)>-1 && run("quoteDocHtml()").indexOf('14 days')<0,'PRICE LOCK prints on the quote with no 14 day line left');
+ ok(run("priceLockInfo(new Date(Date.now()+30*86400000)).locked")===true && run("priceLockInfo(new Date(Date.now()+31*86400000)).locked")===false,'PRICE LOCK holds on day 30 and ends on day 31');
+ run("PRICE.offers.priceLockDays=14;"); ok(/^Accept within 14 days \(by \d\d\/\d\d\/\d{4}\) to lock in this price\. After that, pricing may be reviewed until this quote expires on /.test(run("priceLockText()")),'PRICE LOCK shorter than the quote still shows both dates');
+ run("PRICE.offers.priceLockDays=45;"); ok(run("priceLockInfo()").days===30 && run("priceLockInfo()").lockDate===lkExp,'PRICE LOCK never runs past the expiry date');
+ run("PRICE.offers.priceLockDays=0;"); ok(run("priceLockText()").indexOf('This quote expires on ')===0,'PRICE LOCK 0 is still off');
+ run("PRICE.offers.priceLockDays=30;");
  // 8. invoices with payment history
  run("S.saveKey='PXT-1790000000001'; S.client.ref='PXT-2026-300'; LEDGER={key:S.saveKey,loaded:true,rows:[{invNo:'INV-2026-050',type:'Deposit',date:'01/12/2026',amount:494.8,paid:true},{invNo:'INV-2026-051',type:'Progress',date:'05/12/2026',amount:1000,paid:false,progressNo:1}]};");
  await run("makeInvoice('final')"); await run("window.__invoiceSaved"); var fi=run("window.__doc"); var tot=run("quoteMoney().incGst");
@@ -1688,7 +1699,7 @@ setTimeout(async ()=>{try{
  ok(run("clientDocText('First 30m² @ $8/m² · AquaSeal ($10/m²)')")==='First 30m² · AquaSeal' && run("clientDocText('Seal · 12m² (min charge $450)')")==='Seal · 12m² (min charge $450)','CLIENT DOC text cleaner keeps minimums, drops rates');
  run("S.lineEdits={}; S.custom.items=[]; confirmReset(false);");
  run("confirmReset(false);"); var vq=run("quoteDocHtml()");
- ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 14 days to lock in the quoted price.')>-1,'VALIDITY quote and contract both say 30 days, with the 14 day price lock');
+ ok(vq.indexOf('valid for <strong>14 days</strong>')<0 && vq.indexOf('valid for <strong>30 days</strong>')>-1 && run("workContractHTML(quoteMoney(), S.client, {})").indexOf('This quote is valid for 30 days from the date of issue. Accept within 30 days to lock in the quoted price.')>-1,'VALIDITY quote, contract and price lock all say 30 days');
  // flake colour name and more suburbs (23 Dec)
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=30; S.epoxyZones[0].colour='Grey Granite'; showTab('services'); renderDetails(); calcAll();");
  ok(run("document.querySelector('[data-bind=\"epoxyZones.0.colour\"]')")!==null && run("buildSections().find(function(x){return x.key==='epoxy-0';}).desc").indexOf('Colour: Grey Granite')>-1 && run("quoteDocHtml()").indexOf('Colour: Grey Granite')>-1,'FLAKE colour name box on the epoxy area and printed on the quote');
