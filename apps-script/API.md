@@ -81,3 +81,30 @@ Flake and quartz epoxy areas take a finish: `"finishTier": "classic" | "gold" | 
 - `toolDraft` (no key, used by the tool's "Send to Gmail" button): `{ "key": "PXT-1796…", "kind": "Quote" | "Invoice", "invNo": "INV-2026-053", "subject": "…", "body": "…" }`. Makes a Gmail draft from Dominic@poxitflooring.com.au, always addressed to the client email saved on that quote, with that quote's (or invoice's) latest Drive PDF attached, plus the signature. It never sends. Returns `gmailLink`, which opens the draft in Dom's Gmail.
 - The Work Contract and signature page stay on the invoices (deposit invoice, and every invoice once the quote is accepted). The quote has none.
 - Standard workmanship warranty is 5 years, included. The paid extension only shows if the Price Table's extended term is set longer than the standard one.
+
+## Accepted jobs keep their price (25 Dec 2026)
+
+A quote follows today's prices until it is accepted. From then on its lines, total, deposit and warranty words are the ones the client accepted, whatever the Price Table, the tool's own prices or its automatic lines (waste, tip run, travel, days) do later. The tool, `updateQuote`, `regeneratePdf`, `saveQuote`, `savePdf` and every invoice (deposit, progress, final, full, paid) all read the same locked price.
+
+**What counts as accepted.** Any one of these: `state.accepted` is set, the status in column R is Accepted, Invoiced or Paid, or the quote has a Deposit, Progress, Final or Full Payment invoice, or a Paid receipt, that is not void.
+
+**Where it is kept.** In the quote itself, `state.acceptedPrice`: the lines and their amounts, ex GST, GST and inc GST, the deposit, the warranty words, approved variations, and a note of any change made on purpose. Do not write it by hand: `updateQuote` ignores it.
+
+**What price it locks at.** The total the quote was last saved with, which is the one the client was sent. If the same request also changes the job, or it is agreed on the tool's screen (signed on site, or booked from the Close page), it is the price at that moment.
+
+`updateQuote` on an accepted job:
+
+- Client details, notes, colours and status go through as usual. The total does not move.
+- Anything that would change the price (sizes, lines, days, travel, offers, taking it back to Quoted) is refused with a message that starts `LOCKED:`, and nothing is written.
+- Extra work goes on as a variation: add the area with `"onsite": { "vid": "V1", "approved": false, "days": 1 }` (V2 for the next one). It is priced at today's prices on top of the accepted total. Set `approved` to true when the client says yes, and that price is locked too.
+- `"unlock": true` changes the accepted price on purpose. Only the lines that change move, to today's prices. The rest keep their accepted amounts, and it locks again at the new total with a note of the change.
+- `"acceptedWarranty": "1 year workmanship warranty"` puts the warranty words of the client's own quote on an accepted job, when what was saved with it is not what their quote said.
+
+Create, update and regenerate now also return `locked` (null until the job is accepted): `incGst`, `exGst`, `since`, `why`, `changes`, `warranty`, and `from`, which says how it was locked: `quote` (nothing had moved), `saved` (rebuilt from the lines saved with it) or `total` (only the total was ever saved, so line prices print blank instead of being guessed). `getQuoteByRef` returns `todaysPrices` beside it.
+
+- `ledger` also returns `accepted`, `by`, `why`, and `saved` (the price it was last saved at) for a quote that is not locked yet.
+- `saveQuote` from a phone that had the quote open before it was accepted, or from an old copy of the tool, keeps the accepted price and takes only the client details, notes and colours. It returns `kept` when that happens.
+- `savePdf` turns away a quote or invoice PDF whose total is not the accepted one.
+- `PXA_checkAccepted` (run from the editor) lists every accepted job, the total it would lock at and what today's prices would give, and writes nothing. `PXA_lockAccepted` does it. Both can be run again safely.
+
+Every total is now rounded in one place: inc GST is worked out from the unrounded ex GST figure, and GST is the difference, so a PDF, the sheet and an invoice can no longer be a cent apart.

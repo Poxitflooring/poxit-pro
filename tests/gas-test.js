@@ -112,14 +112,15 @@ function boot(opts) {
   ok(env.sheets.Sheet1.getLastRow() === 2 && env.sheets.Sheet1.rows[0][0] === r.key, 'update stays on the same row (no duplicate)');
   ok(u.fileId === r.fileId && env.files[r.fileId].versions === 2 && Object.keys(env.files).length === filesBefore, 'same Drive file updated as a new version, no duplicate');
   ok(close(env.sheets.Sheet1.rows[0][9], u.totals.exGst) && env.sheets.Sheet1.rows[0][17] === 'Accepted' && JSON.parse(env.sheets.Sheet1.rows[0][6]).state.quoteStatus === 'Accepted', 'new totals and status on the row');
-  const u2 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, lineEdits: { 'seal-0': { amount: 950, name: 'Patio clean and premium seal' } },
+  // it is accepted now, so changing it from here on takes "unlock": true (price-lock-test.js covers the lock itself)
+  const u2 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, unlock: true, lineEdits: { 'seal-0': { amount: 950, name: 'Patio clean and premium seal' } },
     customItems: [{ desc: 'After hours access', price: 120 }] });
   ok(close(u2.totals.exGst, u.totals.exGst - 900 + 950 + 120), 'updateQuote line edit + custom line: ' + u2.totals.exGst);
   ok(env.files[r.fileId].data.indexOf('Patio clean and premium seal') > -1 && env.files[r.fileId].data.indexOf('After hours access') > -1, 'edited lines on the new PDF');
-  const u3 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, addAreas: [{ type: 'epoxy', name: 'Laundry', area: 8, system: 'Solid Colour — Full System', walls: true, wallM2: 4 }] });
+  const u3 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, unlock: true, addAreas: [{ type: 'epoxy', name: 'Laundry', area: 8, system: 'Solid Colour — Full System', walls: true, wallM2: 4 }] });
   const ln = u3.lines.find(l => l.key === 'epoxy-1');
   ok(ln && close(ln.amount, 8 * 75 + 4 * 75), 'addAreas with walls (wall rate = floor rate) ' + (ln && ln.amount));
-  const u4 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, removeAreas: [{ type: 'epoxy', index: 1 }], days: 4 });
+  const u4 = env.post({ action: 'updateQuote', key: KEY, ref: r.ref, unlock: true, removeAreas: [{ type: 'epoxy', index: 1 }], days: 4 });
   ok(!u4.lines.find(l => l.key === 'epoxy-1') && u4.days === 4, 'removeAreas and manual days');
   ok(/Nothing at/.test(env.post({ action: 'updateQuote', key: KEY, ref: r.ref, set: { 'tintedZones.3.area': 5 } }).message), 'bad path explains itself');
 

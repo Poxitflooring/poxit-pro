@@ -24,6 +24,9 @@
 //  in place. The Drive link, totals ex and inc GST and the date go back on the
 //  quote's row.
 //
+//  Accepted jobs keep the price the client accepted. updateQuote refuses to change one unless it is sent with
+//  "unlock": true (see "Accepted jobs keep their price" below and in API.md).
+//
 //  This script NEVER sends email.
 //
 //  First time: run PXA_setup once from the editor. It makes the key (see the
@@ -90,6 +93,7 @@ function PXA_createQuote_(b) {
   try {
     var st = PXP.freshState();
     PXA_deepMerge_(st, b.state || {});
+    delete st.acceptedPrice;   // a new quote starts at today's prices
     var c = b.client || {};
     ['first', 'last', 'phone', 'email', 'address', 'suburb', 'location', 'entity', 'area', 'clientNotes', 'internalNotes',
      'jobType', 'businessName', 'abn', 'customDeposit'].forEach(function (k) {
@@ -128,7 +132,8 @@ function PXA_createQuote_(b) {
     st.client.ref = PXA_nextQuoteRef_(0).ref;
     st.saveKey = key;
     PXA_stampDates_(st);
-    var res = PXA_price_(st, [], key, b.showPrices);
+    var acc = PXA_accepted_(st, b.status || '', key, []);   // made and accepted in one go: locks at this price
+    var res = PXA_price_(st, [], key, b.showPrices, false, acc.yes ? { accepted: true, hold: { on: acc.on || PXA_day_(), by: acc.by, why: acc.why } } : { accepted: false });
 
     var row = sh.getLastRow() + 1;
     PXA_writeRow_(sh, row, key, res, b.status || 'Quoted');
@@ -148,8 +153,10 @@ function PXA_getQuote_(b) {
     lastInvoice: vals[PXI.Q.INV_NO - 1] || '', lastInvoiceLink: vals[PXI.Q.INV_LINK - 1] || ''
   };
   if (b.withLines !== false) {
-    var res = PXA_price_(q.state, q.measureShapes, q.key, false, true);
+    var res = PXA_price_(q.state, q.measureShapes, q.key, false, true, PXA_lockArgs_(q));
     out.lines = res.lines; out.recalculated = res.totals; out.days = res.days;
+    out.locked = res.accepted;   // null until it is accepted
+    if (res.accepted) out.todaysPrices = PXA_price_(q.state, q.measureShapes, q.key, false, true, { today: true }).totals;
   }
   if (b.withState) out.state = q.state;
   return out;
@@ -195,12 +202,15 @@ function PXA_listQuotes_(b) {
 //                                            (name, desc, qty, unit, rate, amount, deleted)
 //   customItems: [{desc, note, qty, unit, rate, price}]   replaces the custom lines
 //   client: {...}, travel: {...}, days, status, showPrices, pdf
+// On an accepted job only the free parts change (client details, notes, colours, status, areas added as a variation).
+//   unlock: true            changes the accepted price on purpose: only the lines that are changed move
+//   acceptedWarranty: "..."  puts the warranty words of the client's own quote on an accepted job
 function PXA_updateQuote_(b) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     var q = PXA_load_(b);
-    var st = q.state;
+    var st = q.state, before = JSON.parse(JSON.stringify(q.state));
     if (b.merge) PXA_deepMerge_(st, b.merge);
     if (b.set) Object.keys(b.set).forEach(function (p) { PXA_setPath_(st, p, b.set[p]); });
     if (b.client) Object.keys(b.client).forEach(function (k) {
@@ -231,8 +241,9 @@ function PXA_updateQuote_(b) {
     PXA_applyExtras_(st, b);
     if (PXP.locations.indexOf(st.client.location) < 0) throw new Error('client.location must be Internal, External or Both.');
     PXA_needArea_(st);
+    var args = PXA_changeArgs_(b, q, before, st);
     PXA_stampDates_(st);
-    var res = PXA_price_(st, q.measureShapes, q.key, b.showPrices);
+    var res = PXA_price_(st, q.measureShapes, q.key, b.showPrices, false, args);
     PXA_writeRow_(q.sheet, q.row, q.key, res, b.status);
     var pdf = b.pdf === false ? null : PXA_savePdf_(res, q.key, q.row);
     return PXA_result_(res, q.key, pdf, q.row);
@@ -244,8 +255,8 @@ function PXA_regeneratePdf_(b) {
   lock.waitLock(30000);
   try {
     var q = PXA_load_(b);
-    var res = PXA_price_(q.state, q.measureShapes, q.key, b.showPrices);
-    // totals follow the current price table, so the row is refreshed too (dates stay as saved)
+    var res = PXA_price_(q.state, q.measureShapes, q.key, b.showPrices, false, PXA_lockArgs_(q));
+    // totals follow the current price table until the quote is accepted, so the row is refreshed too (dates stay as saved)
     PXA_writeRow_(q.sheet, q.row, q.key, res, null, true);
     var pdf = PXA_savePdf_(res, q.key, q.row);
     return PXA_result_(res, q.key, pdf, q.row);
@@ -253,11 +264,171 @@ function PXA_regeneratePdf_(b) {
 }
 
 // ---------------------------------------------------------------------
+//  Accepted jobs keep their price
+//  Once a quote is accepted, its lines, total and warranty words are the ones the client accepted, whatever
+//  the Price Table or the pricing code do later. They live in the quote itself (state.acceptedPrice, see
+//  ACCEPTED PRICE in the tool), so the tool, this API and every invoice always agree. Extra work goes on as a
+//  variation. Changing the accepted price takes "unlock": true.
+// ---------------------------------------------------------------------
+// Accepted: the quote says so, its status (column R) is Accepted, Invoiced or Paid, or it has a deposit, progress,
+// final or full payment invoice that is not void (a Paid receipt on its own counts too: the job has been paid for).
+function PXA_accepted_(state, rowStatus, key, invoices) {
+  var a = state && state.accepted;
+  if (a) return { yes: true, by: 'accepted', why: 'Accepted ' + (a.date || '') + (a.how ? ' (' + a.how + ')' : ''), on: a.date || '' };
+  var st = String(rowStatus || '').trim() || String((state && state.quoteStatus) || '').trim();
+  if (PXP.statusAccepted(st)) return { yes: true, by: 'status', why: 'Marked ' + st, on: '' };
+  var bill = PXA_bills_(key, invoices)[0];
+  if (bill) return { yes: true, by: 'invoice', why: 'Invoice ' + bill.invNo, on: bill.date };
+  return { yes: false, by: '', why: '', on: '' };
+}
+function PXA_bills_(key, invoices) {
+  return (invoices || PXI_invoicesForKey_(key)).filter(function (x) { return (PXI_BILLS_[x.type] || x.type === 'Paid') && !x.void; });
+}
+// The total and lines a quote was last saved with, from its row (vals = columns A to R).
+// Column D is written on every save. J, K and L are written on every save too, but also each time a PDF is exported,
+// so an old invoice export can have left a different total there. When they disagree, the one the client was invoiced
+// on is right, and with no invoice to go by the save is.
+function PXA_savedPrice_(vals, key, invoices) {
+  var d = PXI_num_(vals[PXI.Q.TOTAL - 1]), ex = PXI_num_(vals[PXI.Q.TOTAL_EX - 1]), inc = PXI_num_(vals[PXI.Q.TOTAL_INC - 1]), snap = null;
+  try { snap = vals[PXI.Q.SNAPSHOT - 1] ? JSON.parse(vals[PXI.Q.SNAPSHOT - 1]) : null; } catch (e) { snap = null; }
+  var saved = { ex: d, inc: 0, snapshot: null };
+  if (inc > 0 && (Math.abs(d - ex) < 0.011 || !(d > 0))) saved = { ex: d > 0 ? d : ex, inc: inc, snapshot: snap };
+  var bills = PXA_bills_(key, invoices).filter(function (b) { return b.jobTotal > 0; });
+  var invoiced = function (t) { return bills.some(function (b) { return Math.abs(b.jobTotal - t) < 0.02; }); };
+  if (inc > 0 && !saved.snapshot && !saved.inc && invoiced(inc) && !invoiced(PXI_round_(d * 1.1))) saved = { ex: ex, inc: inc, snapshot: snap };
+  return saved;
+}
+// For an accepted quote whose price was never locked (accepted before this went in): lock it at what it was saved with
+function PXA_hold_(q, acc, invoices) {
+  var s = PXA_savedPrice_(q.vals, q.key, invoices), inc = s.inc || PXI_round_(s.ex * 1.1), note = '';
+  var first = PXA_bills_(q.key, invoices).filter(function (b) { return b.jobTotal > 0; })[0];
+  if (first && Math.abs(first.jobTotal - inc - PXI_num_(s.snapshot && s.snapshot.variationsInc)) > 0.02)
+    note = first.invNo + ' was made out for a job total of ' + PXI_fmt_(first.jobTotal) + ', so check which total the client agreed to.';
+  return { on: (acc && acc.on) || PXA_day_(), by: (acc && acc.by) || 'status', why: (acc && acc.why) || '', note: note, total: { ex: s.ex, inc: s.inc }, snapshot: s.snapshot };
+}
+function PXA_day_() { return Utilities.formatDate(new Date(), PXI.TZ, 'dd/MM/yyyy'); }
+// What the pricing code needs to know about a saved quote, before it prices it or makes a document
+function PXA_lockArgs_(q, invoices) {
+  var acc = PXA_accepted_(q.state, q.status, q.key, invoices);
+  if (!acc.yes) return { accepted: false };
+  return q.state.acceptedPrice ? { accepted: true } : { accepted: true, hold: PXA_hold_(q, acc, invoices) };
+}
+// updateQuote: q is the quote as saved, before its state as it was, st the state with the request's changes in it
+function PXA_changeArgs_(b, q, before, st) {
+  var acc = PXA_accepted_(before, q.status, q.key), now = PXA_accepted_(st, b.status ? String(b.status) : q.status, q.key);
+  if (before.acceptedPrice) st.acceptedPrice = before.acceptedPrice; else delete st.acceptedPrice;   // never set by hand
+  // approving a variation, or adding a new one, is free: it goes on top. An approved one is as locked as the job itself
+  var moved = PXP.sigOf(before) !== PXP.sigOf(st) || !PXP.keepsVariations(before, st), words = b.acceptedWarranty ? { warranty: String(b.acceptedWarranty) } : {};
+  if (b.acceptedWarranty && !now.yes) throw new Error('"acceptedWarranty" is only for an accepted job.');
+  if (!acc.yes && !now.yes) return { accepted: false };
+  // accepted by this request: at the price it was sent at, or at the new price if the same request changes the job
+  if (!acc.yes) return PXA_assign_(words, { accepted: true, hold: PXP.sigOf(before, true) !== PXP.sigOf(st, true) ? { on: now.on || PXA_day_(), by: now.by, why: now.why } : PXA_hold_(q, now) });
+  var hold = before.acceptedPrice ? null : PXA_hold_(q, acc);
+  // accepted before there was anything on it: it locks at its first total
+  if (hold && !(hold.total.ex > 0) && now.yes) return PXA_assign_(words, { accepted: true, hold: { on: hold.on, by: hold.by, why: hold.why } });
+  if (b.unlock !== true && (moved || !now.yes)) {
+    var inc = before.acceptedPrice ? before.acceptedPrice.inc : PXI_round_(hold.total.inc || hold.total.ex * 1.1);
+    throw new Error('LOCKED: ' + (st.client.ref || q.key) + ' is accepted at ' + PXI_fmt_(inc) + ' inc GST (' + acc.why + '), so ' +
+      (moved ? 'its size, lines and price were not changed' : 'it was not taken back to not accepted') + '. Nothing was saved. Client details, notes, colours and status can still be changed. ' +
+      'Extra work goes on as a new variation: add the area with "onsite": {"vid":"V1"} (V2 for the next one). To change the accepted price on purpose, send the same request with "unlock": true.');
+  }
+  if (!now.yes) { delete st.acceptedPrice; return { accepted: false }; }
+  return PXA_assign_(words, moved ? { accepted: true, hold: hold, openedFrom: before, on: PXA_day_() } : { accepted: true, hold: hold });
+}
+// The lines and totals an accepted quote must show on its row and its PDFs. Null when it is not accepted.
+function PXA_heldSnapshot_(sh, row, key) {
+  var q = PXA_rowQuote_(sh, row, key);
+  if (!q) return null;
+  var args = PXA_lockArgs_(q);
+  return args.accepted ? PXA_price_(q.state, q.measureShapes, key, false, true, args).snapshot : null;
+}
+function PXA_rowQuote_(sh, row, key) {
+  var vals = sh.getRange(row, 1, 1, PXA.STATUS_COL).getValues()[0], p;
+  try { p = typeof vals[PXI.Q.PAYLOAD - 1] === 'string' ? JSON.parse(vals[PXI.Q.PAYLOAD - 1]) : vals[PXI.Q.PAYLOAD - 1]; } catch (e) { p = null; }
+  if (!p || !p.state) return null;
+  return { key: String(key || vals[0]).trim(), row: row, vals: vals, status: vals[PXA.STATUS_COL - 1], state: p.state, measureShapes: p.measureShapes || [] };
+}
+// Puts the locked price on the saved quote (only the quote data in column G is touched)
+function PXA_keepPrice_(key, acceptedPrice) {
+  if (!acceptedPrice) return;
+  var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), row = PXI_findQuoteRowByKey_(sh, key), q = row && PXA_rowQuote_(sh, row, key);
+  if (!q || q.state.acceptedPrice) return;
+  q.state.acceptedPrice = acceptedPrice;
+  sh.getRange(row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: q.state, measureShapes: q.measureShapes }));
+}
+// The tool asks for a quote's invoices when it opens one: tell it whether the quote is accepted too, and the price it was
+// last saved at, so it can lock that instead of today's price
+function PXA_tellTool_(key, out) {
+  try {
+    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), row = PXI_findQuoteRowByKey_(sh, key), q = row && PXA_rowQuote_(sh, row, key);
+    if (!q) return out;
+    var acc = PXA_accepted_(q.state, q.status, key, out.invoices);
+    out.accepted = acc.yes; out.by = acc.by; out.why = acc.why;
+    if (!q.state.acceptedPrice && PXA_savedPrice_(q.vals, key, out.invoices).ex > 0)
+      out.saved = PXA_price_(q.state, q.measureShapes, key, false, true, { accepted: true, hold: PXA_hold_(q, acc, out.invoices) }).state.acceptedPrice;
+  } catch (e) { out.lockError = String(e && e.message || e); }
+  return out;
+}
+// The tool saved a quote that is already accepted here. A phone that had it open before it was accepted, or an old copy
+// of the tool, sends today's price: the accepted one is kept, and only the details it is free to change are taken.
+//   st: the quote as sent    returns { state, total, kept } or null when what was sent is right
+function PXA_guardSave_(q, st) {
+  var acc = PXA_accepted_(q.state, q.status, q.key);
+  if (!acc.yes) return null;
+  var was = q.state;
+  if (!was.acceptedPrice) was = PXA_price_(q.state, q.measureShapes, q.key, false, true, PXA_lockArgs_(q)).state;
+  var a = was.acceptedPrice, n = st.acceptedPrice;
+  if (!a) return null;
+  if (n && Math.abs(n.inc - a.inc) < 0.005) {
+    if (n.src === 'total' && a.src !== 'total') n = st.acceptedPrice = a;   // the sheet has the line prices, the phone did not
+    return null;
+  }
+  // unlocked in the tool, changed and locked again: its log starts from the price kept here
+  if (n && (n.log || []).some(function (x) { return Math.abs(PXI_num_(x.from) - a.inc) < 0.005; })) return null;
+  var out = PXP.keepPriced(was, st);
+  out.accepted = st.accepted || was.accepted || null;
+  out.quoteStatus = was.quoteStatus || st.quoteStatus; if (!out.quoteStatus) delete out.quoteStatus;
+  out.acceptedPrice = a;
+  return { state: out, total: a.exact || a.ex, kept: { inc: a.inc, why: acc.why, state: out } };
+}
+
+// Run once when this version goes in: locks every job that is already accepted at the total it was last saved at.
+// PXA_checkAccepted does the same sums and writes nothing, so run that first and read the log.
+function PXA_checkAccepted() { return PXA_lockAll_(false); }
+function PXA_lockAccepted() { return PXA_lockAll_(true); }
+function PXA_lockAll_(write) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), last = sh.getLastRow(), out = [], prices = PXA_prices_(), all = PXI_invoicesForKey_(null);
+    for (var row = 1; row <= last; row++) {
+      var q = PXA_rowQuote_(sh, row);
+      if (!q || !/^PXT-\d{10,}$/.test(q.key)) continue;
+      var invoices = all.filter(function (x) { return x.key === q.key; }), args = PXA_lockArgs_(q, invoices);
+      if (!args.accepted) continue;
+      if (args.hold && !(args.hold.total.ex > 0)) { Logger.log('NOT LOCKED ' + String(q.vals[PXI.Q.REF - 1]) + ': it is accepted (' + args.hold.why + ') but has no saved total to hold.'); continue; }
+      var base = { state: q.state, measureShapes: q.measureShapes, prices: prices, saveKey: q.key, withHtml: false };
+      var res = PXP.run(PXA_assign_(PXA_assign_({}, base), args)), today = PXP.run(PXA_assign_({ today: true }, base)).totals.incGst, a = res.state.acceptedPrice;
+      if (!a) continue;
+      var fresh = !q.state.acceptedPrice, off = Math.abs(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1]) - a.inc) > 0.005;
+      if (write && fresh) sh.getRange(row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: res.state, measureShapes: q.measureShapes }));
+      if (write && off) PXI_writeQuoteTotals_(sh, row, q.key, res.state.client.entity, res.state.client.location, res.snapshot);
+      out.push({ ref: String(q.vals[PXI.Q.REF - 1]), client: String(q.vals[PXI.Q.NAME - 1]).replace(/\s+/g, ' ').trim(), incGst: a.inc, today: today, from: a.src, why: a.why, note: a.note || '', fresh: fresh, rowTotalFixed: off });
+      Logger.log((fresh ? (write ? 'LOCKED ' : 'WOULD LOCK ') : 'already locked ') + out[out.length - 1].ref + ' ' + out[out.length - 1].client + ' at ' + PXI_fmt_(a.inc) + ' (' + a.why + ', ' +
+        { quote: 'nothing has moved since it was saved', saved: 'from its saved lines', total: 'TOTAL ONLY: no saved line prices to go with it' }[a.src] + '). Today\'s prices would give ' + PXI_fmt_(today) + '.' +
+        (off ? ' The total on the row said ' + PXI_fmt_(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1])) + (write ? ', put right.' : ', would be put right.') : '') + (a.note ? ' CHECK: ' + a.note : ''));
+    }
+    Logger.log(out.length + ' accepted job' + (out.length === 1 ? '' : 's') + (write ? '.' : '. Nothing was written: run PXA_lockAccepted to lock them.'));
+    return { status: 'ok', count: out.length, jobs: out };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------------------------------------------------------------------
 //  Pieces
 // ---------------------------------------------------------------------
-function PXA_price_(state, shapes, key, showPrices, noHtml) {
-  return PXP.run({ state: state, measureShapes: shapes || [], prices: PXA_prices_(), saveKey: key,
-                   showPrices: !!showPrices, withHtml: !noHtml });
+function PXA_price_(state, shapes, key, showPrices, noHtml, more) {
+  return PXP.run(PXA_assign_({ state: state, measureShapes: shapes || [], prices: PXA_prices_(), saveKey: key,
+                   showPrices: !!showPrices, withHtml: !noHtml }, more || {}));
 }
 
 function PXA_addAreas_(st, areas) {
@@ -354,7 +525,7 @@ function PXA_result_(res, key, pdf, row) {
   return { status: 'ok', ref: res.state.client.ref, key: key, row: row, client: (res.state.client.first + ' ' + res.state.client.last).trim(),
            date: res.state.client.date, valid: res.state.client.valid, totals: res.totals, days: res.days,
            lines: res.lines, fileId: pdf ? pdf.fileId : '', link: pdf ? pdf.link : '', fileName: pdf ? pdf.name : '',
-           pdfUpdated: pdf ? pdf.updated : false, pricing: PXP.version };
+           pdfUpdated: pdf ? pdf.updated : false, locked: res.accepted || null, pricing: PXP.version };
 }
 
 // Ref (PXT-2026-112) or key (PXT-1790584732999); client narrows a reused ref
@@ -365,12 +536,12 @@ function PXA_load_(b) {
   var who = typeof b.client === 'string' ? b.client : (b.clientName || '');
   var found = PXI_findQuoteForRequest_(id, String(who).trim());
   var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
-  var raw = sh.getRange(found.row, PXI.Q.PAYLOAD).getValue();
+  var vals = sh.getRange(found.row, 1, 1, PXA.STATUS_COL).getValues()[0], raw = vals[PXI.Q.PAYLOAD - 1];
   var payload;
   try { payload = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { throw new Error('The saved quote data for ' + id + ' could not be read.'); }
   if (!payload || !payload.state) throw new Error('Quote ' + id + ' was saved in the old format. Open it in the tool and hit Update once.');
   payload.state.saveKey = found.key;
-  return { sheet: sh, row: found.row, key: found.key, state: payload.state, measureShapes: payload.measureShapes || [] };
+  return { sheet: sh, row: found.row, key: found.key, vals: vals, status: vals[PXA.STATUS_COL - 1], state: payload.state, measureShapes: payload.measureShapes || [] };
 }
 
 // Google's HTML to PDF converter does not do flexbox, web fonts or emoji: give it tables and plain text.
@@ -460,7 +631,7 @@ function PXA_normName_(v) { return String(v === undefined || v === null ? '' : v
 function PXA_quoteSig_(payload) {
   try {
     var c = JSON.parse(JSON.stringify((payload && payload.state) || {}));
-    delete c.saveKey; delete c.quoteStatus;
+    delete c.saveKey; delete c.quoteStatus; delete c.acceptedPrice;
     if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
     return JSON.stringify({ s: c, m: (payload && payload.measureShapes) || [] });
   } catch (e) { return ''; }
@@ -496,16 +667,37 @@ function PXA_saveQuote_(b) {
   }
   if (!ref) ref = PXA_nextQuoteRef_(0).ref;
   c.ref = ref; st.saveKey = key;
+  // an accepted job keeps its price, whatever was sent. off: Job accepted was switched off on purpose, and no invoice is live
+  var q = mine.length ? PXA_rowQuote_(sh, mine[0], key) : null;
+  var off = !!q && b.unaccepted === true && !st.accepted && !st.acceptedPrice && !PXA_bills_(key).length;
+  var guard = null, kept = null;
+  try {
+    guard = q && !off ? PXA_guardSave_(q, st) : null; kept = guard ? guard.kept : null;
+    if (off) { if (PXP.statusAccepted(q.status) || PXP.statusAccepted(st.quoteStatus)) st.quoteStatus = 'Quoted'; }
+    else if (guard) { st = guard.state; c = st.client; total = guard.total; }
+    else if (!st.acceptedPrice) {
+      // accepted on a copy of the tool that does not lock prices yet: lock it here, at the total it was saved with
+      var acc = PXA_accepted_(st, q ? q.status : '', key);
+      if (acc.yes && total > 0) st = PXA_price_(st, payload.measureShapes, key, false, true, { accepted: true, hold: { on: acc.on || PXA_day_(), by: acc.by, why: acc.why, total: { ex: total } } }).state;
+    }
+  } catch (e) {
+    // a save is never lost over this: the price already locked on the sheet is carried over as it is
+    Logger.log('saveQuote ' + ref + ': ' + (e && e.message || e));
+    if (!off && q && q.state.acceptedPrice && PXA_accepted_(q.state, q.status, key).yes) { st.acceptedPrice = q.state.acceptedPrice; total = st.acceptedPrice.exact || st.acceptedPrice.ex; }
+  }
+  // Accepted typed straight into column R is kept inside the quote too, so the next save cannot put Quoted back over it
+  if (q && !off && PXP.statusAccepted(q.status) && !PXP.statusAccepted(st.quoteStatus)) st.quoteStatus = String(q.status).trim();
   var text = JSON.stringify({ state: st, measureShapes: payload.measureShapes || [] });
   if (text.length > 50000) return { status: 'error', message: 'This quote is too big to save in one cell (' + text.length + ' characters). Remove some measure shapes or photos and save again.' };
-  var date = String(b.date || '').trim() || PXA_stamp_();
   var row = mine.length ? mine[0] : last + 1;
+  var date = b.keepDate === true && mine.length ? vals[row - 1][PXI.Q.DATE - 1] : String(b.date || '').trim() || PXA_stamp_();
   sh.getRange(row, 1, 1, PXI.Q.PAYLOAD).setValues([[key, name, String(b.address === undefined ? (c.address || '') : b.address), total, date, ref, text]]);
   var loc = String(b.location || c.location || '').trim();
   if (loc) sh.getRange(row, PXI.Q.LOCATION).setValue(loc);
+  if (off && PXP.statusAccepted(q.status)) sh.getRange(row, PXA.STATUS_COL).setValue('Quoted');
   // extra rows for this key are leftovers from old double saves: clear them out, bottom first
   for (var d = mine.length - 1; d >= 1; d--) sh.deleteRow(mine[d]);
-  return { status: 'ok', saved: true, duplicate: false, created: !mine.length, key: key, ref: ref, row: row, date: date, healed: Math.max(0, mine.length - 1) };
+  return { status: 'ok', saved: true, duplicate: false, created: !mine.length, key: key, ref: ref, row: row, date: PXA_cellText_(date), healed: Math.max(0, mine.length - 1), kept: kept };
 }
 function PXA_findSameQuote_(vals, name, total, sig, exceptKey) {
   if (!sig) return null;
@@ -630,7 +822,8 @@ function PXA_newKey_() { return (Utilities.getUuid() + Utilities.getUuid()).repl
 function PXA_restoreStatus_(sh, row) {
   try {
     var st = JSON.parse(sh.getRange(row, PXI.Q.PAYLOAD).getValue()).state;
-    if (st && st.quoteStatus) sh.getRange(row, PXA.STATUS_COL).setValue(String(st.quoteStatus));
+    // Accepted, Invoiced or Paid on the row is never put back to Quoted from here
+    if (st && st.quoteStatus && (PXP.statusAccepted(st.quoteStatus) || !PXP.statusAccepted(sh.getRange(row, PXA.STATUS_COL).getValue()))) sh.getRange(row, PXA.STATUS_COL).setValue(String(st.quoteStatus));
   } catch (e) {}
 }
 

@@ -149,6 +149,13 @@
   .save-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
   .save-grid .btn-icon { width:100%; padding:11px 8px; font-size:13px; }
   .auto-tag { font-size:10px; color:var(--green); border:1px solid var(--green); border-radius:10px; padding:1px 7px; margin-left:6px; }
+  .lock-bar { background:rgba(10,186,181,0.12); border-bottom:1px solid var(--gold); padding:9px 14px; font-size:12px; line-height:1.5; }
+  .lock-bar strong { color:var(--gold); font-size:13px; }
+  .lock-bar.open { background:rgba(240,192,64,0.12); border-bottom-color:#f0c040; }
+  .lock-bar.open strong { color:#f0c040; }
+  .lock-stop { color:var(--red); font-weight:700; }
+  .lock-btns { display:flex; gap:8px; margin-top:7px; }
+  .lock-btns .btn-icon { font-size:11px; padding:6px 10px; }
   .manual-tag { font-size:10px; color:var(--gold); border:1px solid var(--gold); border-radius:10px; padding:1px 7px; margin-left:6px; }
   .addon-box { border-top:1px dashed var(--border); margin-top:8px; padding-top:8px; }
   .addon-box summary { cursor:pointer; font-size:12px; color:var(--gold); font-weight:600; padding:4px 0; }
@@ -198,6 +205,7 @@
   <div class="tab" data-tab="close" onclick="showTab('close')">🤝 Close</div>
   <div class="tab" style="color:var(--red);" onclick="confirmReset()">🔄 Clear Job</div>
 </div>
+<div id="lockBar" class="lock-bar" style="display:none;"></div>
 
 <div class="content">
 
@@ -427,7 +435,7 @@
     <button class="btn-icon" id="pricingToggleBtn" onclick="togglePricingMode()" style="font-size:11px;padding:6px 10px;">🔍 Show Prices</button></div>
   <div class="card-body">
     <div class="info-box" style="font-size:11px;padding:7px 10px;">
-      PDF pricing breakdown: <strong id="pricingModeLabel" style="color:var(--red);">OFF</strong> · Tap <strong>✎ Edit</strong> on any line to rename it, change its description, qty, unit, rate or amount, or delete it. Edits save with the quote and print on the PDF exactly as shown.
+      PDF pricing breakdown: <strong id="pricingModeLabel" style="color:var(--red);">OFF</strong> · <span id="summaryHint">Tap <strong>✎ Edit</strong> on any line to rename it, change its description, qty, unit, rate or amount, or delete it. Edits save with the quote and print on the PDF exactly as shown.</span>
     </div>
     <div id="summaryLines"></div>
     <div class="summary-total-row"><div class="s-label">TOTAL EX-GST</div><div class="s-value" id="summaryExGst">$0.00</div></div>
@@ -537,7 +545,7 @@
 <div class="price-bar">
   <div class="price-bar-inner">
     <div>
-      <div class="price-label">Total Ex-GST</div>
+      <div class="price-label" id="priceBarLabel">Total Ex-GST</div>
       <div class="price-total" id="totalExGst">$0</div>
       <div class="price-gst" id="totalIncGst">Inc GST: $0.00</div>
     </div>
@@ -856,7 +864,7 @@ function openPriceTable() {
   }
   let key = ''; try { key = localStorage.getItem('poxit_api_key') || ''; } catch(e) {}
   const esc = function(t){ return String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); };
-  let h = '<div class="info-box" style="font-size:11px;">Change a rate and hit Save. New prices apply to every quote you open from now on, including old ones when you reopen them. Gold rows differ from the original rate.</div>';
+  let h = '<div class="info-box" style="font-size:11px;">Change a rate and hit Save. New prices apply to every quote you open from now on, including old ones when you reopen them. Accepted jobs keep the price the client accepted. Gold rows differ from the original rate.</div>';
   priceTableSpec().forEach(function(g) {
     h += '<div class="pt-group"><h4>' + esc(g.title) + '</h4>' + (g.note ? '<div class="text-muted" style="font-size:10px;margin-bottom:4px;">' + esc(g.note) + '</div>' : '');
     g.rows.forEach(function(r) {
@@ -1328,6 +1336,7 @@ function onSuburbChange(el){
   const sel = (el && el.tagName === 'SELECT') ? el : document.getElementById('suburbSel');
   if (!sel) return;
   if (!S.travel) S.travel = { mode:'suburb', place:'', km:0 };
+  if (priceHeld() && sel.value !== '__custom__') { S.client.suburb = sel.value; calcAll(); populateSuburbs(); return; }
   if (sel.value === '__custom__') { S.travel.mode = 'custom'; S.client.suburb = S.travel.place || ''; }
   else { S.travel.mode = 'suburb'; S.client.suburb = sel.value; }
   autoFlags().travel = true;
@@ -2098,7 +2107,11 @@ function pwSection() {
 // First clean = normal pressure wash quote at full rate. Plan visits after that get the tier discount.
 // Sign up bonus: the first plan visit gets DOUBLE the tier discount, credited off that bill. Never below pwMin a visit.
 function r2(n) { return Math.round(n * 100) / 100; }
+// One place rounds a total, so a PDF, the sheet and an invoice can never be a cent apart:
+// the inc GST figure is worked out once, and ex + GST always adds up to it
+function totalsOf(ex) { const e = r2(ex), inc = r2(ex * 1.1); return { ex:e, gst:r2(inc - e), inc:inc }; }
 function pwPlanCalc() {
+  if (priceHeld() && S.acceptedPrice.plan && S.acceptedPrice.planFor === planKey()) return S.acceptedPrice.plan;
   const p = S.pwPlan || freshState().pwPlan;
   const f = PRICE.pwPlan[p.freq] || PRICE.pwPlan['Six Monthly'];
   const rate = PRICE.pw[p.tier] || PRICE.pw['Standard'];  // plan visits keep the per-visit tier rate (no over 100m² rate)
@@ -2333,6 +2346,7 @@ function wasteAuto() {
   return { m2: m2, tier: tier, runs: Math.max(1, Math.ceil(m2 / 150)) };
 }
 function applyAutoSite() {
+  if (priceHeld()) return;   // accepted: days, travel, waste and tip runs stay as they were agreed
   const a = autoFlags();
   if (!S.travel) S.travel = { mode:'suburb', place:'', km:0 };
   if (S.travel.mode === 'custom') S.client.suburb = S.travel.place || '';
@@ -2671,8 +2685,14 @@ function epoxyAddonsList(z) {
   const bt = benchtopTopUp(z, epoxyZoneBase(z)); if (bt > 0) list.push({ label:'Benchtop minimum charge ($' + PRICE.benchtopMin + ')', price: bt });
   return list;
 }
-// Every quote line goes through the summary's manual edits before anything uses it
+// The lines of the quote. An accepted job gives back the lines the client accepted (see ACCEPTED PRICE).
 function buildSections() {
+  if (priceHeld()) return heldSections();
+  if (priceOpened()) return openedSections();
+  return liveSections();
+}
+// The lines at today's prices. Every one goes through the summary's manual edits before anything uses it
+function liveSections() {
   const onsite = {}; onsiteZones().forEach(function(o){ onsite[o.key] = 1; });
   const yrs = warrantyYears();
   return applyLineEdits(buildSectionsRaw()).filter(function(x){ return !onsite[x.key]; }).map(function(x) {
@@ -2803,11 +2823,12 @@ function buildSectionsRaw() {
   let gSub = 0; const gAdd = [];
   S.grindZones.forEach(function(z,i) {
     if (!z.area) return;
-    const base = z.area*(PRICE.grindType[z.type]||40);
-    gSub += base;
-    gAdd.push({ label:z.type + ' — ' + (z.name||'Zone '+(i+1)) + ' (' + z.area + 'm²)', price:base });
-    if (z.mvb) { const m = z.area*PRICE.grindMvb; gSub += m; gAdd.push({ label:'MVB — ' + (z.name||'Zone '+(i+1)), price:m }); }
-    coatLines(z).forEach(function(x){ if (/^Over existing tiles/.test(x.label)) return; gSub += x.price; gAdd.push({ label:x.label + ' — ' + (z.name||'Zone '+(i+1)), price:x.price }); });
+    const nm = z.name||'Zone '+(i+1), own = [{ label:z.type + ' — ' + nm + ' (' + z.area + 'm²)', price:z.area*(PRICE.grindType[z.type]||40) }];
+    if (z.mvb) own.push({ label:'MVB — ' + nm, price:z.area*PRICE.grindMvb });
+    coatLines(z).forEach(function(x){ if (!/^Over existing tiles/.test(x.label)) own.push({ label:x.label + ' — ' + nm, price:x.price }); });
+    // added on site: its own line, so it goes on as a variation instead of into the original price
+    if (isOnsiteZone(z)) { sections.push({ key:'grind-'+i, category:'⚙️ Concrete Grinding', zoneName:nm, desc:z.area + 'm²', addons:own, subtotal:own.reduce(function(t, x){ return t + x.price; }, 0) }); return; }
+    own.forEach(function(x){ gSub += x.price; gAdd.push(x); });
   });
   if (S.grindExtras.trip > 0) { const t = S.grindExtras.trip*PRICE.trip; gSub += t; gAdd.push({ label:'Trip Hazard Removal × ' + S.grindExtras.trip, price:t }); }
   if (S.grindExtras.lip > 0) { const l = S.grindExtras.lip*PRICE.lip; gSub += l; gAdd.push({ label:'Expansion Joint Lip Grind × ' + S.grindExtras.lip, price:l }); }
@@ -3007,8 +3028,8 @@ function totalsFor(sections) {
   let base = 0; sections.forEach(function(s){ base += effSub(s); });
   let customItems = 0; S.custom.items.forEach(function(ci){ customItems += (ci.price||0); });
   const adjustment = getAdjustment(base + customItems);
-  const exGst = base + customItems + adjustment;
-  return { exGst: exGst, gst: exGst * 0.1, incGst: exGst * 1.1 };
+  const exGst = base + customItems + adjustment, t = totalsOf(exGst);
+  return { exGst: exGst, gst: t.gst, incGst: t.inc };
 }
 // Both options with their own price and the whole quote's total under each
 function spallingOptions() {
@@ -3025,19 +3046,26 @@ function cementitiousOnQuote() { return !!spallingCemSection(); }
 function cemWarrantyHTML() {
   return '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-top:8px;"><strong>Cementitious repairs:</strong>' + CEM_WARRANTY_NOTE.replace(/^Cementitious repairs:/, '') + '</p>';
 }
-function spallingOptionsDocHTML() {
+// Both options in short: what the documents, the saved lines and an accepted price keep
+function optionList() {
+  if (priceHeld()) return S.acceptedPrice.options || [];
+  const kept = priceOpened() ? openedOptions() : null;
+  if (kept) return kept;
   const o = spallingOptions();
-  if (!o) return '';
-  const other = o.options[2 - o.include];
+  return o ? o.options.map(function(x){ return { option: x.n, name: x.name, items: x.section.addons.map(function(a){ return a.label; }).join(' · '), exGst: r2(x.price), quoteIncGst: r2(x.totals.incGst), inTotal: x.n === o.include }; }) : [];
+}
+function spallingOptionsDocHTML() {
+  const list = optionList();
+  if (list.length < 2) return '';
+  const inc = list.filter(function(x){ return x.inTotal; })[0] || list[0], other = list.filter(function(x){ return x !== inc; })[0];
   let h = '<div class="payment-box" style="margin-top:16px;"><div class="payment-title">Spalling Repair Options</div>';
-  o.options.forEach(function(x) {
-    const inc = x.n === o.include;
-    h += '<div class="payment-row"><div><strong>Option ' + x.n + ': ' + x.name + '</strong>' + (inc ? ' (included in the Contract Price)' : '') +
-      '<br><span style="font-size:10.5px;color:#777;">' + x.section.addons.map(function(a){ return a.label; }).join(' · ') + '</span></div>' +
-      '<div class="p-amount">' + fmt(x.price) + ' ex GST</div></div>' +
-      '<div class="payment-row"><div>Quote total with Option ' + x.n + ' (inc GST)</div><div class="p-amount">' + fmt(x.totals.incGst) + '</div></div>';
+  list.forEach(function(x) {
+    h += '<div class="payment-row"><div><strong>Option ' + x.option + ': ' + x.name + '</strong>' + (x === inc ? ' (included in the Contract Price)' : '') +
+      '<br><span style="font-size:10.5px;color:#777;">' + (x.items || '') + '</span></div>' +
+      '<div class="p-amount">' + fmt(x.exGst) + ' ex GST</div></div>' +
+      '<div class="payment-row"><div>Quote total with Option ' + x.option + ' (inc GST)</div><div class="p-amount">' + fmt(x.quoteIncGst) + '</div></div>';
   });
-  h += '<p style="font-size:11px;line-height:1.6;color:#555;margin:8px 0 0;">The Contract Price above includes Option ' + o.include + '. Choose Option ' + other.n + ' instead and the total becomes ' + fmt(other.totals.incGst) + ' inc GST.</p></div>';
+  h += '<p style="font-size:11px;line-height:1.6;color:#555;margin:8px 0 0;">The Contract Price above includes Option ' + inc.option + '. Choose Option ' + other.option + ' instead and the total becomes ' + fmt(other.quoteIncGst) + ' inc GST.</p></div>';
   return h;
 }
 function setSpallOpt(field, val) {
@@ -3055,11 +3083,11 @@ function renderSpallingOpt() {
     '<div class="toggle-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-size:12px;">Quote both as options<br><span class="text-muted" style="font-size:10.5px;">Option 1 Epoxy Mortar / Option 2 Cementitious</span></div>' +
     '<label class="toggle-switch"><input type="checkbox" id="spallAltToggle" ' + (on ? 'checked' : '') + ' onchange="setSpallOpt(\'alternatives\', this.checked)"><span class="toggle-slider"></span></label></div>';
   if (on) {
-    const o = spallingOptions();
+    const cem = S.spallingOpt.include === 'cem';
     h += '<div class="field" style="margin-top:8px;"><label>Option in the quote total</label><select id="spallIncludeSel" onchange="setSpallOpt(\'include\', this.value)">' +
-      '<option value="epoxy"' + (o.include === 1 ? ' selected' : '') + '>Option 1: Epoxy Mortar</option>' +
-      '<option value="cem"' + (o.include === 2 ? ' selected' : '') + '>Option 2: Cementitious</option></select></div>' +
-      o.options.map(function(x){ return '<div class="text-muted" style="font-size:11px;">Option ' + x.n + ': ' + fmt(x.price) + ' ex GST, quote total ' + fmt(x.totals.incGst) + ' inc GST' + (x.n === o.include ? ' (in total)' : '') + '</div>'; }).join('');
+      '<option value="epoxy"' + (cem ? '' : ' selected') + '>Option 1: Epoxy Mortar</option>' +
+      '<option value="cem"' + (cem ? ' selected' : '') + '>Option 2: Cementitious</option></select></div>' +
+      optionList().map(function(x){ return '<div class="text-muted" style="font-size:11px;">Option ' + x.option + ': ' + fmt(x.exGst) + ' ex GST, quote total ' + fmt(x.quoteIncGst) + ' inc GST' + (x.inTotal ? ' (in total)' : '') + '</div>'; }).join('');
   } else {
     h += '<div class="text-muted" style="font-size:11px;margin-top:6px;">Both are in the total right now. Switch on to quote them as alternatives.</div>';
   }
@@ -3068,11 +3096,11 @@ function renderSpallingOpt() {
 function renderSummaryOptions() {
   const el = document.getElementById('summaryOptions');
   if (!el) return;
-  const o = spallingOptions();
-  if (!o) { el.innerHTML = ''; return; }
+  const list = optionList();
+  if (!list.length) { el.innerHTML = ''; return; }
   el.innerHTML = '<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;">' +
     '<div style="font-weight:600;margin-bottom:4px;">Spalling options</div>' +
-    o.options.map(function(x){ return '<div class="text-muted">Option ' + x.n + ' ' + (x.key === 'epoxy' ? 'Epoxy Mortar' : 'Cementitious') + ': ' + fmt(x.price) + ' ex GST, quote total ' + fmt(x.totals.incGst) + ' inc GST' + (x.n === o.include ? ' <strong>(in total)</strong>' : '') + '</div>'; }).join('') +
+    list.map(function(x){ return '<div class="text-muted">Option ' + x.option + ' ' + (x.option === 1 ? 'Epoxy Mortar' : 'Cementitious') + ': ' + fmt(x.exGst) + ' ex GST, quote total ' + fmt(x.quoteIncGst) + ' inc GST' + (x.inTotal ? ' <strong>(in total)</strong>' : '') + '</div>'; }).join('') +
     '</div>';
 }
 // ===== COMMERCIAL & CHEMICAL RESISTANT SYSTEMS =====
@@ -3167,6 +3195,7 @@ function commComparison() {
   })};
 }
 function commComparisonDocHTML() {
+  if (priceHeld()) return S.acceptedPrice.systems || '';
   const cmp = commComparison();
   if (!cmp) return '';
   const H = cmp.systems[0], K = cmp.systems[1];
@@ -3355,20 +3384,22 @@ const leOpen = new Set();
 function toggleLineEditor(key) { if (leOpen.has(key)) leOpen.delete(key); else leOpen.add(key); forceRenderSummary(); }
 function forceRenderSummary() {
   if (currentTab !== 'review') return;
-  const sections = buildSections();
-  let customItems = 0; S.custom.items.forEach(function(c){ customItems += (c.price||0); });
-  let base = 0; sections.forEach(function(x){ base += effSub(x); });
-  renderSummary(sections, customItems, getAdjustment(base + customItems));
+  const m = quoteMoney();
+  renderSummary(m.sections, m.customItems, m.adjustment);
 }
 // Update the amounts shown while typing, without redrawing the inputs
 function refreshLineFigures() {
   buildSections().forEach(function(sec) {
-    const el = document.getElementById('le-amt-' + sec.key); if (el) el.textContent = fmt(effSub(sec));
+    const el = document.getElementById('le-amt-' + sec.key); if (el) el.textContent = moneyCell(effSub(sec));
   });
   S.custom.items.forEach(function(ci, i) { const el = document.getElementById('le-amt-custom-' + i); if (el) el.textContent = fmt(ci.price || 0); });
 }
+// The typed lines: an accepted job keeps the ones the client accepted
+function quoteCustomItems() { return priceHeld() ? (S.acceptedPrice.custom || []) : ((S.custom && S.custom.items) || []); }
+// An amount for a document or the screen. Blank when only the accepted total is known, not each line
+function moneyCell(v) { return v === null || v === undefined ? '' : fmt(v); }
 function customRowsHTML() {
-  return S.custom.items.map(function(ci) {
+  return quoteCustomItems().map(function(ci) {
     if (!ci.price) return '';
     const qt = clientQtyText(leNum(ci.qty), ci.unit);
     return '<tr class="zone-row"><td><span class="zone-cat">' + (clientDocText(ci.desc) || 'Custom Item') + '</span>' +
@@ -3378,6 +3409,7 @@ function customRowsHTML() {
   }).join('');
 }
 function effSub(sec) {
+  if (sec.held) return sec.subtotal;   // an accepted line keeps its own amount
   const ov = S.overrides[sec.key];
   return (ov !== undefined && ov !== null && ov !== '') ? parseFloat(ov) : sec.subtotal;
 }
@@ -3390,14 +3422,13 @@ function getAdjustment(base) {
   if (t === 'markup_flat') return a;
   return 0;
 }
-function fmt(n) { return (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function fmt(n) { return (n < 0 ? '-$' : '$') + r2(Math.abs(n)).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 
 function calcAll() {
+  guardAcceptedPrice();
   const money = quoteMoney();
   const sections = money.sections, customItems = money.customItems, adjustment = money.adjustment;
-  const finalTotal = money.totalEx;
-  const gst = finalTotal*0.1;
-  const incGst = finalTotal + gst;
+  const finalTotal = money.totalEx, gst = money.gst, incGst = money.incGst;
 
   const secByKey = {}; sections.forEach(function(x){ secByKey[x.key] = x; });
   renderDepositNote(money);
@@ -3495,6 +3526,7 @@ function calcAll() {
   if (currentTab === 'close') renderClose();
   document.getElementById('totalExGst').textContent = '$' + Math.round(finalTotal).toLocaleString();
   document.getElementById('totalIncGst').textContent = 'Inc GST: ' + fmt(incGst);
+  renderLockBar();
   return finalTotal;
 }
 
@@ -3511,20 +3543,23 @@ function renderSummary(sections, customItems, adjustment) {
   renderDocName();
   const esc = function(t){ return String(t === undefined || t === null ? '' : t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); };
   const plain = function(t){ return String(t || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); };
-  const removed = editableKeysRemoved();
-  if (sections.length === 0 && !S.custom.items.length && !removed.length) {
+  const locked = priceHeld(), items = quoteCustomItems();   // accepted: the lines show, but there is nothing to edit until it is unlocked
+  const hint = document.getElementById('summaryHint');
+  if (hint) hint.innerHTML = locked ? 'These are the lines the client accepted. They cannot be edited while the price is locked.' : 'Tap <strong>✎ Edit</strong> on any line to rename it, change its description, qty, unit, rate or amount, or delete it. Edits save with the quote and print on the PDF exactly as shown.';
+  const removed = locked ? [] : editableKeysRemoved();
+  if (sections.length === 0 && !items.length && !removed.length) {
     div.innerHTML = '<div class="text-muted" style="font-size:13px;padding:10px 0;">No items added yet.</div>' +
       '<button class="btn-add" onclick="addCustomLine()">＋ Add Line</button>';
     return;
   }
   const field = function(label, inner, w) { return '<div class="field" style="' + (w ? 'max-width:' + w + ';' : '') + 'margin-bottom:6px;"><label>' + label + '</label>' + inner + '</div>'; };
   let html = sections.map(function(sec) {
-    const k = sec.key, e = (S.lineEdits || {})[k] || {}, open = leOpen.has(k);
+    const k = sec.key, e = (S.lineEdits || {})[k] || {}, open = !locked && leOpen.has(k);
     const legacy = S.overrides[k] !== undefined && S.overrides[k] !== null && S.overrides[k] !== '';
     const name = sec.category + (sec.zoneName ? ' — ' + sec.zoneName : '');
     const addonHTML = sec.addons.map(function(a) {
       return showPricingBreakdown
-        ? '<div class="summary-line" style="padding-left:14px;border-bottom:none;"><div class="s-label" style="color:var(--muted);font-size:12px;">↳ ' + a.label + '</div><div class="s-value" style="color:var(--muted);font-size:11px;">' + fmt(a.price) + '</div></div>'
+        ? '<div class="summary-line" style="padding-left:14px;border-bottom:none;"><div class="s-label" style="color:var(--muted);font-size:12px;">↳ ' + a.label + '</div><div class="s-value" style="color:var(--muted);font-size:11px;">' + moneyCell(a.price) + '</div></div>'
         : '<div style="padding:2px 0 2px 14px;font-size:11px;color:var(--muted);">↳ ' + a.label + '</div>';
     }).join('');
     let ed = '';
@@ -3546,14 +3581,14 @@ function renderSummary(sections, customItems, adjustment) {
     return '<div class="summary-line" style="flex-direction:column;align-items:stretch;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
       '<div class="s-label" style="font-weight:600;">' + name + (sec.edited || legacy ? ' <span style="color:var(--red);font-size:10px;">EDITED</span>' : '') + '</div>' +
-      '<div style="display:flex;align-items:center;gap:6px;"><div class="s-value" id="le-amt-' + k + '">' + fmt(effSub(sec)) + '</div>' +
-      '<button class="btn-icon" style="font-size:11px;padding:4px 8px;" onclick="toggleLineEditor(\'' + k + '\')">' + (open ? 'Done' : '✎ Edit') + '</button></div></div>' +
+      '<div style="display:flex;align-items:center;gap:6px;"><div class="s-value" id="le-amt-' + k + '">' + moneyCell(effSub(sec)) + '</div>' +
+      (locked ? '' : '<button class="btn-icon" style="font-size:11px;padding:4px 8px;" onclick="toggleLineEditor(\'' + k + '\')">' + (open ? 'Done' : '✎ Edit') + '</button>') + '</div></div>' +
       (sec.desc && !open ? '<div style="font-size:10px;color:var(--muted);font-style:italic;padding:1px 0 3px;">' + sec.desc + '</div>' : '') +
       (sec.qtyText && !open ? '<div style="font-size:10px;color:var(--muted);padding:1px 0 3px;">' + sec.qtyText + '</div>' : '') +
       ed + (open ? '' : addonHTML) + '</div>';
   }).join('');
-  html += S.custom.items.map(function(ci, i) {
-    const k = 'custom-' + i, open = leOpen.has(k);
+  html += items.map(function(ci, i) {
+    const k = 'custom-' + i, open = !locked && leOpen.has(k);
     let ed = '';
     if (open) {
       ed = '<div class="le-editor" style="border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;">' +
@@ -3570,9 +3605,9 @@ function renderSummary(sections, customItems, adjustment) {
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
       '<div class="s-label" style="font-weight:600;">' + (esc(ci.desc) || 'Custom line') + ' <span style="color:var(--muted);font-size:10px;">CUSTOM</span></div>' +
       '<div style="display:flex;align-items:center;gap:6px;"><div class="s-value" id="le-amt-custom-' + i + '">' + fmt(ci.price || 0) + '</div>' +
-      '<button class="btn-icon" style="font-size:11px;padding:4px 8px;" onclick="toggleLineEditor(\'' + k + '\')">' + (open ? 'Done' : '✎ Edit') + '</button></div></div>' + ed + '</div>';
+      (locked ? '' : '<button class="btn-icon" style="font-size:11px;padding:4px 8px;" onclick="toggleLineEditor(\'' + k + '\')">' + (open ? 'Done' : '✎ Edit') + '</button>') + '</div></div>' + ed + '</div>';
   }).join('');
-  html += '<button class="btn-add" onclick="addCustomLine()">＋ Add Line</button>';
+  if (!locked) html += '<button class="btn-add" onclick="addCustomLine()">＋ Add Line</button>';
   if (adjustment !== 0) html += '<div class="summary-line"><div class="s-label" style="font-weight:600;">' + (adjustment < 0 ? '➖ Discount' : '➕ Markup') + '</div><div class="s-value" style="color:' + (adjustment<0?'var(--red)':'var(--green)') + ';">' + (adjustment<0?'-':'+') + fmt(Math.abs(adjustment)) + '</div></div>';
   if (removed.length) html += '<div style="margin-top:8px;font-size:11px;color:var(--muted);">Deleted lines: ' + removed.map(function(sec){
     return '<span style="display:inline-block;margin:2px 6px 2px 0;">' + plain(sec.category + (sec.zoneName ? ' ' + sec.zoneName : '')) + ' <button class="btn-icon" style="font-size:10px;padding:2px 6px;" onclick="restoreLine(\'' + sec.key + '\')">Restore</button></span>';
@@ -3723,7 +3758,7 @@ function scopeRowsHTML(sections, withPrices) {
     const sec = clientSection(raw);
     const addonRows = sec.addons.map(function(a) {
       return withPrices
-        ? '<tr class="addon-row"><td class="addon-label">↳ ' + a.label + '</td><td class="addon-price price-col">' + fmt(a.price) + '</td></tr>'
+        ? '<tr class="addon-row"><td class="addon-label">↳ ' + a.label + '</td><td class="addon-price price-col">' + moneyCell(a.price) + '</td></tr>'
         : '<tr class="addon-row"><td class="addon-label" colspan="2">↳ ' + a.label + '</td></tr>';
     }).join('');
     return '<tr class="zone-row"><td><span class="zone-cat">' + sec.category + '</span>' +
@@ -3732,7 +3767,7 @@ function scopeRowsHTML(sections, withPrices) {
       (sec.finish ? '<br><span class="zone-desc" style="font-style:normal;color:#333;"><strong>' + sec.finish.name + ' finish:</strong> ' + sec.finish.desc + '</span>' : '') +
       (sec.qtyText ? '<br><span class="zone-desc">' + sec.qtyText + '</span>' : '') +
       (sec.warranty ? '<br><span class="zone-desc" style="font-style:normal;color:#0a8f8a;">' + sec.warranty + '</span>' : '') + '</td>' +
-      '<td class="price-col zone-price">' + fmt(effSub(raw)) + '</td></tr>' + addonRows;
+      '<td class="price-col zone-price">' + moneyCell(effSub(raw)) + '</td></tr>' + addonRows;
   }).join('<tr class="spacer-row"><td colspan="2"></td></tr>');
 }
 function isHomeScreenApp() {
@@ -4106,8 +4141,7 @@ function quoteDocHtml() {
   const client = (c.first + ' ' + c.last).trim() || '—';
   const money = quoteMoney();
   const sections = money.sections, adjustment = money.adjustment;
-  const total = money.totalEx;
-  const gst = total*0.1, incGst = total+gst;
+  const total = money.totalEx, gst = money.gst, incGst = money.incGst;
   let rows = scopeRowsHTML(sections, showPricingBreakdown);
   rows += customRowsHTML();
   if (adjustment !== 0) rows += '<tr class="zone-row"><td><span class="zone-cat">' + (adjustment<0?'Discount':'Markup') + '</span></td><td class="price-col zone-price">' + (adjustment<0?'-':'+') + fmt(Math.abs(adjustment)) + '</td></tr>';
@@ -4196,11 +4230,11 @@ function workContractHTML(money, c, sig) {
     ['4. Deposit', depLine + ' The balance is due on completion of work before Poxit leaves the site' + (dep.domestic ? ', less any progress payments made' : '') + '.'],
     ['5. Quote Validity', 'This quote is valid for 30 days from the date of issue. Accept within 30 days to lock in the quoted price. After that, pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
     ['6. Scope Changes', 'Any change to the scope of works must be agreed in writing (email or text is sufficient) before the variation is carried out. Variations are charged at the rates set out in the Quote or, if not listed, at a reasonable rate.'],
-    ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + (PRICE.trip || 80) + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
+    ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + callOutFee() + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
     ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
     ['9. Commencement and Completion', 'The Contractor will make reasonable efforts to start and complete the Works on the agreed dates. Completion dates are estimates only. The Contractor is not liable for delays caused by weather, substrate conditions, access issues, material supply, or events outside its control.'],
     ['10. Cure and Re-entry', 'Coated floors require a minimum cure period before foot traffic, vehicles or heavy loads are reintroduced. The Contractor will advise the Client of the required cure period on completion. Early entry that damages the finished surface is at the Client\'s risk and is not covered under warranty.'],
-    ['11. Warranty', sealerOnlyQuote() ? sealerWarrantyNote() : warrantyText() + '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.'],
+    ['11. Warranty', warrantyClauseHTML()],
     ['12. Liability', 'The Contractor\'s liability for any claim arising under this contract is limited to the contract price. The Contractor is not liable for any indirect, consequential or economic loss. The Contractor holds current public liability insurance.'],
     ['13. Dispute Resolution', 'If a dispute arises, both parties agree to attempt resolution by direct negotiation first. If unresolved within 14 days either party may refer the dispute to the Queensland Building and Construction Commission (QBCC) or relevant tribunal.'],
     ['14. Cancellation', 'If the Client cancels after the deposit is paid and before works commence, the Contractor may retain the deposit as reasonable compensation for lost booking time and preliminary costs. If the Contractor cancels (other than due to substrate or access issues) the deposit will be refunded in full.'],
@@ -4297,7 +4331,18 @@ function warrantyYears() {
   const w = warrantyUpgradeOn() ? offersState().warranty : 'standard';
   return (w === 'extended' || w === 'careplan') ? PRICE.offers.warrantyExtYears : PRICE.offers.warrantyStdYears;
 }
-function warrantyText() {
+// An accepted job keeps the warranty words of the quote the client accepted
+function warrantyText() { const w = heldWarranty(); return w ? w.text : liveWarrantyText(); }
+function warrantyParaHTML() { const w = heldWarranty(); return w ? w.para : liveWarrantyPara(); }
+function warrantyClauseHTML() { const w = heldWarranty(); return w ? w.clause : liveWarrantyClause(); }
+const WARRANTY_TERMS = '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.';
+function liveWarrantyPara() {
+  return sealerOnlyQuote() ? sealerWarrantyNote() :
+    (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + PRICE.offers.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + liveWarrantyText() + '</strong>.' : '') +
+    (sealerOnQuote() ? ' ' + sealerWarrantyNote() : '');
+}
+function liveWarrantyClause() { return sealerOnlyQuote() ? sealerWarrantyNote() : liveWarrantyText() + WARRANTY_TERMS; }
+function liveWarrantyText() {
   const sealer = sealerOnQuote();
   if (sealer && !warrantedOnQuote()) return 'No workmanship warranty on ' + noWarrantyWork().toLowerCase();
   const t = warrantyTextBase();
@@ -4388,7 +4433,12 @@ function afterHoursInfo(v) {
 }
 // The whole quote's money, offers included. Everything that shows a total uses this.
 function quoteMoney() {
-  const sections = buildSections();
+  if (priceHeld()) return heldMoney();
+  if (priceOpened()) return openedMoney();
+  return priceUp(buildSections());
+}
+// Typed lines, discount or markup, offers and totals on top of a set of lines
+function priceUp(sections) {
   let base = 0; sections.forEach(function(s){ base += effSub(s); });
   let customItems = 0; S.custom.items.forEach(function(ci){ customItems += (ci.price || 0); });
   const adjustment = getAdjustment(base + customItems);
@@ -4412,10 +4462,449 @@ function quoteMoney() {
     const inc = bookNowInc(run);
     if (inc > 0) extras.push({ key:'bookNow', kind:'discount', offer:'bookNow', label:'Book today discount', ex: -inc / 1.1, inc: -inc });
   }
-  let totalEx = jobEx; extras.forEach(function(x){ totalEx += x.ex; });
-  const incGst = totalEx * 1.1;
-  return { sections:sections, base:base, customItems:customItems, adjustment:adjustment, jobEx:jobEx, extras:extras,
-           totalEx:totalEx, gst:totalEx * 0.1, incGst:incGst, deposit:depositInfo(incGst), discounts:activeDiscounts() };
+  return addUp({ sections:sections, base:base, customItems:customItems, adjustment:adjustment, jobEx:jobEx, extras:extras, discounts:activeDiscounts() });
+}
+// The totals and the deposit from the job price and its extras (plus any odd cents kept from an accepted total)
+function addUp(m, odd) {
+  let ex = m.jobEx + (odd || 0); m.extras.forEach(function(x){ ex += x.ex; });
+  const t = totalsOf(ex);
+  m.totalEx = ex; m.gst = t.gst; m.incGst = t.inc; m.deposit = depositInfo(t.inc);
+  return m;
+}
+
+// ===================================================================
+//  ACCEPTED PRICE: what the client said yes to stays put
+//  A quote follows today's prices until it is accepted. From then on the accepted lines, totals and warranty
+//  words live on the quote itself (S.acceptedPrice), and every screen, PDF and invoice reads them from there,
+//  whatever the Price Table, the tool's own prices or its automatic lines do later.
+//  Extra work goes on as a variation at today's prices. Changing an accepted price takes a deliberate unlock,
+//  and then only the lines that are changed move.
+//  Pure logic, no screen: the sheet API runs the same code.
+//
+//  S.acceptedPrice = { v, on, by, why, src, ex, gst, inc, exact, jobEx, adjustment, lines, custom, extras, discounts,
+//                      deposit, depositFor, warranty, callOut, options, systems, plan, planFor, vars, log, note }
+//    by    accepted (ticked or signed) | status (marked on the sheet) | invoice (one has been made)
+//    src   quote (as the tool had it) | saved (rebuilt from the saved lines) | total (only the total was kept)
+//    vars  approved variations, at the price they were approved at
+//    log   deliberate changes since: { on, from, to }
+// ===================================================================
+const ACCEPTED_STATUS_RE = /^\s*(accepted|invoiced|paid)\s*$/i;
+function statusAccepted(v) { return ACCEPTED_STATUS_RE.test(String(v === undefined || v === null ? '' : v)); }
+// open: unlocked on purpose. base and sig: the job as it was when the price was locked. off: working out today's price.
+// yes: what the sheet says about this quote being accepted (not set until it has answered). undone: Job accepted was just switched off
+let HOLD = { open:false, base:'', sig:'', off:false };
+function resetHold() { HOLD = { open:false, base:'', sig:'', off:false }; }
+// Ticked or signed on the quote, or accepted going by the sheet (its status column and its invoices)
+function stillAccepted() {
+  if (S.accepted) return true;
+  if (HOLD.yes !== undefined) return HOLD.yes;
+  if (statusAccepted(S.quoteStatus)) return true;
+  return !!S.acceptedPrice && S.acceptedPrice.by !== 'accepted';
+}
+function priceHeld() { return !!S.acceptedPrice && !HOLD.off && !HOLD.open && stillAccepted(); }
+function priceOpened() { return !!S.acceptedPrice && !HOLD.off && HOLD.open && stillAccepted(); }
+// Runs fn as if nothing had been accepted: today's prices for this job, or for another saved copy of it.
+// Works on a copy, so nothing on the quote changes.
+function atTodaysPrices(fn, state) {
+  const keepS = S, keepOff = HOLD.off;
+  S = JSON.parse(JSON.stringify(state || S)); HOLD.off = true;
+  try { return fn(); } finally { S = keepS; HOLD.off = keepOff; }
+}
+function todaysMoney() { return atTodaysPrices(function(){ return priceUp(liveSections()); }); }
+function depositKey() { return ((S.client && S.client.jobType) || 'Domestic') + '|' + ((S.client && parseFloat(S.client.customDeposit)) || 0); }
+function planKey() { const p = Object.assign({}, S.pwPlan); delete p.showQuote; delete p.showInvoice; return JSON.stringify(p); }
+function callOutFee() { return ((priceHeld() || priceOpened()) && S.acceptedPrice.callOut) || PRICE.trip || 80; }
+
+// ---- a line as it is kept, and back again
+function zoneOfKey(key) {
+  const m = String(key || '').match(/^([a-z]+)-(\d+)$/), l = m && ZONE_LISTS[m[1]];
+  return (l && S[l] && S[l][parseInt(m[2], 10)]) || null;
+}
+function heldLine(x) {
+  const amt = effSub(x), z = zoneOfKey(x.key);
+  const l = { key:x.key, category:x.category || '', zoneName:x.zoneName || '', desc:x.desc || '', amount:amt === null || amt === undefined ? null : r2(amt),
+    addons:(x.addons || []).map(function(a){ const y = { label:a.label }; if (typeof a.price === 'number') y.price = r2(a.price); return y; }) };
+  ['place','unit','qtyText','commSystem','warranty','finish'].forEach(function(k){ if (x[k]) l[k] = x[k]; });
+  ['qty','rate'].forEach(function(k){ if (x[k] !== undefined && x[k] !== null) l[k] = x[k]; });
+  if (x.edited) l.edited = true;
+  if (z) l.colour = String(z.colour || '').trim();
+  return l;
+}
+function heldSection(l) {
+  const x = Object.assign({}, l, { addons:(l.addons || []).map(function(a){ return Object.assign({}, a); }), subtotal:l.amount === undefined ? null : l.amount, held:true });
+  delete x.amount;
+  // the colour is often picked after the job is accepted: it changes the words, never the price
+  const z = l.colour !== undefined ? zoneOfKey(l.key) : null, now = z ? String(z.colour || '').trim() : '';
+  if (now && now !== l.colour) x.desc = recolour(l.desc, l.colour, now);
+  return x;
+}
+function recolour(desc, was, now) {
+  const d = String(desc || ''), put = function(){ return now; };
+  if (was && d.indexOf(was) > -1) return d.replace(was, put);
+  if (d.indexOf('Colour TBC') > -1) return d.replace('Colour TBC', put);
+  return d + (d ? ' · ' : '') + 'Colour: ' + now;
+}
+function heldSections() { return S.acceptedPrice.lines.map(heldSection); }
+function sumOf(list, k) { return (list || []).reduce(function(t, x){ return t + (parseFloat(x[k]) || 0); }, 0); }
+function heldMoney() {
+  const h = S.acceptedPrice, sections = heldSections();
+  return { sections:sections, base:sumOf(sections, 'subtotal'), customItems:sumOf(h.custom, 'price'), adjustment:h.adjustment || 0, jobEx:h.jobEx || 0,
+           extras:(h.extras || []).map(function(x){ return Object.assign({}, x); }), totalEx:h.exact, gst:h.gst, incGst:h.inc,
+           deposit:h.deposit && h.depositFor === depositKey() ? Object.assign({}, h.deposit) : depositInfo(h.inc), discounts:(h.discounts || []).slice(), held:true };
+}
+
+// ---- making the record
+// From a price just worked out. o: { on, by, why, src, warranty }
+function holdPrice(m, o) {
+  o = o || {};
+  const t = totalsOf(m.totalEx);
+  const h = { v:1, on:o.on || '', by:o.by || 'accepted', why:o.why || '', src:o.src || 'quote', ex:t.ex, gst:t.gst, inc:t.inc, exact:m.totalEx,
+    jobEx:m.jobEx, adjustment:m.adjustment || 0, lines:m.sections.map(heldLine), custom:JSON.parse(JSON.stringify(quoteCustomItems())),
+    extras:m.extras.map(function(x){ return Object.assign({}, x); }), discounts:(m.discounts || []).slice(),
+    deposit:Object.assign({}, m.deposit), depositFor:depositKey(), warranty:o.warranty || liveWarranty(), callOut:PRICE.trip || 80 };
+  const options = optionList(), systems = commComparisonDocHTML();
+  if (options.length) h.options = options;
+  if (systems) h.systems = systems;
+  if (S.pwPlan && S.pwPlan.enabled) { h.plan = pwPlanCalc(); h.planFor = planKey(); }
+  return h;
+}
+// The same words on an old and a new quote line, whatever icons, rates or grind levels were printed with them
+function plainWords(t) { return String(clientDocText(cleanSnapText(t || '')) || '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim(); }
+const OFFER_LINES = [['warranty', /^\d+ year workmanship warranty \(extended/i], ['priority', /^Priority booking/i], ['afterHours', /^After hours works/i],
+  ['bundle', /^Bundle discount/i], ['careCredit', /^Care Plan sign up credit/i], ['promo', /^Promotion:/i], ['newService', /^New service promotion/i],
+  ['showcaseFlake', /^Showcase flake promotion/i], ['bookNow', /^Book today discount/i]];
+// Splits the lines the sheet kept (quoteSnapshot) back into job lines, typed lines and offers.
+// Null when they are not there or do not add up to the saved total, so a wrong set is never used.
+function readSavedLines(snap, ex) {
+  const L = snap && Array.isArray(snap.lines) ? snap.lines.filter(function(l){ return l && typeof l === 'object'; }) : [];
+  if (!L.length || L.some(function(l){ return !isFinite(parseFloat(l.amount)); })) return null;
+  const adjustment = parseFloat(snap.adjustment) || 0;
+  if (Math.abs(sumOf(L, 'amount') + adjustment - ex) > 0.011 + 0.005 * L.length) return null;   // each line was rounded to the cent
+  const lines = L.slice(), extras = [];
+  while (lines.length) {
+    const l = lines[lines.length - 1], amt = parseFloat(l.amount);
+    const hit = !l.zoneName && !l.desc ? OFFER_LINES.filter(function(o){ return o[1].test(String(l.category || '')); })[0] : null;
+    if (!hit) break;
+    lines.pop();
+    extras.unshift({ key:hit[0] === 'bundle' ? 'bundle-' + lines.length : hit[0], kind:amt < 0 ? 'discount' : 'upgrade', offer:hit[0], label:String(l.category), ex:amt });
+  }
+  const typed = ((S.custom && S.custom.items) || []).filter(function(ci){ return ci.price; }), tail = typed.length ? lines.slice(-typed.length) : [];
+  const fits = tail.length > 0 && tail.length === typed.length && tail.every(function(l, i){ return Math.abs(parseFloat(l.amount) - typed[i].price) < 0.006; });
+  if (fits) lines.splice(-typed.length);
+  return { lines:lines, custom:fits ? JSON.parse(JSON.stringify(S.custom.items)) : [], extras:extras, adjustment:adjustment };
+}
+// Pairs each line the sheet kept with the line the tool makes for the same work today. A saved line with no partner is
+// one the tool no longer adds by itself (a tip run, small job minimum), so it keeps the key that line always had.
+const OWN_LINES = { 'travel':'travel', 'waste disposal':'waste', 'disposal run travel':'wasteRun', 'small job minimum':'coatingMin' };
+function pairSavedLines(saved, now) {
+  const marks = saved.map(function(l){ return { category:plainWords(l.category), zoneName:plainWords(l.zoneName), desc:plainWords(l.desc) }; });
+  const left = now.slice(), pair = saved.map(function(){ return null; }), own = function(n){ return n.x.key in { travel:1, waste:1, wasteRun:1, coatingMin:1 }; };
+  const take = function(score) {   // best match first, and each line is only used once
+    marks.forEach(function(m, i) {
+      let at = -1, best = 0;
+      if (!pair[i]) left.forEach(function(n, k){ const s = score(n, m); if (s > best) { best = s; at = k; } });
+      if (at > -1) pair[i] = left.splice(at, 1)[0];
+    });
+  };
+  take(function(n, m){ return n.category === m.category ? 4 + (n.zoneName === m.zoneName ? 2 : 0) + (n.desc === m.desc ? 1 : 0) : 0; });
+  // the tool may have renamed a line since: go by the area's name, then by the order they are in
+  take(function(n, m){ return !own(n) && !OWN_LINES[m.category] && m.zoneName && n.zoneName === m.zoneName ? 1 : 0; });
+  const a = marks.map(function(m, i){ return i; }).filter(function(i){ return !pair[i] && !OWN_LINES[marks[i].category]; }), b = left.filter(function(n){ return !own(n); });
+  if (a.length === b.length) a.forEach(function(i, k){ pair[i] = b[k]; });
+  const used = {}; pair.forEach(function(n){ if (n) used[n.x.key] = 1; });
+  return pair.map(function(n, i) {
+    let key = n ? n.x.key : OWN_LINES[marks[i].category];
+    if (!n && (!key || used[key])) key = 'saved-' + i;
+    used[key] = 1;
+    return { n:n, key:key };
+  });
+}
+// The sheet can hold ex GST to the cent only, and one such amount fits two inc GST totals a cent apart. Gives an ex GST
+// amount that rounds to both saved figures, or 0 when they do not belong together.
+function exactFor(ex, inc) {
+  if (totalsOf(ex).inc === inc) return ex;
+  const lo = Math.max(r2(ex) - 0.005, (inc - 0.005) / 1.1), hi = Math.min(r2(ex) + 0.005, (inc + 0.005) / 1.1);
+  return hi > lo ? (lo + hi) / 2 : 0;
+}
+// The price a quote was last saved at, rebuilt from what was kept with it (S is the quote as it was saved).
+//   saved: { ex, inc, snapshot }   o: { on, by, why, warranty, note }
+function priceFromSaved(saved, o) {
+  saved = saved || {}; o = o || {};
+  const raw = parseFloat(saved.ex) || 0, snap = saved.snapshot || null;
+  // the job exactly as saved, with the automatic lines left the way they were then, at today's prices
+  const as = JSON.parse(JSON.stringify(S)); as.auto = { days:false, travel:false, waste:false }; delete as.acceptedPrice;
+  const now = atTodaysPrices(function() {
+    const m = priceUp(liveSections());
+    return { h:holdPrice(m, o), lines:m.sections.map(function(x){ const c = clientSection(x); return { x:x, amount:r2(effSub(x)), category:plainWords(c.category), zoneName:plainWords(c.zoneName), desc:plainWords(c.desc) }; }) };
+  }, as);
+  const h = now.h, kept = readSavedLines(snap, raw);
+  let inc = r2(parseFloat(saved.inc) || 0), exact = inc > 0 ? exactFor(raw, inc) : 0;
+  if (!exact) { inc = h.ex === r2(raw) ? h.inc : totalsOf(raw).inc; exact = exactFor(raw, inc) || raw; }
+  const unmoved = h.inc === inc && (!kept || (kept.lines.length === now.lines.length && kept.lines.every(function(l, i){ return Math.abs(parseFloat(l.amount) - now.lines[i].amount) < 0.006; })));
+  if (unmoved) h.src = 'quote';   // nothing has moved since it was saved: the full detail is still right
+  else if (kept) {
+    h.src = 'saved';
+    const pair = pairSavedLines(kept.lines, now.lines);
+    h.lines = kept.lines.map(function(l, i) {
+      const n = pair[i].n, x = n ? n.x : {}, amount = r2(parseFloat(l.amount)), tr = S.travel || {};
+      const y = { key:pair[i].key, category:n ? x.category : String(l.category || ''), zoneName:String(l.zoneName || ''), desc:String(l.desc || ''), amount:amount,
+        addons:(l.addons || []).map(function(a, k){ const q = { label:String((a && a.label) || a || '') }; if (n && n.amount === amount && x.addons.length === l.addons.length) q.price = r2(x.addons[k].price || 0); return q; }) };
+      if (y.key === 'travel') y.place = y.zoneName || x.place || (tr.mode === 'custom' ? tr.place : (S.client || {}).suburb) || '';
+      ['commSystem','finish','edited'].forEach(function(k){ if (x[k]) y[k] = x[k]; });
+      const zn = n && zoneOfKey(x.key); if (zn) y.colour = String(zn.colour || '').trim();
+      return y;
+    });
+    h.custom = kept.custom; h.extras = kept.extras; h.adjustment = kept.adjustment;
+    h.jobEx = sumOf(h.lines, 'amount') + sumOf(h.custom, 'price') + h.adjustment;
+    h.discounts = Array.isArray(snap.offers) ? snap.offers.slice() : h.discounts;
+    const was = h.options || []; delete h.options; delete h.systems;
+    if (Array.isArray(snap.options) && snap.options.length > 1) h.options = snap.options.map(function(x, i){ return Object.assign({ items:(was[i] && was[i].items) || '' }, x); });
+  } else {
+    // the lines were never kept: hold the total and leave the line amounts blank rather than guess them
+    h.src = 'total';
+    h.lines = h.lines.map(function(l){ return Object.assign(l, { amount:null, addons:l.addons.map(function(a){ return { label:a.label }; }) }); })
+      .concat(h.extras.map(function(x){ return { key:'offer-' + x.key, category:x.label, zoneName:'', desc:'', amount:null, addons:[] }; }));
+    if (h.adjustment) h.lines.push({ key:'adjustment', category:h.adjustment < 0 ? 'Discount' : 'Markup', zoneName:'', desc:'', amount:null, addons:[] });
+    h.extras = []; h.adjustment = 0; h.jobEx = raw; delete h.options; delete h.systems;
+  }
+  h.ex = r2(raw); h.inc = inc; h.gst = r2(inc - h.ex); h.exact = exact;
+  // the deposit that was quoted, when it was kept with these lines
+  if (kept && snap.deposit && snap.deposit.amount > 0) h.deposit = Object.assign({}, snap.deposit); else if (h.src !== 'quote') h.deposit = depositInfo(inc);
+  const words = warrantyFromWords(o.warranty || (S.accepted && S.accepted.warranty) || (snap && snap.warranty));
+  if (words && words.text !== h.warranty.text) h.warranty = words;
+  putLineWarranty(h);
+  if (o.note) h.note = String(o.note);
+  return h;
+}
+
+// ---- warranty words
+function liveWarranty() { return { text:liveWarrantyText(), para:liveWarrantyPara(), clause:liveWarrantyClause() }; }
+function warrantyFromWords(words) {
+  const t = String(words || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
+  if (!t) return null;
+  if (/^no\b/i.test(t)) { const n = t + '. Statutory warranties under Queensland law still apply.'; return { text:t, para:n, clause:n }; }
+  return { text:t, para:'Your warranty: <strong>' + t + '</strong>, included in the price.', clause:t + WARRANTY_TERMS };
+}
+// The years printed under each coating line follow the accepted words
+function putLineWarranty(h) {
+  const m = String(h.warranty.text).match(/^(\d+) year/), t = m ? 'Workmanship warranty: ' + m[1] + ' year' + (m[1] === '1' ? '' : 's') : '';
+  h.lines.forEach(function(l){ if (!WARRANTY_KEY_RE.test(l.key)) return; if (t) l.warranty = t; else delete l.warranty; });
+}
+function heldWarranty() {
+  if (priceHeld()) return S.acceptedPrice.warranty;
+  if (priceOpened() && atTodaysPrices(liveWarrantyText) === atTodaysPrices(liveWarrantyText, JSON.parse(HOLD.base))) return S.acceptedPrice.warranty;
+  return null;
+}
+// Puts the right words on an accepted job when what was saved is not what the client's quote said
+function setHeldWarranty(words) {
+  const h = S.acceptedPrice, w = warrantyFromWords(words);
+  if (!h || !w) return false;
+  const now = atTodaysPrices(liveWarranty);
+  h.warranty = w.text === now.text ? now : w;
+  putLineWarranty(h);
+  if (S.accepted) S.accepted.warranty = w.text;
+  return true;
+}
+
+// ---- what moves a price and what does not
+// Always free on an accepted job: client and contact details, notes, names, status, colours, and areas added on
+// site until they are approved. Everything else prices the job.
+const FREE_KEYS = ['client','services','docService','saveKey','accepted','acceptedPrice','quoteStatus','pwPlan','commSikaSpec'];
+const FREE_OFFERS = ['referral','ahOption','carePlan'];
+function stableText(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableText).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(function(k){ return v[k] !== undefined; }).map(function(k){ return JSON.stringify(k) + ':' + stableText(v[k]); }).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function fixedZone(z) { return !isOnsiteZone(z) || !!z.onsite.approved; }
+// jobOnly: leave variations out altogether, approved ones too
+function pricedSig(st, jobOnly) {
+  const o = JSON.parse(JSON.stringify(st || S)), fixed = jobOnly ? function(z){ return !isOnsiteZone(z); } : fixedZone, au = o.auto || {};
+  // days, travel and waste the tool fills in by itself are not a change anyone made
+  if (o.custom && au.days) delete o.custom.travelDays;
+  if (o.custom && au.travel) delete o.custom.travelKm;
+  if (au.waste) delete o.waste;
+  FREE_KEYS.forEach(function(k){ delete o[k]; });
+  if (o.custom) delete o.custom.carePromo;
+  if (o.offers) FREE_OFFERS.forEach(function(k){ delete o.offers[k]; });
+  Object.keys(ZONE_LISTS).forEach(function(t) {
+    const l = ZONE_LISTS[t];
+    if (Array.isArray(o[l])) o[l] = o[l].filter(fixed).map(function(z){ if (z) delete z.colour; return z; });
+  });
+  return stableText(o);
+}
+// Client details that do move the price while it is still open: the suburb (automatic travel) and the trading hours
+function clientSig(st) {
+  const s = st || S, c = s.client || {};
+  return stableText([(s.auto || {}).travel ? c.suburb || '' : '', c.closeTime || '', c.openTime || '']);
+}
+// `now` with everything that prices the job put back the way it is in `was`. The free parts stay as they are in `now`.
+function keepPriced(was, now) {
+  const out = JSON.parse(JSON.stringify(was)), n = JSON.parse(JSON.stringify(now));
+  FREE_KEYS.forEach(function(k){ if (n[k] === undefined) delete out[k]; else out[k] = n[k]; });
+  // a service that is part of the accepted job stays ticked
+  if (was.services && out.services) Object.keys(was.services).forEach(function(k){ if (was.services[k]) out.services[k] = true; });
+  if (out.custom && n.custom) out.custom.carePromo = !!n.custom.carePromo;
+  if (out.offers && n.offers) FREE_OFFERS.forEach(function(k){ out.offers[k] = n.offers[k]; });
+  const on = {}; ONSITE_LISTS.forEach(function(l){ (out[l] || []).forEach(function(z){ if (isOnsiteZone(z) && z.onsite.approved) on[z.onsite.vid] = 1; }); });
+  Object.keys(ZONE_LISTS).forEach(function(t) {
+    const l = ZONE_LISTS[t], a = (out[l] || []).filter(fixedZone), b = Array.isArray(n[l]) ? n[l] : [], bf = b.filter(fixedZone);
+    if (!out[l] && !n[l]) return;
+    if (a.length === bf.length) a.forEach(function(z, i){ if (bf[i] && bf[i].colour !== undefined) z.colour = bf[i].colour; });
+    out[l] = a.concat(b.filter(function(z){ return !fixedZone(z) && !on[z.onsite.vid]; }));   // approved in was: never in twice
+  });
+  return out;
+}
+
+// ---- unlocking on purpose: only what is changed moves
+function captureHold() { HOLD.base = JSON.stringify(S); HOLD.sig = pricedSig(S); }
+function openPrice() {
+  if (!priceHeld()) return false;
+  HOLD.auto = S.auto;
+  S.auto = { days:false, travel:false, waste:false };   // nothing moves by itself while the price is open
+  captureHold();
+  HOLD.open = true;
+  return true;
+}
+// Every line at today's prices, to tell which ones were changed. cost: what moves its price. mark: that and its words, but not
+// where it sits in the list, or its colour (that is free to change)
+function markLines(st) {
+  const plain = JSON.parse(JSON.stringify(st));
+  Object.keys(ZONE_LISTS).forEach(function(t){ (plain[ZONE_LISTS[t]] || []).forEach(function(z){ if (z) delete z.colour; }); });
+  const typed = function(k){ const e = (st.lineEdits || {})[k] || {}, v = (st.overrides || {})[k]; return stableText([e.amount, e.qty, e.rate, v].map(function(n){ return n === undefined || n === null || n === '' ? '' : String(n); })); };
+  const marks = atTodaysPrices(function() {
+    return liveSections().map(function(x) {
+      const cost = [r2(effSub(x)), (x.addons || []).map(function(a){ return r2(a.price || 0); }).join(' '), typed(x.key)].join(' / ');
+      return { cost:cost, mark:[cost, x.category, /^Zone \d+$/.test(x.zoneName || '') ? '' : x.zoneName, x.desc, x.qtyText, (x.addons || []).map(function(a){ return a.label; }).join(', ')].join(' / ') };
+    });
+  }, plain);
+  return atTodaysPrices(function(){ return liveSections().map(function(x, i){ return { cost:marks[i].cost, mark:marks[i].mark, key:x.key, x:Object.assign({}, x, { subtotal:effSub(x) }), used:false }; }); }, st);
+}
+// Lines left alone keep their accepted amount, and so do lines where only the words were changed. Lines that are really
+// changed, or added, are at today's prices.
+function openedSections() {
+  const h = S.acceptedPrice, base = JSON.parse(HOLD.base), now = markLines(S), was = markLines(base);
+  const at = {}, made = {}; h.lines.forEach(function(l, i){ at[l.key] = i; }); was.concat(now).forEach(function(w){ made[w.key] = 1; });
+  const out = [];
+  now.forEach(function(n, i) {
+    const pick = function(fn){ return was.filter(function(o){ return !o.used && fn(o); })[0]; };
+    const w = pick(function(o){ return o.mark === n.mark && o.key === n.key; }) || pick(function(o){ return o.mark === n.mark; });
+    const reworded = w ? null : pick(function(o){ return o.key === n.key && o.cost === n.cost && o.key in at; });
+    if (!w && !reworded) { out.push({ x:n.x, i:n.key in at ? at[n.key] : 1000 + i }); return; }
+    (w || reworded).used = true;
+    if (reworded) {
+      const l = h.lines[at[n.key]], fit = (l.addons || []).length === n.x.addons.length;
+      out.push({ x:Object.assign({}, n.x, { subtotal:l.amount, held:true, addons:n.x.addons.map(function(a, k){ return Object.assign({}, a, { price:fit ? l.addons[k].price : undefined }); }) }), i:at[n.key] });
+      return;
+    }
+    // no accepted line for it: the tool adds this line by itself these days, so it stays off
+    if (w.key in at) out.push({ x:heldSection(Object.assign({}, h.lines[at[w.key]], { key:n.key })), i:at[w.key] });
+  });
+  // accepted lines the tool no longer makes by itself (an old tip run) stay on until they are deleted
+  const was0 = base.lineEdits || {}, now0 = S.lineEdits || {};
+  h.lines.forEach(function(l, i) {
+    if (made[l.key]) return;
+    const touched = stableText(now0[l.key] || null) !== stableText(was0[l.key] || null);
+    const x = touched ? applyLineEdits([Object.assign(heldSection(l), { held:false })])[0] : heldSection(l);
+    if (x) out.push({ x:x, i:i });
+  });
+  return out.sort(function(a, b){ return a.i - b.i; }).map(function(o){ return o.x; });
+}
+function openedMoney() {
+  const h = S.acceptedPrice, kept = heldMoney();
+  if (pricedSig(S) === HOLD.sig) return kept;   // nothing changed yet
+  const now = todaysMoney(), was = atTodaysPrices(function(){ return priceUp(liveSections()); }, JSON.parse(HOLD.base));
+  const sections = openedSections();
+  if (h.src === 'total') {
+    // only the accepted total is known: the change goes on top of it
+    const m = addUp({ sections:sections.map(function(x){ return Object.assign(x, { subtotal:null, held:true }); }), base:0, customItems:sumOf(S.custom.items, 'price'), adjustment:0,
+      jobEx:h.jobEx + now.jobEx - was.jobEx, extras:[], discounts:activeDiscounts() }, (h.exact - h.jobEx) + (now.totalEx - now.jobEx) - (was.totalEx - was.jobEx));
+    return m;
+  }
+  const m = priceUp(sections);
+  m.extras = openedExtras(kept, m, now.extras, was.extras);
+  m.discounts = m.extras.filter(function(x){ return x.kind === 'discount'; }).map(function(x){ return x.offer || x.key; }).filter(function(k, i, l){ return l.indexOf(k) === i; });
+  // the odd cents rounding left between the accepted lines and the accepted total
+  return addUp(m, h.exact - (kept.base + kept.customItems + kept.adjustment + sumOf(kept.extras, 'ex')));
+}
+// Upgrades and discounts on an unlocked job. Ones nobody touched stay as they were agreed: a percentage of the job stays that
+// percentage, whatever the setting is now. Ones switched on or off since follow today's settings.
+const JOB_PCT_OFFERS = { warranty:1, priority:1, afterHours:1, promo:1, bookNow:1 };
+function openedExtras(kept, m, now, was) {
+  const base = (JSON.parse(HOLD.base).offers) || {}, cur = S.offers || {}, of = function(x){ return x.offer || x.key; };
+  const setting = function(o, k){ return k === 'warranty' ? o.warranty || 'standard' : k === 'afterHours' ? o.afterHours || 'none' : !!o[k]; };
+  const touched = function(x){ return setting(base, of(x)) !== setting(cur, of(x)); };
+  const match = function(list, x){ return list.filter(function(y){ return y.key === x.key; })[0] || list.filter(function(y){ return of(y) === of(x) && y.label === x.label; })[0]; };
+  const out = [];
+  kept.extras.forEach(function(x) {
+    if (touched(x)) return;
+    const n = match(now, x), w = match(was, x);
+    if (JOB_PCT_OFFERS[x.key]) {
+      const by = kept.jobEx ? m.jobEx / kept.jobEx : 1, capped = n && w && Math.abs(n.ex - w.ex) < 0.005;   // a set minimum or maximum does not grow with the job
+      if (capped) out.push(x);
+      else if (x.key === 'bookNow') { const inc = Math.round((x.inc !== undefined ? x.inc : x.ex * 1.1) * by); out.push(Object.assign({}, x, { ex:inc / 1.1, inc:inc })); }
+      else out.push(Object.assign({}, x, { ex:r2(x.ex * by) }));
+    } else if (w && !n) return;                                          // the line it was for is gone
+    else out.push(n && w && Math.abs(n.ex - w.ex) > 0.005 ? n : x);      // the line it is for was changed
+  });
+  m.extras.forEach(function(x){ if (touched(x) || (!match(kept.extras, x) && !match(was, x))) out.push(x); });
+  return out;
+}
+// Spalling options on an unlocked job: left alone they keep their accepted prices, and their totals move with the job
+function openedOptions() {
+  const list = S.acceptedPrice.options, base = JSON.parse(HOLD.base), part = function(s){ return stableText([s.spalling, s.spallingCem, s.spallingOpt]); };
+  if (!list || part(base) !== part(S)) return null;
+  const by = totalsOf(openedMoney().jobEx).inc - totalsOf(S.acceptedPrice.jobEx).inc;
+  return list.map(function(x){ return Object.assign({}, x, { quoteIncGst:r2(x.quoteIncGst + by) }); });
+}
+// Locks again at the new total, with a note of the change
+function relockPrice(on) {
+  const was = S.acceptedPrice, moved = pricedSig(S) !== HOLD.sig;
+  if (moved) {
+    const h = holdPrice(openedMoney(), { on:was.on, by:was.by, why:was.why, src:was.src === 'total' ? 'total' : 'quote', warranty:heldWarranty() || atTodaysPrices(liveWarranty) });
+    if (was.vars) h.vars = was.vars;
+    h.log = (was.log || []).concat(h.inc === was.inc ? [] : [{ on:on || '', from:was.inc, to:h.inc }]).slice(-12);
+    S.acceptedPrice = h;
+  } else if (HOLD.auto) S.auto = HOLD.auto;
+  HOLD.open = false;
+  captureHold();
+  return moved;
+}
+function putPriceBack() { S = keepPriced(JSON.parse(HOLD.base), S); if (HOLD.auto) S.auto = HOLD.auto; HOLD.open = false; captureHold(); }
+
+// ---- an approved variation is an accepted price too: it keeps the amount it was approved at, until its areas are changed on purpose
+// Its areas and sizes as text (the colour is free, and approving it changes nothing)
+function variationMark(vid, st) {
+  const out = [];
+  ONSITE_LISTS.forEach(function(l) {
+    ((st || S)[l] || []).forEach(function(z) {
+      if (!isOnsiteZone(z) || z.onsite.vid !== vid) return;
+      const c = JSON.parse(JSON.stringify(z)); delete c.colour; delete c.onsite.approved;
+      out.push(l + ' ' + stableText(c));
+    });
+  });
+  return out.sort().join(' + ');
+}
+// Every variation approved in one copy of a quote is still there, approved and unchanged, in another
+function keepsVariations(was, now) {
+  const on = {}; let ok = true;
+  const each = function(st, fn){ ONSITE_LISTS.forEach(function(l){ (st[l] || []).forEach(function(z){ if (isOnsiteZone(z)) fn(z.onsite); }); }); };
+  each(was, function(v){ on[v.vid] = (on[v.vid] === undefined || on[v.vid]) && !!v.approved; });
+  each(now, function(v){ if (on[v.vid] && !v.approved) ok = false; });
+  return ok && Object.keys(on).every(function(vid){ return !on[vid] || variationMark(vid, was) === variationMark(vid, now); });
+}
+function syncHeldVariations(savedInc) {
+  const h = S.acceptedPrice;
+  if (!h) return;
+  const kept = h.vars || {}, vars = {}, list = liveVariationList().filter(function(v){ return v.approved; });
+  list.forEach(function(v) {
+    const mark = variationMark(v.vid);
+    if (kept[v.vid] && kept[v.vid].mark === mark) { vars[v.vid] = kept[v.vid]; return; }
+    const k = { mark:mark, lines:v.sections.map(heldLine), days:v.days, pct:v.pct, ex:v.ex, discountEx:v.discountEx, totalEx:v.totalEx, inc:v.inc };
+    if (list.length === 1 && parseFloat(savedInc) > 0 && Math.abs(savedInc - v.inc) > 0.005) { k.inc = r2(parseFloat(savedInc)); k.totalEx = k.inc / 1.1; k.ex = k.totalEx - k.discountEx; k.lines.forEach(function(l){ l.amount = null; }); }
+    vars[v.vid] = k;
+  });
+  if (list.length) h.vars = vars; else delete h.vars;
 }
 
 // ---- deposits (QBCC limits for domestic work)
@@ -4478,17 +4967,21 @@ function priceLockInfo(now) {
   return { days: whole ? Math.round((exp - qd) / 86400000) : days, lockDate: fmtAUDate(whole ? exp : lock), expiry: S.client.valid || '', locked: t0 <= (whole ? exp : lock), whole: whole };
 }
 function priceLockText(now) {
+  if (priceHeld()) return 'This price is accepted and locked in.';   // no "accept by" date once it is accepted
   const p = priceLockInfo(now);
   if (!p) return S.client.valid ? 'This quote expires on ' + S.client.valid + '.' : '';
   if (!p.locked) return 'This quote expires on ' + p.expiry + '.';
   if (p.whole) return 'Your price is locked in for ' + p.days + ' days. Accept by ' + p.lockDate + ' to keep it. After that, this quote expires.';
   return 'Accept within ' + p.days + ' days (by ' + p.lockDate + ') to lock in this price. After that, pricing may be reviewed until this quote expires on ' + p.expiry + '.';
 }
+// Priority booking on an accepted job keeps the number of days it was accepted with
+function acceptedExtra(key) { return priceHeld() || priceOpened() ? (S.acceptedPrice.extras || []).filter(function(x){ return x.key === key; })[0] || null : null; }
+function priorityDays() { const x = offersState().priority ? acceptedExtra('priority') : null, d = x && String(x.label).match(/within ([\d.]+) days/); return d ? d[1] : PRICE.offers.priorityDays; }
 function bookingText() {
   if (!offersState().priority) return 'Start date confirmed on deposit.';
   const mode = (S.client && S.client.priorityMode) || 'commence';
   const verb = mode === 'complete' ? 'complete' : 'commence';
-  return 'Priority booking: ' + verb + ' within ' + PRICE.offers.priorityDays + ' days of deposit.';
+  return 'Priority booking: ' + verb + ' within ' + priorityDays() + ' days of deposit.';
 }
 
 // ---- quote document pieces
@@ -4500,33 +4993,40 @@ function offerRowsHTML(m) {
 function upgradesDocHTML(m) {
   const o = offersState(), P = PRICE.offers;
   const box = function(on){ return '<span style="display:inline-block;width:12px;height:12px;border:1.5px solid ' + (on ? '#0ABAB5' : '#111') + ';background:' + (on ? '#0ABAB5' : 'transparent') + ';color:#fff;margin-right:8px;text-align:center;line-height:12px;font-size:9px;font-weight:700;vertical-align:-2px;">' + (on ? 'X' : '') + '</span>'; };
+  const taken = function(key, price) { const x = acceptedExtra(key); return x ? x.ex : price; };   // an upgrade already accepted shows the amount it went in at
   const row = function(on, text, price) {
     return '<tr><td style="padding:6px 0;font-size:11.5px;color:#333;">' + box(on) + text + '</td><td class="price-col" style="font-size:11.5px;white-space:nowrap;">' + (price || '') + '</td></tr>';
   };
   return '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Warranty &amp; Booking</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + (sealerOnlyQuote() ? sealerWarrantyNote() :
-      (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') +
-      (sealerOnQuote() ? ' ' + sealerWarrantyNote() : '')) + '</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + warrantyParaHTML() + '</p>' +
     fitoutTermsHTML() +
     // Every quote carries the three upgrades and the two ways to save, ticked when the client has chosen them
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Optional upgrades</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
-    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') : '') +
+    row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + priorityDays() + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(taken('priority', priorityPrice(m.jobEx))) + ' ex GST') +
+    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(taken('warranty', warrantyPrice(m.jobEx))) + ' ex GST') : '') +
     (function(){ const ao = (o.afterHours || 'none') === 'none' ? afterHoursInfo(o.ahOption) : null; return ao && m.jobEx > 0 ? row(false, 'After hours works if needed: ' + ao.label + ' (' + ao.pct + '% loading)', '+' + fmt(r2(m.jobEx * ao.pct / 100)) + ' ex GST') : ''; })() +
     (careCreditAmount() > 0 ? row(o.warranty === 'careplan' || !!o.careCredit, 'Poxit Care Plan: scheduled maintenance visits to keep your floor looking brand new' + (warrantyUpgradeOn() && !sealerOnlyQuote() ? ', with the ' + P.warrantyExtYears + ' year warranty included on our top plan' : ''), 'from ' + fmt(careCreditAmount()).replace('.00', '') + ' a visit') : '') +
     '</table>' +
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Ways to save</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
+    row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(acceptedExtra('bookNow') ? Math.round(taken('bookNow', 0) * -1.1) : bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
     (o.referral !== false ? row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') : '') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
     (S.accepted && S.accepted.date ? '<p style="font-size:11.5px;color:#333;"><strong>Accepted ' + S.accepted.date + '</strong> (' + (S.accepted.how || 'in person') + '). Warranty: ' + (S.accepted.warranty || warrantyText()) + '.</p>' : '');
 }
 
-// ---- variations (areas added on site after the job is accepted)
+// ---- variations (areas added on site after the job is accepted): today's prices until the client approves,
+// then the approved price stays
 function variationList() {
+  const kept = (S.acceptedPrice && !HOLD.off && S.acceptedPrice.vars) || {};
+  return liveVariationList().map(function(g) {
+    const k = g.approved && kept[g.vid], as = k && k.mark === variationMark(g.vid);
+    return as ? Object.assign({}, g, { sections:k.lines.map(heldSection), days:k.days, pct:k.pct, ex:k.ex, discountEx:k.discountEx, totalEx:k.totalEx, inc:k.inc, held:true }) : g;
+  });
+}
+function liveVariationList() {
   const raw = applyLineEdits(buildSectionsRaw());
   const byKey = {}; raw.forEach(function(x){ byKey[x.key] = x; });
   const groups = {};
@@ -4543,9 +5043,10 @@ function variationList() {
   const allow = discountApplies('onsite');
   return Object.keys(groups).sort().map(function(k) {
     const g = groups[k];
-    g.discountEx = allow ? -r2(g.ex * PRICE.offers.onsitePct / 100) : 0;
+    g.pct = PRICE.offers.onsitePct;
+    g.discountEx = allow ? -r2(g.ex * g.pct / 100) : 0;
     g.totalEx = g.ex + g.discountEx;
-    g.inc = r2(g.totalEx * 1.1);
+    g.inc = totalsOf(g.totalEx).inc;
     return g;
   });
 }
@@ -4555,6 +5056,8 @@ function approvedVariationsInc() { return r2(variationList().filter(function(v){
 const BILL_TYPES = { 'Deposit':1, 'Progress':1, 'Final':1, 'Full Payment':1 };
 // A voided invoice stays on record but never counts as owing or paid
 function isVoidRow(r) { return !!r && (r.void === true || String(r.void).toUpperCase() === 'TRUE' || String(r.type) === 'Void'); }
+// The invoice that makes a job accepted: any that is not void. A Paid receipt on its own counts too: the job has been paid for
+function liveBill(rows) { return (rows || []).filter(function(r){ return (BILL_TYPES[r.type] || r.type === 'Paid') && !isVoidRow(r); })[0] || null; }
 // ledger rows: { invNo, type, date, amount (inc GST), paid, onTime, earlyDiscount, progressNo }
 function invoiceCalc(stage, opts) {
   opts = opts || {};
@@ -4629,7 +5132,7 @@ function invoiceDocHtml(stage, invNo, opts) {
   rows += offerRowsHTML(m);
   const vars = variationList().filter(function(v){ return v.approved; });
   vars.forEach(function(v) {
-    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(function(x){ return lineName(clientSection(x)); }).join(', ') + (v.discountEx ? ' (on site add-on, ' + PRICE.offers.onsitePct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
+    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(function(x){ return lineName(clientSection(x)); }).join(', ') + (v.discountEx ? ' (on site add-on, ' + v.pct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
@@ -4688,7 +5191,7 @@ function variationDocHtml(vid) {
   if (!v) return '';
   const c = S.client;
   const rows = scopeRowsHTML(v.sections, true) +
-    (v.discountEx ? '<tr class="zone-row"><td><span class="zone-cat">On site add-on discount: ' + PRICE.offers.onsitePct + '% off</span></td><td class="price-col zone-price">-' + fmt(Math.abs(v.discountEx)) + '</td></tr>' : '');
+    (v.discountEx ? '<tr class="zone-row"><td><span class="zone-cat">On site add-on discount: ' + v.pct + '% off</span></td><td class="price-col zone-price">-' + fmt(Math.abs(v.discountEx)) + '</td></tr>' : '');
   return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">' +
     '<title>' + docFileName('Variation ' + vid, c.ref) + '</title><style>' + docCSS() + '</style></head><body>' +
     docHeader('VARIATION ' + vid) +
@@ -4700,7 +5203,7 @@ function variationDocHtml(vid) {
     '<div class="section-heading"><span class="section-num">1.</span><span class="section-title">Added Work</span></div>' +
     '<table class="scope-table">' + rows + '</table>' +
     '<table class="totals-table"><tr class="total-ex"><td>Variation (Ex-GST)</td><td class="price-col">' + fmt(v.totalEx) + '</td></tr>' +
-    '<tr class="total-gst"><td>GST (10%)</td><td class="price-col">' + fmt(v.totalEx * 0.1) + '</td></tr>' +
+    '<tr class="total-gst"><td>GST (10%)</td><td class="price-col">' + fmt(v.inc - r2(v.totalEx)) + '</td></tr>' +
     '<tr class="total-inc"><td>Variation Total (Inc GST)</td><td class="price-col">' + fmt(v.inc) + '</td></tr></table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;">This variation adds about <strong>' + (v.days || 1) + ' day' + ((v.days || 1) > 1 ? 's' : '') + '</strong> on site. Once approved it is added to the contract total and invoiced with the balance. Same warranty as the original job: <strong>' + warrantyText() + '</strong>.</p>' +
     '<div class="notes-box" style="margin-top:20px;">Approved by client: ______________________________ &nbsp;&nbsp; Date: ____________</div>' +
@@ -4758,15 +5261,16 @@ function renderOffers() {
   let run = m.jobEx; m.extras.forEach(function(x){ if (x.key !== 'bookNow') run += x.ex; });
   const bundleSave = bundleLines(m.sections).reduce(function(t, b){ return t - b.ex; }, 0);
   const lock = priceLockInfo();
+  const taken = function(key, price) { const x = acceptedExtra(key); return x ? Math.abs(x.ex) : price; };
   el.innerHTML = '<details class="addon-box" style="border-top:0;margin-top:0;padding-top:0;"' + (open ? ' open' : '') + ' ontoggle="OFFER_OPEN.v=this.open"><summary>' +
       (any ? 'Active: ' + [o.warranty !== 'standard' && warrantyUpgradeOn() ? warrantyYears() + ' yr warranty' : '', o.priority ? 'Priority' : ''].concat(activeDiscounts().map(function(k){ return OFFER_NAMES[k]; })).filter(Boolean).join(' · ') : 'Warranty, priority booking and discounts (tap to open)') + '</summary>' +
     (warrantyUpgradeOn() ? '<div class="pt-group"><h4>Warranty (paid upgrade)</h4>' +
       radio('standard', P.warrantyStdYears + ' year workmanship warranty (included)', '') +
-      radio('extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx))) +
+      radio('extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(taken('warranty', warrantyPrice(m.jobEx)))) +
       radio('careplan', P.warrantyExtYears + ' year warranty with our top Care Plan', 'Care Plan') + '</div>'
       : '<div class="pt-group"><h4>Warranty</h4><div class="text-muted" style="font-size:11px;">' + P.warrantyStdYears + ' year workmanship warranty, included in the price on every job.</div></div>') +
     '<div class="pt-group"><h4>Booking (paid upgrade)</h4>' +
-      tick('priority', 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + P.priorityDays + ' days of deposit', '+' + fmt(priorityPrice(m.jobEx))) + '</div>' +
+      tick('priority', 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + priorityDays() + ' days of deposit', '+' + fmt(taken('priority', priorityPrice(m.jobEx)))) + '</div>' +
     '<div class="pt-group"><h4>After hours works</h4>' +
       ['none','evening','weekend','night','trading'].map(function(v){ const ah = afterHoursInfo(v);
         return '<label class="offer-row"><input type="radio" name="afterHoursOpt" ' + ((o.afterHours || 'none') === v ? 'checked' : '') + ' onchange="setOffer(\'afterHours\',\'' + v + '\')"> <span>' + (v === 'trading' ? 'Work around trading hours (commercial)' + (ah ? ': ' + ah.pct + '% loading, about ' + ah.shifts + ' shift' + (ah.shifts === 1 ? '' : 's') : '') : ah ? ah.label.charAt(0).toUpperCase() + ah.label.slice(1) + ', ' + ah.pct + '% loading' : 'Normal hours') + '</span><strong>' + (ah ? '+' + fmt(r2(m.jobEx * ah.pct / 100)) : '') + '</strong></label>'; }).join('') +
@@ -4783,7 +5287,7 @@ function renderOffers() {
       (o.bundle ? '<div style="padding:2px 0 8px 26px;">' + ['Driveway seal','Patio seal','Porch seal'].map(function(n){ return '<button class="btn-icon" style="font-size:11px;padding:5px 9px;margin:2px;" onclick="quickBundleArea(\'' + n + '\')">＋ ' + n + '</button>'; }).join('') + '</div>' : '') +
       tick('careCredit', 'Care Plan sign up credit (client adds any Care Plan)', '-' + fmt(careCreditAmount()), !canAddDiscount('careCredit')) +
       '</div><div class="pt-group"><h4>Promotions (count toward the ' + P.maxOffers + ' offer limit)</h4>' +
-      tick('promo', 'Promotion: ' + P.promoPct + '% off the job', '-' + fmt(r2(m.jobEx * P.promoPct / 100)), !canAddDiscount('promo')) +
+      tick('promo', 'Promotion: ' + P.promoPct + '% off the job', '-' + fmt(taken('promo', r2(m.jobEx * P.promoPct / 100))), !canAddDiscount('promo')) +
       tick('newService', 'New service promotion: ' + P.newServicePct + '% off metallic and microcement', newServiceZones().length ? '-' + fmt(newServiceSave(m.sections)) : 'no metallic or microcement', !canAddDiscount('newService')) +
       tick('showcaseFlake', 'Showcase flake promotion: $' + P.showcaseFlakeM2 + '/m² off when they choose a showcase flake (glitter, glow in the dark or a new colour)', showcaseFlakeM2() > 0 ? '-' + fmt(showcaseFlakeSave()) : 'no flake areas', !canAddDiscount('showcaseFlake')) +
       '</div><div class="pt-group"><h4>Book today</h4>' +
@@ -4792,9 +5296,25 @@ function renderOffers() {
       (lock ? '<br>Price lock: ' + (lock.locked ? 'until ' + lock.lockDate : 'ended, quote expires ' + lock.expiry) : '') + '</div>' +
     '</details>';
 }
-// Accepting the job (in person). Records the date, warranty and offers on the quote.
-function setAccepted(on, how) {
-  S.accepted = on ? { date: fmtAUDate(new Date()), how: how || 'in person', warranty: warrantyText(), offers: activeDiscounts().map(function(k){ return OFFER_NAMES[k]; }), priority: !!offersState().priority } : null;
+// Accepting the job (in person). Records the date, warranty and offers on the quote, and locks the price:
+// the one on the quote as it was sent, or (screen) the one showing now when it is agreed off this screen.
+function setAccepted(on, how, screen) {
+  if (on) {
+    HOLD.undone = false;
+    S.accepted = { date: fmtAUDate(new Date()), how: how || 'in person', warranty: warrantyText(), offers: activeDiscounts().map(function(k){ return OFFER_NAMES[k]; }), priority: !!offersState().priority };
+    if (lockPrice({ by:'accepted', screen:screen })) S.accepted.warranty = warrantyText();
+  } else {
+    const bill = LEDGER.key === S.saveKey ? liveBill(LEDGER.rows) : null;
+    const h = S.acceptedPrice;
+    if (bill && h) { S.accepted = null; HOLD.yes = true; driveNote('🔒 ' + bill.invNo + ' is still live on this job, so the price stays locked at ' + fmt(h.inc) + '. Void the invoice first, or use Unlock price.', true); }
+    else {
+      if (h && Math.abs(todaysMoney().incGst - h.inc) > 0.005 && !confirm('Take this job back to not accepted?\n\nIt will follow today\'s prices again: ' + fmt(todaysMoney().incGst) + ' instead of the accepted ' + fmt(h.inc) + ' inc GST.')) { renderAcceptBox(); return; }
+      S.accepted = null; HOLD.yes = false; HOLD.undone = true;   // the next save tells the sheet it was switched off on purpose
+      if (statusAccepted(S.quoteStatus)) S.quoteStatus = 'Quoted';
+      dropPrice();
+    }
+    LOCKBAR.note = '';
+  }
   renderAcceptBox();
   calcAll();
 }
@@ -4805,16 +5325,23 @@ function renderAcceptBox() {
   const vars = variationList();
   let h = '<div class="toggle-row"><div class="toggle-label">Job accepted' + (a ? ' <span class="auto-tag">' + a.date + '</span>' : '') + '</div>' +
     '<label class="toggle-switch"><input type="checkbox" ' + (a ? 'checked' : '') + ' onchange="setAccepted(this.checked)"><span class="toggle-slider"></span></label></div>';
-  if (a) {
-    if (a.signedBy) h += '<div class="text-muted" style="font-size:11px;margin-bottom:4px;">✍ Signed by ' + escHtml(a.signedBy) + ' (' + escHtml(a.signedAt || a.date) + ', ' + escHtml(a.how || '') + ')' + (a.contractLink ? ' · <a href="' + escHtml(a.contractLink) + '" target="_blank" rel="noopener" style="color:var(--teal);">signed contract</a>' : '') + '</div>';
-    h += '<div class="text-muted" style="font-size:11px;margin-bottom:8px;">Warranty: ' + a.warranty + (a.offers && a.offers.length ? ' · Offers: ' + a.offers.join(', ') : '') + (a.priority ? ' · PRIORITY' : '') + '</div>' +
+  const held = priceHeld() ? S.acceptedPrice : null;
+  if (held) {
+    h += '<div class="info-box" style="font-size:12px;margin:8px 0;"><strong>🔒 Price locked at ' + fmt(held.inc) + ' inc GST</strong>' + (held.why ? ' · ' + escHtml(held.why) : '') + '<br>Warranty: ' + warrantyText() +
+      ' <button class="btn-icon" style="font-size:10px;padding:3px 8px;margin-left:4px;" onclick="editHeldWarranty()">✎ Fix the words</button>' +
+      ((held.log || []).length ? '<br>Changed on purpose: ' + held.log.map(function(x){ return escHtml(x.on) + ' ' + fmt(x.from) + ' to ' + fmt(x.to); }).join(', ') : '') + '</div>';
+  }
+  if (a || held) {
+    if (a && a.signedBy) h += '<div class="text-muted" style="font-size:11px;margin-bottom:4px;">✍ Signed by ' + escHtml(a.signedBy) + ' (' + escHtml(a.signedAt || a.date) + ', ' + escHtml(a.how || '') + ')' + (a.contractLink ? ' · <a href="' + escHtml(a.contractLink) + '" target="_blank" rel="noopener" style="color:var(--teal);">signed contract</a>' : '') + '</div>';
+    if (a) h += '<div class="text-muted" style="font-size:11px;margin-bottom:8px;">' + [held ? '' : 'Warranty: ' + a.warranty, a.offers && a.offers.length ? 'Offers: ' + a.offers.join(', ') : '', a.priority ? 'PRIORITY' : ''].filter(Boolean).join(' · ') + '</div>';
+    h += '<div class="text-muted" style="font-size:11px;margin-bottom:6px;">Extra work goes on as a variation at today\'s prices, on top of the accepted price. Once the client approves it, its price is locked too.</div>' +
       '<div class="field"><label>Add area on site (' + PRICE.offers.onsitePct + '% off' + (canAddDiscount('onsite') ? '' : ', blocked by the two offer limit') + ')</label><select onchange="addOnsiteArea(this.value);this.value=\'\'"><option value="">＋ Add area on site…</option>' +
       ONSITE_LISTS.map(function(l){ const t = ONSITE_TYPES[l]; const svc = SERVICES.find(function(x){ return x.key === t; }); return svc ? '<option value="' + t + '">' + svc.name.replace(/&amp;/g, '&') + '</option>' : ''; }).join('') + '</select></div>';
     vars.forEach(function(v) {
       h += '<div class="summary-line" style="flex-direction:column;align-items:stretch;"><div style="display:flex;justify-content:space-between;"><strong>Variation ' + v.vid + (v.approved ? ' ✓ approved' : ' (awaiting approval)') + '</strong><span>' + fmt(v.inc) + ' inc GST</span></div>' +
-        '<div class="text-muted" style="font-size:11px;">' + v.sections.map(lineName).join(', ') + (v.discountEx ? ' · ' + PRICE.offers.onsitePct + '% off' : '') + ' · ' + v.days + ' extra day' + (v.days === 1 ? '' : 's') + '</div>' +
+        '<div class="text-muted" style="font-size:11px;">' + v.sections.map(lineName).join(', ') + (v.discountEx ? ' · ' + v.pct + '% off' : '') + ' · ' + v.days + ' extra day' + (v.days === 1 ? '' : 's') + '</div>' +
         '<div style="display:flex;gap:6px;margin-top:6px;"><button class="btn-icon" style="font-size:11px;padding:5px 9px;" onclick="openVariation(\'' + v.vid + '\')">📄 Variation PDF</button>' +
-        '<button class="btn-icon" style="font-size:11px;padding:5px 9px;" onclick="approveVariation(\'' + v.vid + '\',' + (!v.approved) + ')">' + (v.approved ? 'Undo approval' : '✓ Client approved') + '</button></div></div>';
+        '<button class="btn-icon" style="font-size:11px;padding:5px 9px;" onclick="approveVariation(\'' + v.vid + '\',' + (!v.approved) + ')">' + (v.approved ? 'Undo approval' : '✓ Client approved') + '</button>' + (v.held ? '<span class="text-muted" style="font-size:11px;align-self:center;">🔒 price locked</span>' : '') + '</div></div>';
     });
   }
   el.innerHTML = h;
@@ -4832,6 +5359,7 @@ function addOnsiteArea(type) {
 }
 function approveVariation(vid, on) {
   onsiteZones().forEach(function(o){ if (o.z.onsite.vid === vid) o.z.onsite.approved = !!on; });
+  if (S.acceptedPrice) { syncHeldVariations(); if (priceHeld()) captureHold(); }   // approved: its price stays too
   renderAcceptBox(); calcAll();
 }
 function openVariation(vid) {
@@ -4845,12 +5373,19 @@ function openVariation(vid) {
 let LEDGER = { key:'', rows:[], loaded:false };
 function loadLedger() {
   if (!S.saveKey) return Promise.resolve([]);
-  return postToSheet({ action:'ledger', quoteKey: S.saveKey }, 10000).then(function(j) {
-    LEDGER = { key: S.saveKey, rows: (j.invoices || []), loaded: true };
+  const key = S.saveKey;
+  return postToSheet({ action:'ledger', quoteKey: key }, 10000).then(function(j) {
+    if (S.saveKey !== key) return [];   // another quote was opened while the sheet was answering
+    LEDGER = { key: key, rows: (j.invoices || []), loaded: true };
+    if (j.saved && SAVED.key === key && !SAVED.price) SAVED.price = j.saved;   // the lines and total it was last saved at
+    LOCKBAR.unknown = false;
+    reviewAccepted(sheetSays(j));
     renderLedger();
     return LEDGER.rows;
   }).catch(function() {
-    if (LEDGER.key !== S.saveKey) LEDGER = { key: S.saveKey, rows: [], loaded: false };
+    if (S.saveKey !== key) return [];
+    if (LEDGER.key !== key) LEDGER = { key: key, rows: [], loaded: false };
+    if (stillAccepted() && !S.acceptedPrice && lockPrice({ by:S.accepted ? 'accepted' : 'status' })) redrawQuote();
     renderLedger();
     return LEDGER.rows;
   });
@@ -4873,13 +5408,14 @@ function invoiceListHtml(rows) {
       (isVoidRow(r) ? '<span style="color:#c0392b;font-weight:700;font-size:11px;">VOID</span>' : '') + invoiceOpenBtn(r) + '</div>';
   }).join('');
 }
+function depositHint() { const d = quoteMoney().deposit; return 'Blank = ' + d.pct + '% (' + fmt(d.max) + ')'; }
 function generateInvoice() {
   let m = document.getElementById('invoiceModal');
   if (!m) { m = document.createElement('div'); m.id = 'invoiceModal'; m.className = 'modal-overlay'; document.body.appendChild(m); }
   m.innerHTML = '<div class="modal-sheet"><div class="modal-title">🧾 New Invoice</div>' +
     '<div class="field"><label>Invoice for</label><div class="radio-group" id="invStagePills">' +
     ['deposit','progress','final','full','paid'].map(function(s, i){ return '<div class="radio-pill' + (i === 0 ? ' selected' : '') + '" data-stage="' + s + '" onclick="pickInvStage(\'' + s + '\')">' + INVOICE_TYPES[s] + '</div>'; }).join('') + '</div></div>' +
-    '<div class="field" id="invDepField"><label>Custom deposit amount (inc GST)</label><input type="number" id="invDep" min="0" step="0.01" value="' + (parseFloat(S.client.customDeposit) > 0 ? parseFloat(S.client.customDeposit) : '') + '" placeholder="Blank = ' + quoteMoney().deposit.pct + '% (' + fmt(r2(quoteMoney().incGst * depositPct(quoteMoney().incGst) / 100)) + ')"></div>' +
+    '<div class="field" id="invDepField"><label>Custom deposit amount (inc GST)</label><input type="number" id="invDep" min="0" step="0.01" value="' + (parseFloat(S.client.customDeposit) > 0 ? parseFloat(S.client.customDeposit) : '') + '" placeholder="' + depositHint() + '"></div>' +
     '<div class="field" id="invAmtField" style="display:none;"><label>Progress amount (inc GST)</label><input type="number" id="invAmt" min="0" step="0.01"></div>' +
     '<div class="toggle-row" id="invEarlyField" style="display:none;"><div class="toggle-label">Early payment offer on this invoice</div><div class="toggle-price">' + PRICE.offers.earlyPct + '% off if paid on time</div>' +
       '<label class="toggle-switch"><input type="checkbox" id="invEarly" checked onchange="document.getElementById(\'invDoneField\').style.display=this.checked?\'\':\'none\'"><span class="toggle-slider"></span></label></div>' +
@@ -4894,6 +5430,7 @@ function generateInvoice() {
     if (n && S.saveKey) n.textContent = LEDGER.loaded ? rows.length + ' earlier invoice' + (rows.length === 1 ? '' : 's') + ' found for this quote.' + (rows.length ? ' Tap Open to view one instead of making a new one.' : '') : 'Could not reach the sheet: the invoice will not list earlier payments.';
     const l = document.getElementById('invLedgerList');
     if (l) l.innerHTML = LEDGER.loaded ? invoiceListHtml(rows) : '';
+    const d = document.getElementById('invDep'); if (d) d.placeholder = depositHint();   // the price may have just locked
     return rows;
   });
   return window.__ledgerReady;
@@ -4908,6 +5445,7 @@ function pickInvStage(s) {
   document.getElementById('invDoneField').style.display = s === 'final' && (!ef || ef.checked) ? '' : 'none';
 }
 function makeInvoice(stage, amount, completion, noEarly) {
+  if (priceOpened()) { alert('The price on this accepted job is unlocked. Press Update to lock it at the new total, then make the invoice.'); return Promise.resolve(null); }
   stage = stage || window.__invStage || 'deposit';
   if (noEarly === undefined) { const ef = document.getElementById('invEarly'); noEarly = !!(ef && !ef.checked); }
   if (amount === undefined) { const a = document.getElementById(stage === 'deposit' ? 'invDep' : 'invAmt'); amount = a ? a.value : 0; }
@@ -4919,7 +5457,10 @@ function makeInvoice(stage, amount, completion, noEarly) {
   if (stage === 'progress' && !(parseFloat(amount) > 0)) { alert('Enter the progress amount (inc GST).'); return Promise.resolve(null); }
   const modal = document.getElementById('invoiceModal'); if (modal) modal.classList.remove('open');
   if (!companyBankReady()) alert('Heads up: the company BSB and account number are not set yet, so this invoice will show [FILL IN] in the bank details. Do not send it to a client.');
-  window.__invoiceDone = Promise.resolve(window.__ledgerReady).then(function(){ return nextInvoiceRef(); }).then(function(r) {
+  window.__invoiceDone = Promise.resolve(window.__ledgerReady).then(lockReady).then(function(){ return nextInvoiceRef(); }).then(function(r) {
+    // an invoice makes the job accepted, so the price the client was sent locks before it goes on paper
+    const locked = S.saveKey && !priceHeld() ? lockPrice({ by:'invoice', why:'Invoice ' + r.ref }) : null;
+    if (locked) { redrawQuote(); window.__lockSaved = saveLock(); }
     const doc = invoiceDocHtml(stage, r.ref, { ledger: LEDGER.key === S.saveKey ? LEDGER.rows : [], amount: amount, completion: completion, noEarly: noEarly });
     docCtx = { kind:'Invoice', html: doc.html, stage: stage, invNo: r.ref, invType: doc.type, amountDue: doc.calc.amount, jobTotal: doc.calc.totalInc,
                progressNo: doc.calc.progressNo, earlyDiscount: doc.calc.early ? doc.calc.early.discount : 0, deposit: doc.calc.amount, incGst: doc.calc.totalInc, due: doc.due };
@@ -4928,6 +5469,13 @@ function makeInvoice(stage, amount, completion, noEarly) {
     return r.ref;
   });
   return window.__invoiceDone;
+}
+// Puts a price that has just been locked onto the saved quote, without touching its dates or number
+function saveLock() {
+  if (!S.saveKey || !S.client.ref) return Promise.resolve(null);
+  return saveQuoteCentral({ action:'saveQuote', key:S.saveKey, name:(S.client.first + ' ' + S.client.last).trim() || 'Unnamed Quote', address:S.client.address, total:quoteMoney().totalEx,
+    ref:S.client.ref, location:S.client.location, keepDate:true, payload:JSON.stringify({ state:S, measureShapes:measureShapes }) })
+    .then(function(r){ if (r && r.ok) { rememberSaved(quoteMoney().totalEx); return sendQuoteMeta(); } return null; }).catch(function(){ return null; });
 }
 // Void: the invoice stays in the sheet and Drive, marked Void, and stops counting as outstanding or paid
 function voidInvoice(invNo) {
@@ -4978,6 +5526,7 @@ function renderLedger() {
 // ===== Screen: Close (in person sales mode) =====
 let CLOSE = { step: 0, chosen: {}, prev: {} };
 function closeOfferList() {
+  if (priceHeld()) return [];   // already accepted: nothing here can change the price
   const m = quoteMoney(), o = offersState(), P = PRICE.offers;
   let run = m.jobEx; m.extras.forEach(function(x){ if (x.key !== 'bookNow') run += x.ex; });
   const list = [{ key:'bookNow', kind:'discount', title:'Book today and save ' + fmt(bookNowInc(run)).replace('.00', ''), sub:'Valid today only.', amount: bookNowInc(run) }];
@@ -5083,7 +5632,7 @@ async function bookIt(opts) {
     openSignScreen('onsite');
     return 'signing';
   }
-  setAccepted(true, 'in person');
+  setAccepted(true, 'in person', true);   // the client has just agreed to the price on this screen
   await saveQuote(S.saveKey ? 'update' : 'new');
   if (!S.saveKey) return null;
   syncJobTrack();
@@ -5187,6 +5736,7 @@ async function submitSignature() {
     if (SIGN.mode === 'link') body.token = SIGN.token; else { body.key = S.saveKey; body.ref = S.client.ref; }
     if (SIGN.mode === 'onsite') {
       S.accepted = accepted; S.quoteStatus = 'Accepted';
+      lockPrice({ by:'accepted', screen:true });   // the price they just signed
       await saveQuote('update', true);
     }
     const j = await postToSheet(body, 90000);
@@ -5288,6 +5838,154 @@ function syncJobTrack() {
     job.priority = f.priority; job.extraDays = f.extraDays;
     return fetch(SHEET_URL + '?action=saveJob&payload=' + encodeURIComponent(JSON.stringify(job))).then(function(){ return job; });
   }).catch(function(){ return null; });
+}
+
+// ===================================================================
+//  Screen: accepted price. The lock bar, locking when a job is accepted, and unlocking on purpose
+// ===================================================================
+// The quote as it was last loaded or saved. That is the price the client was sent, so that is the price that
+// locks when they say yes. raw: as it came from the sheet, before the automatic lines were worked out again.
+let SAVED = { key:'', ex:null, sig:'', base:'', raw:'', price:null };
+let LOCKBAR = { wait:null, checking:false, unknown:false, note:'', busy:false, html:'', today:'', todayFor:'' };
+function forgetSaved() { SAVED = { key:'', ex:null, sig:'', base:'', raw:'', price:null }; LOCKBAR.wait = null; LOCKBAR.checking = false; LOCKBAR.unknown = false; LOCKBAR.note = ''; }
+function rememberSaved(ex, raw, price) {
+  const n = parseFloat(ex);
+  SAVED = { key:S.saveKey || '', ex:isFinite(n) ? n : null, sig:savedSig(), base:JSON.stringify(S), raw:raw || JSON.stringify(S), price:price || null };
+}
+// Nothing that prices the job has been touched since it was loaded or saved (new prices arriving is not a change)
+function savedSig() { return pricedSig(S) + clientSig(S); }
+function unchangedSinceSaved() { return !!SAVED.key && SAVED.key === S.saveKey && SAVED.sig === savedSig(); }
+function savedPrice(info) {
+  if (!(SAVED.ex > 0)) return null;
+  if (SAVED.price) return Object.assign(JSON.parse(JSON.stringify(SAVED.price)), info);
+  const keep = S;
+  try { S = JSON.parse(SAVED.raw); return priceFromSaved({ ex:SAVED.ex }, info); } catch(e) { return null; } finally { S = keep; }
+}
+function acceptedWhy() { const a = S.accepted; return a ? 'Accepted ' + (a.date || '') + (a.how ? ' (' + a.how + ')' : '') : statusAccepted(S.quoteStatus) ? 'Marked ' + S.quoteStatus : ''; }
+// Locks the price. screen: agreed off this screen, so it is the price showing now. Otherwise it is the price on
+// the quote as it was last saved, unless the job has been changed since.
+function lockPrice(o) {
+  if (priceHeld() || priceOpened()) return S.acceptedPrice;
+  const info = { on:fmtAUDate(new Date()), by:o.by, why:o.why || acceptedWhy() };
+  const sent = !o.screen && unchangedSinceSaved() ? savedPrice(info) : null;
+  delete S.acceptedPrice;
+  const now = quoteMoney(), h = sent || holdPrice(now, info);
+  if (!(h.inc > 0)) return null;   // nothing priced yet: it locks when it is saved with a price on it
+  if (sent) S = keepPriced(JSON.parse(SAVED.raw), S);   // the automatic lines go back to how they were sent
+  S.acceptedPrice = h;
+  if (o.by !== 'accepted') HOLD.yes = true;
+  syncHeldVariations();
+  captureHold();
+  if (Math.abs(h.inc - now.incGst) > 0.005) driveNote('🔒 Locked at ' + fmt(h.inc) + ' inc GST, the price on the quote you sent.' + (clientFacing() ? '' : ' Today\'s prices would be ' + fmt(now.incGst) + '.'));
+  return h;
+}
+// No longer accepted: back to today's prices. The accepted price is remembered in case it is accepted again as it is.
+function dropPrice() {
+  const h = S.acceptedPrice;
+  if (!h) return;
+  if (HOLD.open) putPriceBack();
+  delete S.acceptedPrice;
+  if (SAVED.key === S.saveKey) { SAVED.price = h; SAVED.ex = h.ex; SAVED.sig = savedSig(); SAVED.base = SAVED.raw = JSON.stringify(S); }
+}
+// What the sheet says about this quote: its status column, and any invoice that is not void
+function sheetSays(j) {
+  const bill = liveBill(j.invoices);
+  if (j.accepted !== undefined) return { yes:!!j.accepted, by:j.by || (bill ? 'invoice' : 'status'), why:j.why || '' };
+  if (bill) return { yes:true, by:'invoice', why:'Invoice ' + bill.invNo };
+  return { yes:statusAccepted(S.quoteStatus), by:'status', why:acceptedWhy() };
+}
+function reviewAccepted(says) {
+  HOLD.yes = says.yes;
+  let moved = false;
+  if (stillAccepted()) {
+    if (!S.acceptedPrice) {
+      if (SAVED.base && SAVED.key === S.saveKey && !unchangedSinceSaved()) {   // changed before the sheet had answered
+        S = keepPriced(JSON.parse(SAVED.base), S);
+        LOCKBAR.note = 'This job is already accepted, so the change you just made was not kept.';
+      }
+      moved = !!lockPrice({ by:S.accepted ? 'accepted' : says.by, why:S.accepted ? '' : says.why });
+    } else if (S.acceptedPrice.src === 'total' && SAVED.price && SAVED.price.src !== 'total' && SAVED.price.inc === S.acceptedPrice.inc) {
+      S.acceptedPrice = Object.assign(JSON.parse(JSON.stringify(SAVED.price)), { on:S.acceptedPrice.on, by:S.acceptedPrice.by, why:S.acceptedPrice.why }, S.acceptedPrice.vars ? { vars:S.acceptedPrice.vars } : {});
+      captureHold(); moved = true;
+    }
+  } else if (S.acceptedPrice) {
+    const was = S.acceptedPrice.inc;
+    dropPrice(); moved = true;
+    const now = quoteMoney().incGst;
+    driveNote('This quote is no longer accepted (no live invoice), so it follows today\'s prices again: ' + fmt(now) + (Math.abs(now - was) > 0.005 ? ' instead of ' + fmt(was) : '') + '.', true);
+  }
+  if (moved) redrawQuote(); else renderLockBar();
+}
+function redrawQuote() { renderEverything(); renderComm(); renderOffers(); forceRenderSummary(); if (currentTab === 'save') { renderAcceptBox(); renderLedger(); } }
+// Straight after a quote is opened: is it accepted? Saving and invoicing wait for the answer
+function checkAccepted() {
+  if (!S.saveKey) return Promise.resolve();
+  const key = S.saveKey;
+  LOCKBAR.checking = true; LOCKBAR.unknown = false; renderLockBar();
+  const done = function(){ if (S.saveKey === key) { LOCKBAR.checking = false; LOCKBAR.unknown = !LEDGER.loaded && !priceHeld(); renderLockBar(); } };
+  LOCKBAR.wait = loadLedger().then(done, done);
+  return LOCKBAR.wait;
+}
+function lockReady() { return Promise.resolve(LOCKBAR.wait); }
+// A change to the size, lines or offers of an accepted job is put back, and says so
+function guardAcceptedPrice() {
+  if (LOCKBAR.busy || !priceHeld() || !HOLD.base || pricedSig(S) === HOLD.sig) return false;
+  LOCKBAR.busy = true;
+  const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
+  S = keepPriced(JSON.parse(HOLD.base), S);
+  LOCKBAR.note = 'Not changed. This job is accepted, so its size, lines and price are locked.';
+  try { redrawQuote(); } finally { captureHold(); LOCKBAR.busy = false; }
+  driveNote('🔒 Not changed: this job is accepted and locked at ' + fmt(S.acceptedPrice.inc) + ' inc GST.', true);
+  return true;
+}
+function unlockPrice() {
+  if (!priceHeld()) return false;
+  if (!confirm('This job is accepted at ' + fmt(S.acceptedPrice.inc) + ' inc GST.\n\nOK unlocks it, to change what the client agreed to. Lines you leave alone keep their accepted price, lines you change go to today\'s prices. Press Update when you are done and it locks again at the new total.\n\nJust adding work? Press Cancel and use Add area on site on the Save step: it goes on as a variation.')) return false;
+  openPrice();
+  LOCKBAR.note = '';
+  redrawQuote();
+  return true;
+}
+function undoUnlock() { if (!priceOpened()) return; putPriceBack(); LOCKBAR.note = ''; redrawQuote(); }
+function editHeldWarranty() {
+  if (!priceHeld()) return;
+  const w = prompt('Warranty words on this job, as the client\'s quote said them (for example: 5 year workmanship warranty):', warrantyText());
+  if (w === null || !setHeldWarranty(w)) return;
+  captureHold(); redrawQuote();
+}
+// What today's prices would give for an accepted job. Worked out once per set of prices
+function todaysInc() {
+  const k = JSON.stringify(PRICE_OVERRIDES) + HOLD.sig + clientSig(S);
+  if (LOCKBAR.todayFor !== k) { LOCKBAR.todayFor = k; LOCKBAR.today = todaysMoney().incGst; }
+  return LOCKBAR.today;
+}
+// The Client Details and Close pages are the ones the client looks at
+function clientFacing() { const p2 = document.getElementById('clientPage2'); return currentTab === 'close' || (currentTab === 'client' && !!p2 && p2.style.display === 'none'); }
+function renderLockBar() {
+  const el = document.getElementById('lockBar');
+  if (!el) return;
+  const held = priceHeld(), open = priceOpened(), h = S.acceptedPrice;
+  const lbl = document.getElementById('priceBarLabel'); if (lbl) lbl.textContent = held ? '🔒 Accepted, ex GST' : open ? '🔓 Unlocked, ex GST' : 'Total Ex-GST';
+  const quiet = clientFacing();   // there the lock shows without any figures or buttons
+  const btn = function(fn, t, gold){ return '<button class="btn-icon' + (gold ? ' gold' : '') + '" onclick="' + fn + '">' + t + '</button>'; };
+  let cls = '', html = '';
+  if (held && quiet) html = '<strong>🔒 Accepted</strong>';
+  else if (held) {
+    const now = todaysInc();
+    html = '<strong>🔒 Accepted job: price locked at ' + fmt(h.inc) + ' inc GST</strong>' +
+      (LOCKBAR.note ? '<div class="lock-stop">⛔ ' + escHtml(LOCKBAR.note) + '</div>' : '') +
+      '<div>' + (h.why ? escHtml(h.why) + '. ' : '') + 'New prices never change it.' + (Math.abs(now - h.inc) > 0.005 ? ' Today\'s prices would give ' + fmt(now) + '.' : '') +
+      (h.src === 'total' ? ' The price of each line was not kept back then, so documents show the total only.' : '') + (h.note ? ' ' + escHtml(h.note) : '') + '</div>' +
+      '<div class="lock-btns">' + btn('showTab(\'save\')', '＋ Extra work') + btn('unlockPrice()', '🔓 Unlock price') + '</div>';
+  } else if (open) {
+    const now = quoteMoney().incGst; cls = 'open';
+    html = '<strong>🔓 Price unlocked: accepted at ' + fmt(h.inc) + ', now ' + fmt(now) + ' inc GST</strong>' +
+      '<div>Lines you leave alone keep their accepted price. Press Update to lock it at the new total.</div>' +
+      '<div class="lock-btns">' + btn('undoUnlock()', '↩ Put it back') + btn('saveQuote(\'update\')', '♻️ Update and lock', true) + '</div>';
+  } else if (LOCKBAR.checking && !quiet) html = '⏳ Checking whether this job is accepted…';
+  else if (LOCKBAR.unknown && !quiet && S.saveKey) { cls = 'open'; html = '⚠️ Could not reach the sheet to check for invoices. If this job is accepted, wait for signal before you change or invoice it.'; }
+  if (html === LOCKBAR.html && el.className === 'lock-bar ' + cls) return;
+  LOCKBAR.html = html; el.className = 'lock-bar ' + cls; el.innerHTML = html; el.style.display = html ? '' : 'none';
 }
 
 // ===== SAVE / LOAD / DELETE =====
@@ -5487,17 +6185,17 @@ function quoteSnapshot() {
   const total = money.totalEx;
   const lines = sections.map(function(raw) {
     const sec = clientSection(raw);
+    const amt = effSub(raw);
     return { category: cleanSnapText(sec.category), zoneName: cleanSnapText(sec.zoneName), desc: cleanSnapText(sec.desc),
-             amount: r2(effSub(raw)), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
+             amount: amt === null ? null : r2(amt), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
   });
-  S.custom.items.forEach(function(ci) {
+  quoteCustomItems().forEach(function(ci) {
     if (ci.price) lines.push({ category: cleanSnapText(clientDocText(ci.desc)) || 'Custom Item', zoneName:'', desc: cleanSnapText([clientDocText(ci.note), clientQtyText(leNum(ci.qty), ci.unit)].filter(Boolean).join(' · ')), amount: r2(ci.price), addons: [] });
   });
-  const so = spallingOptions();
-  const options = so ? so.options.map(function(x){ return { option: x.n, name: x.name, exGst: r2(x.price), quoteIncGst: r2(x.totals.incGst), inTotal: x.n === so.include }; }) : [];
+  const options = optionList().map(function(x){ return { option: x.option, name: x.name, exGst: x.exGst, quoteIncGst: x.quoteIncGst, inTotal: x.inTotal }; });
   const notes = sections.some(function(x){ return x.key === 'spallCem'; }) ? [CEM_WARRANTY_NOTE] : [];
   money.extras.forEach(function(x){ lines.push({ category: cleanSnapText(x.label), zoneName:'', desc:'', amount: r2(x.ex), addons: [] }); });
-  return { exGst: r2(total), gst: r2(total * 0.1), incGst: r2(total * 1.1), adjustment: r2(adjustment), lines: lines, options: options, notes: notes,
+  return { exGst: r2(total), gst: money.gst, incGst: money.incGst, adjustment: r2(adjustment), lines: lines, options: options, notes: notes,
            jobType: c.jobType || 'Domestic', deposit: money.deposit, warranty: warrantyText(), priority: !!offersState().priority,
            offers: money.discounts, variationsInc: approvedVariationsInc(), accepted: S.accepted || null,
            ref: c.ref, service: docJobLabel(),
@@ -5595,7 +6293,7 @@ let LAST_SAVED_SIG = '';
 function quoteSig() {
   try {
     const c = JSON.parse(JSON.stringify(S));
-    delete c.saveKey;
+    delete c.saveKey; delete c.acceptedPrice;
     if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
     return JSON.stringify({ s: c, m: measureShapes || [] });
   } catch (e) { return ''; }
@@ -5630,7 +6328,7 @@ function saveQuoteCentral(body, timeoutMs) {
     if (timer) clearTimeout(timer);
     let j = null;
     try { j = JSON.parse(txt); } catch(e) {}
-    if (j && j.status === 'ok' && j.saved === true && j.key && j.ref) return { ok:true, key:String(j.key), ref:String(j.ref), duplicate: !!j.duplicate };
+    if (j && j.status === 'ok' && j.saved === true && j.key && j.ref) return { ok:true, key:String(j.key), ref:String(j.ref), duplicate: !!j.duplicate, kept: j.kept || null };
     return { legacy:true, message: (j && j.message) || '' };
   }, function() { if (timer) clearTimeout(timer); return { offline:true }; });
 }
@@ -5654,18 +6352,40 @@ function saveQuoteLocally(key, payload, row, isUpdate, sigNow) {
   if (at > -1) saves[at] = row; else saves.push(row);
   localStorage.setItem('poxit_saves', JSON.stringify(saves));
   LAST_SAVED_SIG = sigNow;
+  savedNow(row.total);
   alert(isUpdate ? '♻️ Updated locally (offline mode)' : '✅ Saved locally (offline mode)');
+}
+// The quote on screen is now the saved one
+function savedNow(total) { rememberSaved(total, '', S.acceptedPrice ? null : holdPrice(quoteMoney(), {})); if (priceHeld()) captureHold(); LOCKBAR.note = ''; renderLockBar(); }
+// Save New from an accepted job makes a separate quote: not accepted, at today's prices
+function newFromAccepted() {
+  const auto = (function(){ try { return JSON.parse(SAVED.raw).auto; } catch(e) { return null; } })();
+  if (HOLD.open && auto) S.auto = auto;
+  delete S.acceptedPrice; delete S.quoteStatus; S.accepted = null; resetHold();
+  ONSITE_LISTS.forEach(function(l){ S[l] = (S[l] || []).filter(function(z){ return !isOnsiteZone(z); }); });   // variations belong to the accepted job
+  forgetSaved();
 }
 async function saveQuoteInner(mode, justSigned) {
   mode = mode || 'new';
+  await lockReady();   // a quote that has just been opened: wait until the sheet has said whether it is accepted
   syncBoundInputs();
   let sameAsSaved = false;
-  if (mode !== 'update' && S.saveKey && LAST_SAVED_SIG && quoteSig() === LAST_SAVED_SIG) {
+  const fromAccepted = mode !== 'update' && !!S.saveKey && !!(S.accepted || S.acceptedPrice);   // Save New on an accepted job: a separate quote, once that is confirmed
+  if (!fromAccepted && mode !== 'update' && S.saveKey && LAST_SAVED_SIG && quoteSig() === LAST_SAVED_SIG) {
     mode = 'update'; // nothing changed since the last save: save into the same quote
     sameAsSaved = true;
   }
   if (!justSigned && !jobDetailsReady()) return;
   const isUpdate = (mode === 'update' && S.saveKey);
+  if (fromAccepted) {
+    if (!confirm('This job is accepted' + (S.acceptedPrice ? ' at ' + fmt(S.acceptedPrice.inc) : '') + '. Save New makes a separate new quote from it: not accepted, at today\'s prices. The accepted job stays as it is.\n\nOK to make a new quote, Cancel to stay on this one.')) return;
+    newFromAccepted(); redrawQuote();
+  }
+  const wasInc = priceOpened() ? S.acceptedPrice.inc : 0;
+  if (priceOpened()) relockPrice(fmtAUDate(new Date()));   // unlocked on purpose: lock it again at the new total
+  if (S.acceptedPrice && !stillAccepted()) delete S.acceptedPrice;
+  if (stillAccepted() && !S.acceptedPrice) lockPrice({ by:S.accepted ? 'accepted' : 'status', screen:true });
+  if (S.acceptedPrice) { syncHeldVariations(); captureHold(); }
   const before = { key: S.saveKey, ref: S.client.ref, date: S.client.date, valid: S.client.valid };
   if (!isUpdate) { S.saveKey = 'PXT-' + Date.now(); S.client.ref = ''; }
   stampQuoteDates();
@@ -5677,11 +6397,22 @@ async function saveQuoteInner(mode, justSigned) {
   const sigNow = quoteSig();
 
   // ---- the sheet does the save in one step
-  const central = await saveQuoteCentral({ action:'saveQuote', key:key, name:name, address:S.client.address, total:total, date:date,
-    ref:S.client.ref, location:S.client.location, payload: JSON.stringify({ state: S, measureShapes: measureShapes }) });
+  const body = { action:'saveQuote', key:key, name:name, address:S.client.address, total:total, date:date,
+    ref:S.client.ref, location:S.client.location, payload: JSON.stringify({ state: S, measureShapes: measureShapes }) };
+  if (HOLD.undone && !stillAccepted()) body.unaccepted = true;
+  if (fromAccepted) body.allowDuplicate = true;   // asked for on purpose, so an identical accepted job is not handed back instead
+  const central = await saveQuoteCentral(body);
   if (central.ok) {
-    S.saveKey = central.key; S.client.ref = central.ref;
+    S.saveKey = central.key; S.client.ref = central.ref; HOLD.undone = false;
     LAST_SAVED_SIG = sigNow;
+    if (central.kept && central.kept.state) {   // accepted since this quote was opened here: the sheet kept its price
+      applyRestoredPayload({ state:central.kept.state, measureShapes:measureShapes }); S.saveKey = central.key; HOLD.yes = true;
+      redrawQuote(); savedNow(quoteMoney().totalEx);
+      LOCKBAR.note = 'This job was already accepted, so its price was kept. Contact details and notes were saved.'; renderLockBar();
+      alert('🔒 ' + central.ref + ' is accepted at ' + fmt(S.acceptedPrice ? S.acceptedPrice.inc : 0) + ' inc GST, so its price was kept. Contact details and notes were saved.');
+      return;
+    }
+    savedNow(total);
     try { // keep this phone's fallback counter level with the sheet's
       const mNum = central.ref.match(new RegExp('^PXT-' + new Date().getFullYear() + '-(\\d+)$'));
       if (mNum) localStorage.setItem('poxit_quote_num', Math.max(parseInt(mNum[1], 10), parseInt(localStorage.getItem('poxit_quote_num') || '0') || 0));
@@ -5691,7 +6422,8 @@ async function saveQuoteInner(mode, justSigned) {
       return;
     }
     sendQuoteMeta();
-    alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
+    const lockSays = !priceHeld() ? '' : wasInc && wasInc !== S.acceptedPrice.inc ? '. Price locked at ' + fmt(S.acceptedPrice.inc) + ' inc GST (was ' + fmt(wasInc) + ')' : '. Accepted price still ' + fmt(S.acceptedPrice.inc) + ' inc GST';
+    alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref + lockSays) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
     return;
   }
   // ---- no answer (no signal, or it timed out), or the sheet's script is an older copy.
@@ -5730,7 +6462,7 @@ async function saveQuoteInner(mode, justSigned) {
     const params = new URLSearchParams({ action:'save', key:key, name:name, address:S.client.address, total:total, date:date, ref:S.client.ref, location:S.client.location, payload: JSON.stringify(payload) });
     const res = await fetch(SHEET_URL + '?' + params.toString());
     const data = await res.json();
-    if (data.status === 'saved') { LAST_SAVED_SIG = sigNow; sendQuoteMeta(); }
+    if (data.status === 'saved') { LAST_SAVED_SIG = sigNow; savedNow(total); sendQuoteMeta(); }
     if (data.status === 'saved') alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
     else throw new Error(data.message || 'Unknown error');
   } catch(e) {
@@ -5748,7 +6480,7 @@ function renderSaveStatus() {
   if (!el) return;
   const name = (S.client.first + ' ' + S.client.last).trim();
   el.innerHTML = S.saveKey
-    ? '<strong>' + (S.client.ref || 'Saved quote') + '</strong> · ' + (name || 'No client name') + '<br>Quote date ' + (S.client.date || '—') + ' · valid until ' + (S.client.valid || '—') + '. Hit ♻️ Update to save changes to this quote.'
+    ? '<strong>' + (S.client.ref || 'Saved quote') + '</strong> · ' + (name || 'No client name') + '<br>Quote date ' + (S.client.date || '—') + ' · valid until ' + (S.client.valid || '—') + '. ' + (priceHeld() ? 'Accepted: ♻️ Update saves contact details, notes and variations, the price stays locked.' : 'Hit ♻️ Update to save changes to this quote.')
     : 'Not saved yet. Hit 💾 Save to give this quote its reference number.';
 }
 // "20/12/2026 5:36 pm", "20/12/2026 17:36" or "20/12/2026" -> a number to sort on (0 if unreadable)
@@ -5830,6 +6562,8 @@ async function loadQuote(key) {
     const payload = typeof quote.payload === 'string' ? JSON.parse(quote.payload) : quote.payload;
     restoreQuote(payload);
     S.saveKey = key; refreshSaveButtons();
+    SAVED.key = key; SAVED.ex = parseFloat(quote.total) || null;
+    checkAccepted();   // is it accepted? if so its price locks
   } catch(e) { alert('Could not load quote: ' + e.message); }
   closeSaveLoad();
 }
@@ -5838,19 +6572,28 @@ function loadQuoteLocal(key) {
   if (!raw) { alert('Quote not found.'); return; }
   restoreQuote(JSON.parse(raw));
   S.saveKey = key; refreshSaveButtons();
+  const row = (function(){ try { return JSON.parse(localStorage.getItem('poxit_saves') || '[]').filter(function(x){ return x.key === key; })[0]; } catch(e) { return null; } })();
+  SAVED.key = key; SAVED.ex = row ? parseFloat(row.total) || null : null;
+  checkAccepted();
   closeSaveLoad();
 }
 function restoreQuote(payload) {
   const legacy = applyRestoredPayload(payload);
   if (legacy) alert('Legacy quote — client details restored. Zone data from the old format may need re-entry.');
+  const asSaved = JSON.stringify(S);   // before the automatic lines are worked out again
+  forgetSaved();
   renderEverything();
+  if (priceHeld()) captureHold();
+  rememberSaved(null, asSaved);
   showTab('client');
   alert('✅ Quote restored!');
 }
 // Loads a saved quote into S (and the measurements). No screen work, so the sheet API uses it too.
 function applyRestoredPayload(payload) {
+  resetHold();
   if (payload.state) {
     S = Object.assign(freshState(), payload.state);
+    if (S.acceptedPrice && !(S.acceptedPrice.v && Array.isArray(S.acceptedPrice.lines) && S.acceptedPrice.inc > 0)) delete S.acceptedPrice;
     if (!S.overrides) S.overrides = {};
     if (!S.custom) S.custom = { adjustType:'none', adjustAmount:0, items: [], travelKm:0, travelDays:1, carePromo:false };
     if (S.custom.travelKm === undefined) S.custom.travelKm = 0;
@@ -5932,6 +6675,7 @@ function confirmReset(keepClient) {
   const keptTravel = keep && S.travel ? JSON.parse(JSON.stringify(S.travel)) : null;
   S = freshState();
   LAST_SAVED_SIG = '';
+  resetHold(); forgetSaved();
   if (saved) {
     Object.keys(saved).forEach(function(k){ S.client[k] = saved[k]; });
     if (keptTravel) S.travel = keptTravel;

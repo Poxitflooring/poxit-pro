@@ -8,6 +8,9 @@ setTimeout(async ()=>{try{
  const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) process.exitCode=1;};
  const run=(code)=>w.eval(code);
  const total=()=>run('calcAll()');
+ // An invoice or a tick on Job accepted locks the price now (see price-lock-test.js). Checks that go on changing the
+ // same quote after that take it back to a quote nobody has accepted first.
+ const notAccepted=()=>run("delete S.acceptedPrice; S.accepted=null; S.quoteStatus=''; resetHold(); forgetSaved();");
  const sec=(k)=>run(`JSON.stringify(buildSections().find(s=>s.key==='${k}')||null)`);
  // Legacy checks run with the Site auto-fill switched off, so their expected totals stay exact
  run("window.__freshStateAuto=freshState; freshState=function(){ const s=window.__freshStateAuto(); s.auto={days:false,travel:false,waste:false}; s.client.jobType='Commercial'; return s; }; S.auto={days:false,travel:false,waste:false}; S.client.jobType='Commercial';");
@@ -738,7 +741,7 @@ setTimeout(async ()=>{try{
  ok(Math.abs(snap.exGst-tot)<0.01 && Math.abs(snap.incGst-tot*1.1)<0.01 && Math.abs(snap.gst-tot*0.1)<0.01,'snapshot totals match the quote');
  ok(snap.lines.length>=1 && snap.lines[0].category==='Epoxy Floor System' && /^[A-Za-z]/.test(snap.lines[0].category) && snap.lines[0].zoneName==='Garage' && Math.abs(snap.lines[0].amount-run("effSub(buildSections()[0])"))<0.01,'snapshot lines carry clean names and amounts');
  ok(snap.client.name==='Ent Test','snapshot carries the client');
- run("S.custom.items=[{desc:'Extra skirting &amp; trims',price:250}];");
+ notAccepted(); run("S.custom.items=[{desc:'Extra skirting &amp; trims',price:250}];");
  snap=JSON.parse(run("JSON.stringify(quoteSnapshot())"));
  ok(snap.lines.some(function(l){return l.category==='Extra skirting & trims' && l.amount===250;}),'custom items included, with & decoded');
  run("S.custom.items=[];");
@@ -1198,7 +1201,7 @@ setTimeout(async ()=>{try{
  ok(fi.indexOf('Less progress payment 1 (INV-2026-051, 05/12/2026, unpaid)')>-1 && fi.indexOf('OUTSTANDING')>-1,'INVOICE lists the unpaid progress invoice as outstanding');
  ok(Math.abs(run("docCtx.amountDue")-r2(tot-494.8))<0.001,'INVOICE only paid invoices are deducted');
  ok(fi.indexOf('Pay ')<0,'EARLY PAY not offered while two offers are already used');
- run("S.offers.bookNow=false; calcAll();"); await run("makeInvoice('final', 0, '20/12/2026')"); var fe=run("window.__doc"); var tot2=run("quoteMoney().incGst");
+ notAccepted(); run("S.offers.bookNow=false; calcAll();"); await run("makeInvoice('final', 0, '20/12/2026')"); var fe=run("window.__doc"); var tot2=run("quoteMoney().incGst");
  var disc=r2(tot2*0.03);
  ok(fe.indexOf('Pay '+fmtW(r2(tot2-494.8-disc))+' by 11:59pm on 20/12/2026 and save '+fmtW(disc)+'.')>-1,'EARLY PAY 3% of the contract on the final invoice');
  ok(fe.indexOf('Early payment discount applies only if the full balance is received by 11:59pm on the completion date. After that the full balance applies.')>-1,'EARLY PAY terms printed');
@@ -1218,7 +1221,7 @@ setTimeout(async ()=>{try{
  run("approveVariation('V1',true)"); ok(Math.abs(run("invoiceCalc('final',{ledger:[]}).totalInc")-r2(r2(vbefore)+374))<0.001,'VARIATION approved: adds $374 to the contract total');
  ok(run("jobTrackFlags().extraDays")===1,'ONSITE extra day goes to Job Track');
  // 6. close screen
- run("S.sealZones.pop(); S.offers.bundle=false; S.offers.bookNow=false; S.accepted=null; S.client.date=fmtAUDate(new Date()); showTab('close');"); var cb=run("document.getElementById('closeBox').innerHTML");
+ notAccepted(); run("S.sealZones.pop(); S.offers.bundle=false; S.offers.bookNow=false; S.client.date=fmtAUDate(new Date()); showTab('close');"); var cb=run("document.getElementById('closeBox').innerHTML");
  ok(cb.indexOf('What we measured')>-1 && cb.indexOf('Garage')>-1 && cb.indexOf('Your price')>-1 && cb.indexOf('inc GST')>-1,'CLOSE shows what we measured and the price inc GST');
  ok(cb.indexOf('Next available start dates')<0,'CLOSE hides start dates with no calendar connected');
  ok(/Book today and save \$\d/.test(cb) && (cb.match(/close-offer/g)||[]).length===1,'CLOSE opens on the book today offer in dollars');

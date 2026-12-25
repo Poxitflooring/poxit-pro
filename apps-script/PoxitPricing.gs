@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 510d144572bc
+//  Pricing version: 754bed6aa773
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -607,7 +607,9 @@ function pwSection() {
   return { key:'pw', category:'🧼 Pressure Washing', zoneName:'', desc:c.tier + ' tier (' + PRICE.pwDesc[c.tier].toLowerCase() + ')' + (S.pwJob.oil ? ', oil stains' : '') + ' · ' + c.area + 'm²', addons:add, subtotal:c.total };
 }
 function r2(n) { return Math.round(n * 100) / 100; }
+function totalsOf(ex) { const e = r2(ex), inc = r2(ex * 1.1); return { ex:e, gst:r2(inc - e), inc:inc }; }
 function pwPlanCalc() {
+  if (priceHeld() && S.acceptedPrice.plan && S.acceptedPrice.planFor === planKey()) return S.acceptedPrice.plan;
   const p = S.pwPlan || freshState().pwPlan;
   const f = PRICE.pwPlan[p.freq] || PRICE.pwPlan['Six Monthly'];
   const rate = PRICE.pw[p.tier] || PRICE.pw['Standard'];  // plan visits keep the per-visit tier rate (no over 100m² rate)
@@ -755,6 +757,7 @@ function wasteAuto() {
   return { m2: m2, tier: tier, runs: Math.max(1, Math.ceil(m2 / 150)) };
 }
 function applyAutoSite() {
+  if (priceHeld()) return;   // accepted: days, travel, waste and tip runs stay as they were agreed
   const a = autoFlags();
   if (!S.travel) S.travel = { mode:'suburb', place:'', km:0 };
   if (S.travel.mode === 'custom') S.client.suburb = S.travel.place || '';
@@ -863,6 +866,11 @@ function epoxyAddonsList(z) {
   return list;
 }
 function buildSections() {
+  if (priceHeld()) return heldSections();
+  if (priceOpened()) return openedSections();
+  return liveSections();
+}
+function liveSections() {
   const onsite = {}; onsiteZones().forEach(function(o){ onsite[o.key] = 1; });
   const yrs = warrantyYears();
   return applyLineEdits(buildSectionsRaw()).filter(function(x){ return !onsite[x.key]; }).map(function(x) {
@@ -993,11 +1001,12 @@ function buildSectionsRaw() {
   let gSub = 0; const gAdd = [];
   S.grindZones.forEach(function(z,i) {
     if (!z.area) return;
-    const base = z.area*(PRICE.grindType[z.type]||40);
-    gSub += base;
-    gAdd.push({ label:z.type + ' — ' + (z.name||'Zone '+(i+1)) + ' (' + z.area + 'm²)', price:base });
-    if (z.mvb) { const m = z.area*PRICE.grindMvb; gSub += m; gAdd.push({ label:'MVB — ' + (z.name||'Zone '+(i+1)), price:m }); }
-    coatLines(z).forEach(function(x){ if (/^Over existing tiles/.test(x.label)) return; gSub += x.price; gAdd.push({ label:x.label + ' — ' + (z.name||'Zone '+(i+1)), price:x.price }); });
+    const nm = z.name||'Zone '+(i+1), own = [{ label:z.type + ' — ' + nm + ' (' + z.area + 'm²)', price:z.area*(PRICE.grindType[z.type]||40) }];
+    if (z.mvb) own.push({ label:'MVB — ' + nm, price:z.area*PRICE.grindMvb });
+    coatLines(z).forEach(function(x){ if (!/^Over existing tiles/.test(x.label)) own.push({ label:x.label + ' — ' + nm, price:x.price }); });
+    // added on site: its own line, so it goes on as a variation instead of into the original price
+    if (isOnsiteZone(z)) { sections.push({ key:'grind-'+i, category:'⚙️ Concrete Grinding', zoneName:nm, desc:z.area + 'm²', addons:own, subtotal:own.reduce(function(t, x){ return t + x.price; }, 0) }); return; }
+    own.forEach(function(x){ gSub += x.price; gAdd.push(x); });
   });
   if (S.grindExtras.trip > 0) { const t = S.grindExtras.trip*PRICE.trip; gSub += t; gAdd.push({ label:'Trip Hazard Removal × ' + S.grindExtras.trip, price:t }); }
   if (S.grindExtras.lip > 0) { const l = S.grindExtras.lip*PRICE.lip; gSub += l; gAdd.push({ label:'Expansion Joint Lip Grind × ' + S.grindExtras.lip, price:l }); }
@@ -1196,8 +1205,8 @@ function totalsFor(sections) {
   let base = 0; sections.forEach(function(s){ base += effSub(s); });
   let customItems = 0; S.custom.items.forEach(function(ci){ customItems += (ci.price||0); });
   const adjustment = getAdjustment(base + customItems);
-  const exGst = base + customItems + adjustment;
-  return { exGst: exGst, gst: exGst * 0.1, incGst: exGst * 1.1 };
+  const exGst = base + customItems + adjustment, t = totalsOf(exGst);
+  return { exGst: exGst, gst: t.gst, incGst: t.inc };
 }
 function spallingOptions() {
   if (!spallingOptionsActive()) return null;
@@ -1213,19 +1222,25 @@ function cementitiousOnQuote() { return !!spallingCemSection(); }
 function cemWarrantyHTML() {
   return '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-top:8px;"><strong>Cementitious repairs:</strong>' + CEM_WARRANTY_NOTE.replace(/^Cementitious repairs:/, '') + '</p>';
 }
-function spallingOptionsDocHTML() {
+function optionList() {
+  if (priceHeld()) return S.acceptedPrice.options || [];
+  const kept = priceOpened() ? openedOptions() : null;
+  if (kept) return kept;
   const o = spallingOptions();
-  if (!o) return '';
-  const other = o.options[2 - o.include];
+  return o ? o.options.map(function(x){ return { option: x.n, name: x.name, items: x.section.addons.map(function(a){ return a.label; }).join(' · '), exGst: r2(x.price), quoteIncGst: r2(x.totals.incGst), inTotal: x.n === o.include }; }) : [];
+}
+function spallingOptionsDocHTML() {
+  const list = optionList();
+  if (list.length < 2) return '';
+  const inc = list.filter(function(x){ return x.inTotal; })[0] || list[0], other = list.filter(function(x){ return x !== inc; })[0];
   let h = '<div class="payment-box" style="margin-top:16px;"><div class="payment-title">Spalling Repair Options</div>';
-  o.options.forEach(function(x) {
-    const inc = x.n === o.include;
-    h += '<div class="payment-row"><div><strong>Option ' + x.n + ': ' + x.name + '</strong>' + (inc ? ' (included in the Contract Price)' : '') +
-      '<br><span style="font-size:10.5px;color:#777;">' + x.section.addons.map(function(a){ return a.label; }).join(' · ') + '</span></div>' +
-      '<div class="p-amount">' + fmt(x.price) + ' ex GST</div></div>' +
-      '<div class="payment-row"><div>Quote total with Option ' + x.n + ' (inc GST)</div><div class="p-amount">' + fmt(x.totals.incGst) + '</div></div>';
+  list.forEach(function(x) {
+    h += '<div class="payment-row"><div><strong>Option ' + x.option + ': ' + x.name + '</strong>' + (x === inc ? ' (included in the Contract Price)' : '') +
+      '<br><span style="font-size:10.5px;color:#777;">' + (x.items || '') + '</span></div>' +
+      '<div class="p-amount">' + fmt(x.exGst) + ' ex GST</div></div>' +
+      '<div class="payment-row"><div>Quote total with Option ' + x.option + ' (inc GST)</div><div class="p-amount">' + fmt(x.quoteIncGst) + '</div></div>';
   });
-  h += '<p style="font-size:11px;line-height:1.6;color:#555;margin:8px 0 0;">The Contract Price above includes Option ' + o.include + '. Choose Option ' + other.n + ' instead and the total becomes ' + fmt(other.totals.incGst) + ' inc GST.</p></div>';
+  h += '<p style="font-size:11px;line-height:1.6;color:#555;margin:8px 0 0;">The Contract Price above includes Option ' + inc.option + '. Choose Option ' + other.option + ' instead and the total becomes ' + fmt(other.quoteIncGst) + ' inc GST.</p></div>';
   return h;
 }
 const COMM_SYSTEMS = ['Hychem Premium', 'Sika Standard'];
@@ -1297,6 +1312,7 @@ function commComparison() {
   })};
 }
 function commComparisonDocHTML() {
+  if (priceHeld()) return S.acceptedPrice.systems || '';
   const cmp = commComparison();
   if (!cmp) return '';
   const H = cmp.systems[0], K = cmp.systems[1];
@@ -1376,8 +1392,10 @@ function applyLineEdits(sections) {
   });
   return out;
 }
+function quoteCustomItems() { return priceHeld() ? (S.acceptedPrice.custom || []) : ((S.custom && S.custom.items) || []); }
+function moneyCell(v) { return v === null || v === undefined ? '' : fmt(v); }
 function customRowsHTML() {
-  return S.custom.items.map(function(ci) {
+  return quoteCustomItems().map(function(ci) {
     if (!ci.price) return '';
     const qt = clientQtyText(leNum(ci.qty), ci.unit);
     return '<tr class="zone-row"><td><span class="zone-cat">' + (clientDocText(ci.desc) || 'Custom Item') + '</span>' +
@@ -1387,6 +1405,7 @@ function customRowsHTML() {
   }).join('');
 }
 function effSub(sec) {
+  if (sec.held) return sec.subtotal;   // an accepted line keeps its own amount
   const ov = S.overrides[sec.key];
   return (ov !== undefined && ov !== null && ov !== '') ? parseFloat(ov) : sec.subtotal;
 }
@@ -1399,7 +1418,7 @@ function getAdjustment(base) {
   if (t === 'markup_flat') return a;
   return 0;
 }
-function fmt(n) { return (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function fmt(n) { return (n < 0 ? '-$' : '$') + r2(Math.abs(n)).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function docCSS() {
   return "@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@400;600;700&display=swap');" +
   "*{margin:0;padding:0;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}" +
@@ -1516,7 +1535,7 @@ function scopeRowsHTML(sections, withPrices) {
     const sec = clientSection(raw);
     const addonRows = sec.addons.map(function(a) {
       return withPrices
-        ? '<tr class="addon-row"><td class="addon-label">↳ ' + a.label + '</td><td class="addon-price price-col">' + fmt(a.price) + '</td></tr>'
+        ? '<tr class="addon-row"><td class="addon-label">↳ ' + a.label + '</td><td class="addon-price price-col">' + moneyCell(a.price) + '</td></tr>'
         : '<tr class="addon-row"><td class="addon-label" colspan="2">↳ ' + a.label + '</td></tr>';
     }).join('');
     return '<tr class="zone-row"><td><span class="zone-cat">' + sec.category + '</span>' +
@@ -1525,7 +1544,7 @@ function scopeRowsHTML(sections, withPrices) {
       (sec.finish ? '<br><span class="zone-desc" style="font-style:normal;color:#333;"><strong>' + sec.finish.name + ' finish:</strong> ' + sec.finish.desc + '</span>' : '') +
       (sec.qtyText ? '<br><span class="zone-desc">' + sec.qtyText + '</span>' : '') +
       (sec.warranty ? '<br><span class="zone-desc" style="font-style:normal;color:#0a8f8a;">' + sec.warranty + '</span>' : '') + '</td>' +
-      '<td class="price-col zone-price">' + fmt(effSub(raw)) + '</td></tr>' + addonRows;
+      '<td class="price-col zone-price">' + moneyCell(effSub(raw)) + '</td></tr>' + addonRows;
   }).join('<tr class="spacer-row"><td colspan="2"></td></tr>');
 }
 function quoteDocHtml() {
@@ -1533,8 +1552,7 @@ function quoteDocHtml() {
   const client = (c.first + ' ' + c.last).trim() || '—';
   const money = quoteMoney();
   const sections = money.sections, adjustment = money.adjustment;
-  const total = money.totalEx;
-  const gst = total*0.1, incGst = total+gst;
+  const total = money.totalEx, gst = money.gst, incGst = money.incGst;
   let rows = scopeRowsHTML(sections, showPricingBreakdown);
   rows += customRowsHTML();
   if (adjustment !== 0) rows += '<tr class="zone-row"><td><span class="zone-cat">' + (adjustment<0?'Discount':'Markup') + '</span></td><td class="price-col zone-price">' + (adjustment<0?'-':'+') + fmt(Math.abs(adjustment)) + '</td></tr>';
@@ -1620,11 +1638,11 @@ function workContractHTML(money, c, sig) {
     ['4. Deposit', depLine + ' The balance is due on completion of work before Poxit leaves the site' + (dep.domestic ? ', less any progress payments made' : '') + '.'],
     ['5. Quote Validity', 'This quote is valid for 30 days from the date of issue. Accept within 30 days to lock in the quoted price. After that, pricing may be reviewed before acceptance. The price is locked once the deposit is received.'],
     ['6. Scope Changes', 'Any change to the scope of works must be agreed in writing (email or text is sufficient) before the variation is carried out. Variations are charged at the rates set out in the Quote or, if not listed, at a reasonable rate.'],
-    ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + (PRICE.trip || 80) + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
+    ['7. Site Access and Conditions', 'The Client must ensure the Contractor has safe, clear and unobstructed access to the work area on the agreed start date. If access is not available the Contractor may charge a call-out fee of $' + callOutFee() + '. Hidden or subsurface conditions not visible or assessable at the time of quoting (including, but not limited to, moisture, contaminants, unstable substrate or structural defects) may require a variation.'],
     ['8. Client Obligations', 'The Client must: (a) clear the work area of furniture, vehicles, loose items and obstacles before the start date; (b) ensure adequate power and water supply is available at the site at no cost to the Contractor; (c) keep children and animals away from the work area during works and cure periods; and (d) notify the Contractor of any known hazards (asbestos, electrical, structural) before works commence.'],
     ['9. Commencement and Completion', 'The Contractor will make reasonable efforts to start and complete the Works on the agreed dates. Completion dates are estimates only. The Contractor is not liable for delays caused by weather, substrate conditions, access issues, material supply, or events outside its control.'],
     ['10. Cure and Re-entry', 'Coated floors require a minimum cure period before foot traffic, vehicles or heavy loads are reintroduced. The Contractor will advise the Client of the required cure period on completion. Early entry that damages the finished surface is at the Client\'s risk and is not covered under warranty.'],
-    ['11. Warranty', sealerOnlyQuote() ? sealerWarrantyNote() : warrantyText() + '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.'],
+    ['11. Warranty', warrantyClauseHTML()],
     ['12. Liability', 'The Contractor\'s liability for any claim arising under this contract is limited to the contract price. The Contractor is not liable for any indirect, consequential or economic loss. The Contractor holds current public liability insurance.'],
     ['13. Dispute Resolution', 'If a dispute arises, both parties agree to attempt resolution by direct negotiation first. If unresolved within 14 days either party may refer the dispute to the Queensland Building and Construction Commission (QBCC) or relevant tribunal.'],
     ['14. Cancellation', 'If the Client cancels after the deposit is paid and before works commence, the Contractor may retain the deposit as reasonable compensation for lost booking time and preliminary costs. If the Contractor cancels (other than due to substrate or access issues) the deposit will be refunded in full.'],
@@ -1705,7 +1723,17 @@ function warrantyYears() {
   const w = warrantyUpgradeOn() ? offersState().warranty : 'standard';
   return (w === 'extended' || w === 'careplan') ? PRICE.offers.warrantyExtYears : PRICE.offers.warrantyStdYears;
 }
-function warrantyText() {
+function warrantyText() { const w = heldWarranty(); return w ? w.text : liveWarrantyText(); }
+function warrantyParaHTML() { const w = heldWarranty(); return w ? w.para : liveWarrantyPara(); }
+function warrantyClauseHTML() { const w = heldWarranty(); return w ? w.clause : liveWarrantyClause(); }
+const WARRANTY_TERMS = '. The warranty covers workmanship defects only. It does not cover damage caused by substrate failure, impact, chemical exposure, flooding, improper cleaning, early re-entry, or events outside the Contractor\'s control. Warranty claims must be submitted in writing within the warranty period.';
+function liveWarrantyPara() {
+  return sealerOnlyQuote() ? sealerWarrantyNote() :
+    (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + PRICE.offers.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + liveWarrantyText() + '</strong>.' : '') +
+    (sealerOnQuote() ? ' ' + sealerWarrantyNote() : '');
+}
+function liveWarrantyClause() { return sealerOnlyQuote() ? sealerWarrantyNote() : liveWarrantyText() + WARRANTY_TERMS; }
+function liveWarrantyText() {
   const sealer = sealerOnQuote();
   if (sealer && !warrantedOnQuote()) return 'No workmanship warranty on ' + noWarrantyWork().toLowerCase();
   const t = warrantyTextBase();
@@ -1783,7 +1811,11 @@ function afterHoursInfo(v) {
   return null;
 }
 function quoteMoney() {
-  const sections = buildSections();
+  if (priceHeld()) return heldMoney();
+  if (priceOpened()) return openedMoney();
+  return priceUp(buildSections());
+}
+function priceUp(sections) {
   let base = 0; sections.forEach(function(s){ base += effSub(s); });
   let customItems = 0; S.custom.items.forEach(function(ci){ customItems += (ci.price || 0); });
   const adjustment = getAdjustment(base + customItems);
@@ -1807,10 +1839,386 @@ function quoteMoney() {
     const inc = bookNowInc(run);
     if (inc > 0) extras.push({ key:'bookNow', kind:'discount', offer:'bookNow', label:'Book today discount', ex: -inc / 1.1, inc: -inc });
   }
-  let totalEx = jobEx; extras.forEach(function(x){ totalEx += x.ex; });
-  const incGst = totalEx * 1.1;
-  return { sections:sections, base:base, customItems:customItems, adjustment:adjustment, jobEx:jobEx, extras:extras,
-           totalEx:totalEx, gst:totalEx * 0.1, incGst:incGst, deposit:depositInfo(incGst), discounts:activeDiscounts() };
+  return addUp({ sections:sections, base:base, customItems:customItems, adjustment:adjustment, jobEx:jobEx, extras:extras, discounts:activeDiscounts() });
+}
+function addUp(m, odd) {
+  let ex = m.jobEx + (odd || 0); m.extras.forEach(function(x){ ex += x.ex; });
+  const t = totalsOf(ex);
+  m.totalEx = ex; m.gst = t.gst; m.incGst = t.inc; m.deposit = depositInfo(t.inc);
+  return m;
+}
+const ACCEPTED_STATUS_RE = /^\s*(accepted|invoiced|paid)\s*$/i;
+function statusAccepted(v) { return ACCEPTED_STATUS_RE.test(String(v === undefined || v === null ? '' : v)); }
+let HOLD = { open:false, base:'', sig:'', off:false };
+function resetHold() { HOLD = { open:false, base:'', sig:'', off:false }; }
+function stillAccepted() {
+  if (S.accepted) return true;
+  if (HOLD.yes !== undefined) return HOLD.yes;
+  if (statusAccepted(S.quoteStatus)) return true;
+  return !!S.acceptedPrice && S.acceptedPrice.by !== 'accepted';
+}
+function priceHeld() { return !!S.acceptedPrice && !HOLD.off && !HOLD.open && stillAccepted(); }
+function priceOpened() { return !!S.acceptedPrice && !HOLD.off && HOLD.open && stillAccepted(); }
+function atTodaysPrices(fn, state) {
+  const keepS = S, keepOff = HOLD.off;
+  S = JSON.parse(JSON.stringify(state || S)); HOLD.off = true;
+  try { return fn(); } finally { S = keepS; HOLD.off = keepOff; }
+}
+function todaysMoney() { return atTodaysPrices(function(){ return priceUp(liveSections()); }); }
+function depositKey() { return ((S.client && S.client.jobType) || 'Domestic') + '|' + ((S.client && parseFloat(S.client.customDeposit)) || 0); }
+function planKey() { const p = Object.assign({}, S.pwPlan); delete p.showQuote; delete p.showInvoice; return JSON.stringify(p); }
+function callOutFee() { return ((priceHeld() || priceOpened()) && S.acceptedPrice.callOut) || PRICE.trip || 80; }
+function zoneOfKey(key) {
+  const m = String(key || '').match(/^([a-z]+)-(\d+)$/), l = m && ZONE_LISTS[m[1]];
+  return (l && S[l] && S[l][parseInt(m[2], 10)]) || null;
+}
+function heldLine(x) {
+  const amt = effSub(x), z = zoneOfKey(x.key);
+  const l = { key:x.key, category:x.category || '', zoneName:x.zoneName || '', desc:x.desc || '', amount:amt === null || amt === undefined ? null : r2(amt),
+    addons:(x.addons || []).map(function(a){ const y = { label:a.label }; if (typeof a.price === 'number') y.price = r2(a.price); return y; }) };
+  ['place','unit','qtyText','commSystem','warranty','finish'].forEach(function(k){ if (x[k]) l[k] = x[k]; });
+  ['qty','rate'].forEach(function(k){ if (x[k] !== undefined && x[k] !== null) l[k] = x[k]; });
+  if (x.edited) l.edited = true;
+  if (z) l.colour = String(z.colour || '').trim();
+  return l;
+}
+function heldSection(l) {
+  const x = Object.assign({}, l, { addons:(l.addons || []).map(function(a){ return Object.assign({}, a); }), subtotal:l.amount === undefined ? null : l.amount, held:true });
+  delete x.amount;
+  // the colour is often picked after the job is accepted: it changes the words, never the price
+  const z = l.colour !== undefined ? zoneOfKey(l.key) : null, now = z ? String(z.colour || '').trim() : '';
+  if (now && now !== l.colour) x.desc = recolour(l.desc, l.colour, now);
+  return x;
+}
+function recolour(desc, was, now) {
+  const d = String(desc || ''), put = function(){ return now; };
+  if (was && d.indexOf(was) > -1) return d.replace(was, put);
+  if (d.indexOf('Colour TBC') > -1) return d.replace('Colour TBC', put);
+  return d + (d ? ' · ' : '') + 'Colour: ' + now;
+}
+function heldSections() { return S.acceptedPrice.lines.map(heldSection); }
+function sumOf(list, k) { return (list || []).reduce(function(t, x){ return t + (parseFloat(x[k]) || 0); }, 0); }
+function heldMoney() {
+  const h = S.acceptedPrice, sections = heldSections();
+  return { sections:sections, base:sumOf(sections, 'subtotal'), customItems:sumOf(h.custom, 'price'), adjustment:h.adjustment || 0, jobEx:h.jobEx || 0,
+           extras:(h.extras || []).map(function(x){ return Object.assign({}, x); }), totalEx:h.exact, gst:h.gst, incGst:h.inc,
+           deposit:h.deposit && h.depositFor === depositKey() ? Object.assign({}, h.deposit) : depositInfo(h.inc), discounts:(h.discounts || []).slice(), held:true };
+}
+function holdPrice(m, o) {
+  o = o || {};
+  const t = totalsOf(m.totalEx);
+  const h = { v:1, on:o.on || '', by:o.by || 'accepted', why:o.why || '', src:o.src || 'quote', ex:t.ex, gst:t.gst, inc:t.inc, exact:m.totalEx,
+    jobEx:m.jobEx, adjustment:m.adjustment || 0, lines:m.sections.map(heldLine), custom:JSON.parse(JSON.stringify(quoteCustomItems())),
+    extras:m.extras.map(function(x){ return Object.assign({}, x); }), discounts:(m.discounts || []).slice(),
+    deposit:Object.assign({}, m.deposit), depositFor:depositKey(), warranty:o.warranty || liveWarranty(), callOut:PRICE.trip || 80 };
+  const options = optionList(), systems = commComparisonDocHTML();
+  if (options.length) h.options = options;
+  if (systems) h.systems = systems;
+  if (S.pwPlan && S.pwPlan.enabled) { h.plan = pwPlanCalc(); h.planFor = planKey(); }
+  return h;
+}
+function plainWords(t) { return String(clientDocText(cleanSnapText(t || '')) || '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim(); }
+const OFFER_LINES = [['warranty', /^\d+ year workmanship warranty \(extended/i], ['priority', /^Priority booking/i], ['afterHours', /^After hours works/i],
+  ['bundle', /^Bundle discount/i], ['careCredit', /^Care Plan sign up credit/i], ['promo', /^Promotion:/i], ['newService', /^New service promotion/i],
+  ['showcaseFlake', /^Showcase flake promotion/i], ['bookNow', /^Book today discount/i]];
+function readSavedLines(snap, ex) {
+  const L = snap && Array.isArray(snap.lines) ? snap.lines.filter(function(l){ return l && typeof l === 'object'; }) : [];
+  if (!L.length || L.some(function(l){ return !isFinite(parseFloat(l.amount)); })) return null;
+  const adjustment = parseFloat(snap.adjustment) || 0;
+  if (Math.abs(sumOf(L, 'amount') + adjustment - ex) > 0.011 + 0.005 * L.length) return null;   // each line was rounded to the cent
+  const lines = L.slice(), extras = [];
+  while (lines.length) {
+    const l = lines[lines.length - 1], amt = parseFloat(l.amount);
+    const hit = !l.zoneName && !l.desc ? OFFER_LINES.filter(function(o){ return o[1].test(String(l.category || '')); })[0] : null;
+    if (!hit) break;
+    lines.pop();
+    extras.unshift({ key:hit[0] === 'bundle' ? 'bundle-' + lines.length : hit[0], kind:amt < 0 ? 'discount' : 'upgrade', offer:hit[0], label:String(l.category), ex:amt });
+  }
+  const typed = ((S.custom && S.custom.items) || []).filter(function(ci){ return ci.price; }), tail = typed.length ? lines.slice(-typed.length) : [];
+  const fits = tail.length > 0 && tail.length === typed.length && tail.every(function(l, i){ return Math.abs(parseFloat(l.amount) - typed[i].price) < 0.006; });
+  if (fits) lines.splice(-typed.length);
+  return { lines:lines, custom:fits ? JSON.parse(JSON.stringify(S.custom.items)) : [], extras:extras, adjustment:adjustment };
+}
+const OWN_LINES = { 'travel':'travel', 'waste disposal':'waste', 'disposal run travel':'wasteRun', 'small job minimum':'coatingMin' };
+function pairSavedLines(saved, now) {
+  const marks = saved.map(function(l){ return { category:plainWords(l.category), zoneName:plainWords(l.zoneName), desc:plainWords(l.desc) }; });
+  const left = now.slice(), pair = saved.map(function(){ return null; }), own = function(n){ return n.x.key in { travel:1, waste:1, wasteRun:1, coatingMin:1 }; };
+  const take = function(score) {   // best match first, and each line is only used once
+    marks.forEach(function(m, i) {
+      let at = -1, best = 0;
+      if (!pair[i]) left.forEach(function(n, k){ const s = score(n, m); if (s > best) { best = s; at = k; } });
+      if (at > -1) pair[i] = left.splice(at, 1)[0];
+    });
+  };
+  take(function(n, m){ return n.category === m.category ? 4 + (n.zoneName === m.zoneName ? 2 : 0) + (n.desc === m.desc ? 1 : 0) : 0; });
+  // the tool may have renamed a line since: go by the area's name, then by the order they are in
+  take(function(n, m){ return !own(n) && !OWN_LINES[m.category] && m.zoneName && n.zoneName === m.zoneName ? 1 : 0; });
+  const a = marks.map(function(m, i){ return i; }).filter(function(i){ return !pair[i] && !OWN_LINES[marks[i].category]; }), b = left.filter(function(n){ return !own(n); });
+  if (a.length === b.length) a.forEach(function(i, k){ pair[i] = b[k]; });
+  const used = {}; pair.forEach(function(n){ if (n) used[n.x.key] = 1; });
+  return pair.map(function(n, i) {
+    let key = n ? n.x.key : OWN_LINES[marks[i].category];
+    if (!n && (!key || used[key])) key = 'saved-' + i;
+    used[key] = 1;
+    return { n:n, key:key };
+  });
+}
+function exactFor(ex, inc) {
+  if (totalsOf(ex).inc === inc) return ex;
+  const lo = Math.max(r2(ex) - 0.005, (inc - 0.005) / 1.1), hi = Math.min(r2(ex) + 0.005, (inc + 0.005) / 1.1);
+  return hi > lo ? (lo + hi) / 2 : 0;
+}
+function priceFromSaved(saved, o) {
+  saved = saved || {}; o = o || {};
+  const raw = parseFloat(saved.ex) || 0, snap = saved.snapshot || null;
+  // the job exactly as saved, with the automatic lines left the way they were then, at today's prices
+  const as = JSON.parse(JSON.stringify(S)); as.auto = { days:false, travel:false, waste:false }; delete as.acceptedPrice;
+  const now = atTodaysPrices(function() {
+    const m = priceUp(liveSections());
+    return { h:holdPrice(m, o), lines:m.sections.map(function(x){ const c = clientSection(x); return { x:x, amount:r2(effSub(x)), category:plainWords(c.category), zoneName:plainWords(c.zoneName), desc:plainWords(c.desc) }; }) };
+  }, as);
+  const h = now.h, kept = readSavedLines(snap, raw);
+  let inc = r2(parseFloat(saved.inc) || 0), exact = inc > 0 ? exactFor(raw, inc) : 0;
+  if (!exact) { inc = h.ex === r2(raw) ? h.inc : totalsOf(raw).inc; exact = exactFor(raw, inc) || raw; }
+  const unmoved = h.inc === inc && (!kept || (kept.lines.length === now.lines.length && kept.lines.every(function(l, i){ return Math.abs(parseFloat(l.amount) - now.lines[i].amount) < 0.006; })));
+  if (unmoved) h.src = 'quote';   // nothing has moved since it was saved: the full detail is still right
+  else if (kept) {
+    h.src = 'saved';
+    const pair = pairSavedLines(kept.lines, now.lines);
+    h.lines = kept.lines.map(function(l, i) {
+      const n = pair[i].n, x = n ? n.x : {}, amount = r2(parseFloat(l.amount)), tr = S.travel || {};
+      const y = { key:pair[i].key, category:n ? x.category : String(l.category || ''), zoneName:String(l.zoneName || ''), desc:String(l.desc || ''), amount:amount,
+        addons:(l.addons || []).map(function(a, k){ const q = { label:String((a && a.label) || a || '') }; if (n && n.amount === amount && x.addons.length === l.addons.length) q.price = r2(x.addons[k].price || 0); return q; }) };
+      if (y.key === 'travel') y.place = y.zoneName || x.place || (tr.mode === 'custom' ? tr.place : (S.client || {}).suburb) || '';
+      ['commSystem','finish','edited'].forEach(function(k){ if (x[k]) y[k] = x[k]; });
+      const zn = n && zoneOfKey(x.key); if (zn) y.colour = String(zn.colour || '').trim();
+      return y;
+    });
+    h.custom = kept.custom; h.extras = kept.extras; h.adjustment = kept.adjustment;
+    h.jobEx = sumOf(h.lines, 'amount') + sumOf(h.custom, 'price') + h.adjustment;
+    h.discounts = Array.isArray(snap.offers) ? snap.offers.slice() : h.discounts;
+    const was = h.options || []; delete h.options; delete h.systems;
+    if (Array.isArray(snap.options) && snap.options.length > 1) h.options = snap.options.map(function(x, i){ return Object.assign({ items:(was[i] && was[i].items) || '' }, x); });
+  } else {
+    // the lines were never kept: hold the total and leave the line amounts blank rather than guess them
+    h.src = 'total';
+    h.lines = h.lines.map(function(l){ return Object.assign(l, { amount:null, addons:l.addons.map(function(a){ return { label:a.label }; }) }); })
+      .concat(h.extras.map(function(x){ return { key:'offer-' + x.key, category:x.label, zoneName:'', desc:'', amount:null, addons:[] }; }));
+    if (h.adjustment) h.lines.push({ key:'adjustment', category:h.adjustment < 0 ? 'Discount' : 'Markup', zoneName:'', desc:'', amount:null, addons:[] });
+    h.extras = []; h.adjustment = 0; h.jobEx = raw; delete h.options; delete h.systems;
+  }
+  h.ex = r2(raw); h.inc = inc; h.gst = r2(inc - h.ex); h.exact = exact;
+  // the deposit that was quoted, when it was kept with these lines
+  if (kept && snap.deposit && snap.deposit.amount > 0) h.deposit = Object.assign({}, snap.deposit); else if (h.src !== 'quote') h.deposit = depositInfo(inc);
+  const words = warrantyFromWords(o.warranty || (S.accepted && S.accepted.warranty) || (snap && snap.warranty));
+  if (words && words.text !== h.warranty.text) h.warranty = words;
+  putLineWarranty(h);
+  if (o.note) h.note = String(o.note);
+  return h;
+}
+function liveWarranty() { return { text:liveWarrantyText(), para:liveWarrantyPara(), clause:liveWarrantyClause() }; }
+function warrantyFromWords(words) {
+  const t = String(words || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
+  if (!t) return null;
+  if (/^no\b/i.test(t)) { const n = t + '. Statutory warranties under Queensland law still apply.'; return { text:t, para:n, clause:n }; }
+  return { text:t, para:'Your warranty: <strong>' + t + '</strong>, included in the price.', clause:t + WARRANTY_TERMS };
+}
+function putLineWarranty(h) {
+  const m = String(h.warranty.text).match(/^(\d+) year/), t = m ? 'Workmanship warranty: ' + m[1] + ' year' + (m[1] === '1' ? '' : 's') : '';
+  h.lines.forEach(function(l){ if (!WARRANTY_KEY_RE.test(l.key)) return; if (t) l.warranty = t; else delete l.warranty; });
+}
+function heldWarranty() {
+  if (priceHeld()) return S.acceptedPrice.warranty;
+  if (priceOpened() && atTodaysPrices(liveWarrantyText) === atTodaysPrices(liveWarrantyText, JSON.parse(HOLD.base))) return S.acceptedPrice.warranty;
+  return null;
+}
+function setHeldWarranty(words) {
+  const h = S.acceptedPrice, w = warrantyFromWords(words);
+  if (!h || !w) return false;
+  const now = atTodaysPrices(liveWarranty);
+  h.warranty = w.text === now.text ? now : w;
+  putLineWarranty(h);
+  if (S.accepted) S.accepted.warranty = w.text;
+  return true;
+}
+const FREE_KEYS = ['client','services','docService','saveKey','accepted','acceptedPrice','quoteStatus','pwPlan','commSikaSpec'];
+const FREE_OFFERS = ['referral','ahOption','carePlan'];
+function stableText(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableText).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(function(k){ return v[k] !== undefined; }).map(function(k){ return JSON.stringify(k) + ':' + stableText(v[k]); }).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function fixedZone(z) { return !isOnsiteZone(z) || !!z.onsite.approved; }
+function pricedSig(st, jobOnly) {
+  const o = JSON.parse(JSON.stringify(st || S)), fixed = jobOnly ? function(z){ return !isOnsiteZone(z); } : fixedZone, au = o.auto || {};
+  // days, travel and waste the tool fills in by itself are not a change anyone made
+  if (o.custom && au.days) delete o.custom.travelDays;
+  if (o.custom && au.travel) delete o.custom.travelKm;
+  if (au.waste) delete o.waste;
+  FREE_KEYS.forEach(function(k){ delete o[k]; });
+  if (o.custom) delete o.custom.carePromo;
+  if (o.offers) FREE_OFFERS.forEach(function(k){ delete o.offers[k]; });
+  Object.keys(ZONE_LISTS).forEach(function(t) {
+    const l = ZONE_LISTS[t];
+    if (Array.isArray(o[l])) o[l] = o[l].filter(fixed).map(function(z){ if (z) delete z.colour; return z; });
+  });
+  return stableText(o);
+}
+function clientSig(st) {
+  const s = st || S, c = s.client || {};
+  return stableText([(s.auto || {}).travel ? c.suburb || '' : '', c.closeTime || '', c.openTime || '']);
+}
+function keepPriced(was, now) {
+  const out = JSON.parse(JSON.stringify(was)), n = JSON.parse(JSON.stringify(now));
+  FREE_KEYS.forEach(function(k){ if (n[k] === undefined) delete out[k]; else out[k] = n[k]; });
+  // a service that is part of the accepted job stays ticked
+  if (was.services && out.services) Object.keys(was.services).forEach(function(k){ if (was.services[k]) out.services[k] = true; });
+  if (out.custom && n.custom) out.custom.carePromo = !!n.custom.carePromo;
+  if (out.offers && n.offers) FREE_OFFERS.forEach(function(k){ out.offers[k] = n.offers[k]; });
+  const on = {}; ONSITE_LISTS.forEach(function(l){ (out[l] || []).forEach(function(z){ if (isOnsiteZone(z) && z.onsite.approved) on[z.onsite.vid] = 1; }); });
+  Object.keys(ZONE_LISTS).forEach(function(t) {
+    const l = ZONE_LISTS[t], a = (out[l] || []).filter(fixedZone), b = Array.isArray(n[l]) ? n[l] : [], bf = b.filter(fixedZone);
+    if (!out[l] && !n[l]) return;
+    if (a.length === bf.length) a.forEach(function(z, i){ if (bf[i] && bf[i].colour !== undefined) z.colour = bf[i].colour; });
+    out[l] = a.concat(b.filter(function(z){ return !fixedZone(z) && !on[z.onsite.vid]; }));   // approved in was: never in twice
+  });
+  return out;
+}
+function captureHold() { HOLD.base = JSON.stringify(S); HOLD.sig = pricedSig(S); }
+function openPrice() {
+  if (!priceHeld()) return false;
+  HOLD.auto = S.auto;
+  S.auto = { days:false, travel:false, waste:false };   // nothing moves by itself while the price is open
+  captureHold();
+  HOLD.open = true;
+  return true;
+}
+function markLines(st) {
+  const plain = JSON.parse(JSON.stringify(st));
+  Object.keys(ZONE_LISTS).forEach(function(t){ (plain[ZONE_LISTS[t]] || []).forEach(function(z){ if (z) delete z.colour; }); });
+  const typed = function(k){ const e = (st.lineEdits || {})[k] || {}, v = (st.overrides || {})[k]; return stableText([e.amount, e.qty, e.rate, v].map(function(n){ return n === undefined || n === null || n === '' ? '' : String(n); })); };
+  const marks = atTodaysPrices(function() {
+    return liveSections().map(function(x) {
+      const cost = [r2(effSub(x)), (x.addons || []).map(function(a){ return r2(a.price || 0); }).join(' '), typed(x.key)].join(' / ');
+      return { cost:cost, mark:[cost, x.category, /^Zone \d+$/.test(x.zoneName || '') ? '' : x.zoneName, x.desc, x.qtyText, (x.addons || []).map(function(a){ return a.label; }).join(', ')].join(' / ') };
+    });
+  }, plain);
+  return atTodaysPrices(function(){ return liveSections().map(function(x, i){ return { cost:marks[i].cost, mark:marks[i].mark, key:x.key, x:Object.assign({}, x, { subtotal:effSub(x) }), used:false }; }); }, st);
+}
+function openedSections() {
+  const h = S.acceptedPrice, base = JSON.parse(HOLD.base), now = markLines(S), was = markLines(base);
+  const at = {}, made = {}; h.lines.forEach(function(l, i){ at[l.key] = i; }); was.concat(now).forEach(function(w){ made[w.key] = 1; });
+  const out = [];
+  now.forEach(function(n, i) {
+    const pick = function(fn){ return was.filter(function(o){ return !o.used && fn(o); })[0]; };
+    const w = pick(function(o){ return o.mark === n.mark && o.key === n.key; }) || pick(function(o){ return o.mark === n.mark; });
+    const reworded = w ? null : pick(function(o){ return o.key === n.key && o.cost === n.cost && o.key in at; });
+    if (!w && !reworded) { out.push({ x:n.x, i:n.key in at ? at[n.key] : 1000 + i }); return; }
+    (w || reworded).used = true;
+    if (reworded) {
+      const l = h.lines[at[n.key]], fit = (l.addons || []).length === n.x.addons.length;
+      out.push({ x:Object.assign({}, n.x, { subtotal:l.amount, held:true, addons:n.x.addons.map(function(a, k){ return Object.assign({}, a, { price:fit ? l.addons[k].price : undefined }); }) }), i:at[n.key] });
+      return;
+    }
+    // no accepted line for it: the tool adds this line by itself these days, so it stays off
+    if (w.key in at) out.push({ x:heldSection(Object.assign({}, h.lines[at[w.key]], { key:n.key })), i:at[w.key] });
+  });
+  // accepted lines the tool no longer makes by itself (an old tip run) stay on until they are deleted
+  const was0 = base.lineEdits || {}, now0 = S.lineEdits || {};
+  h.lines.forEach(function(l, i) {
+    if (made[l.key]) return;
+    const touched = stableText(now0[l.key] || null) !== stableText(was0[l.key] || null);
+    const x = touched ? applyLineEdits([Object.assign(heldSection(l), { held:false })])[0] : heldSection(l);
+    if (x) out.push({ x:x, i:i });
+  });
+  return out.sort(function(a, b){ return a.i - b.i; }).map(function(o){ return o.x; });
+}
+function openedMoney() {
+  const h = S.acceptedPrice, kept = heldMoney();
+  if (pricedSig(S) === HOLD.sig) return kept;   // nothing changed yet
+  const now = todaysMoney(), was = atTodaysPrices(function(){ return priceUp(liveSections()); }, JSON.parse(HOLD.base));
+  const sections = openedSections();
+  if (h.src === 'total') {
+    // only the accepted total is known: the change goes on top of it
+    const m = addUp({ sections:sections.map(function(x){ return Object.assign(x, { subtotal:null, held:true }); }), base:0, customItems:sumOf(S.custom.items, 'price'), adjustment:0,
+      jobEx:h.jobEx + now.jobEx - was.jobEx, extras:[], discounts:activeDiscounts() }, (h.exact - h.jobEx) + (now.totalEx - now.jobEx) - (was.totalEx - was.jobEx));
+    return m;
+  }
+  const m = priceUp(sections);
+  m.extras = openedExtras(kept, m, now.extras, was.extras);
+  m.discounts = m.extras.filter(function(x){ return x.kind === 'discount'; }).map(function(x){ return x.offer || x.key; }).filter(function(k, i, l){ return l.indexOf(k) === i; });
+  // the odd cents rounding left between the accepted lines and the accepted total
+  return addUp(m, h.exact - (kept.base + kept.customItems + kept.adjustment + sumOf(kept.extras, 'ex')));
+}
+const JOB_PCT_OFFERS = { warranty:1, priority:1, afterHours:1, promo:1, bookNow:1 };
+function openedExtras(kept, m, now, was) {
+  const base = (JSON.parse(HOLD.base).offers) || {}, cur = S.offers || {}, of = function(x){ return x.offer || x.key; };
+  const setting = function(o, k){ return k === 'warranty' ? o.warranty || 'standard' : k === 'afterHours' ? o.afterHours || 'none' : !!o[k]; };
+  const touched = function(x){ return setting(base, of(x)) !== setting(cur, of(x)); };
+  const match = function(list, x){ return list.filter(function(y){ return y.key === x.key; })[0] || list.filter(function(y){ return of(y) === of(x) && y.label === x.label; })[0]; };
+  const out = [];
+  kept.extras.forEach(function(x) {
+    if (touched(x)) return;
+    const n = match(now, x), w = match(was, x);
+    if (JOB_PCT_OFFERS[x.key]) {
+      const by = kept.jobEx ? m.jobEx / kept.jobEx : 1, capped = n && w && Math.abs(n.ex - w.ex) < 0.005;   // a set minimum or maximum does not grow with the job
+      if (capped) out.push(x);
+      else if (x.key === 'bookNow') { const inc = Math.round((x.inc !== undefined ? x.inc : x.ex * 1.1) * by); out.push(Object.assign({}, x, { ex:inc / 1.1, inc:inc })); }
+      else out.push(Object.assign({}, x, { ex:r2(x.ex * by) }));
+    } else if (w && !n) return;                                          // the line it was for is gone
+    else out.push(n && w && Math.abs(n.ex - w.ex) > 0.005 ? n : x);      // the line it is for was changed
+  });
+  m.extras.forEach(function(x){ if (touched(x) || (!match(kept.extras, x) && !match(was, x))) out.push(x); });
+  return out;
+}
+function openedOptions() {
+  const list = S.acceptedPrice.options, base = JSON.parse(HOLD.base), part = function(s){ return stableText([s.spalling, s.spallingCem, s.spallingOpt]); };
+  if (!list || part(base) !== part(S)) return null;
+  const by = totalsOf(openedMoney().jobEx).inc - totalsOf(S.acceptedPrice.jobEx).inc;
+  return list.map(function(x){ return Object.assign({}, x, { quoteIncGst:r2(x.quoteIncGst + by) }); });
+}
+function relockPrice(on) {
+  const was = S.acceptedPrice, moved = pricedSig(S) !== HOLD.sig;
+  if (moved) {
+    const h = holdPrice(openedMoney(), { on:was.on, by:was.by, why:was.why, src:was.src === 'total' ? 'total' : 'quote', warranty:heldWarranty() || atTodaysPrices(liveWarranty) });
+    if (was.vars) h.vars = was.vars;
+    h.log = (was.log || []).concat(h.inc === was.inc ? [] : [{ on:on || '', from:was.inc, to:h.inc }]).slice(-12);
+    S.acceptedPrice = h;
+  } else if (HOLD.auto) S.auto = HOLD.auto;
+  HOLD.open = false;
+  captureHold();
+  return moved;
+}
+function variationMark(vid, st) {
+  const out = [];
+  ONSITE_LISTS.forEach(function(l) {
+    ((st || S)[l] || []).forEach(function(z) {
+      if (!isOnsiteZone(z) || z.onsite.vid !== vid) return;
+      const c = JSON.parse(JSON.stringify(z)); delete c.colour; delete c.onsite.approved;
+      out.push(l + ' ' + stableText(c));
+    });
+  });
+  return out.sort().join(' + ');
+}
+function keepsVariations(was, now) {
+  const on = {}; let ok = true;
+  const each = function(st, fn){ ONSITE_LISTS.forEach(function(l){ (st[l] || []).forEach(function(z){ if (isOnsiteZone(z)) fn(z.onsite); }); }); };
+  each(was, function(v){ on[v.vid] = (on[v.vid] === undefined || on[v.vid]) && !!v.approved; });
+  each(now, function(v){ if (on[v.vid] && !v.approved) ok = false; });
+  return ok && Object.keys(on).every(function(vid){ return !on[vid] || variationMark(vid, was) === variationMark(vid, now); });
+}
+function syncHeldVariations(savedInc) {
+  const h = S.acceptedPrice;
+  if (!h) return;
+  const kept = h.vars || {}, vars = {}, list = liveVariationList().filter(function(v){ return v.approved; });
+  list.forEach(function(v) {
+    const mark = variationMark(v.vid);
+    if (kept[v.vid] && kept[v.vid].mark === mark) { vars[v.vid] = kept[v.vid]; return; }
+    const k = { mark:mark, lines:v.sections.map(heldLine), days:v.days, pct:v.pct, ex:v.ex, discountEx:v.discountEx, totalEx:v.totalEx, inc:v.inc };
+    if (list.length === 1 && parseFloat(savedInc) > 0 && Math.abs(savedInc - v.inc) > 0.005) { k.inc = r2(parseFloat(savedInc)); k.totalEx = k.inc / 1.1; k.ex = k.totalEx - k.discountEx; k.lines.forEach(function(l){ l.amount = null; }); }
+    vars[v.vid] = k;
+  });
+  if (list.length) h.vars = vars; else delete h.vars;
 }
 function isDomestic() { return (S.client && S.client.jobType) !== 'Commercial'; }
 function depositPct(contractInc) {
@@ -1856,17 +2264,20 @@ function priceLockInfo(now) {
   return { days: whole ? Math.round((exp - qd) / 86400000) : days, lockDate: fmtAUDate(whole ? exp : lock), expiry: S.client.valid || '', locked: t0 <= (whole ? exp : lock), whole: whole };
 }
 function priceLockText(now) {
+  if (priceHeld()) return 'This price is accepted and locked in.';   // no "accept by" date once it is accepted
   const p = priceLockInfo(now);
   if (!p) return S.client.valid ? 'This quote expires on ' + S.client.valid + '.' : '';
   if (!p.locked) return 'This quote expires on ' + p.expiry + '.';
   if (p.whole) return 'Your price is locked in for ' + p.days + ' days. Accept by ' + p.lockDate + ' to keep it. After that, this quote expires.';
   return 'Accept within ' + p.days + ' days (by ' + p.lockDate + ') to lock in this price. After that, pricing may be reviewed until this quote expires on ' + p.expiry + '.';
 }
+function acceptedExtra(key) { return priceHeld() || priceOpened() ? (S.acceptedPrice.extras || []).filter(function(x){ return x.key === key; })[0] || null : null; }
+function priorityDays() { const x = offersState().priority ? acceptedExtra('priority') : null, d = x && String(x.label).match(/within ([\d.]+) days/); return d ? d[1] : PRICE.offers.priorityDays; }
 function bookingText() {
   if (!offersState().priority) return 'Start date confirmed on deposit.';
   const mode = (S.client && S.client.priorityMode) || 'commence';
   const verb = mode === 'complete' ? 'complete' : 'commence';
-  return 'Priority booking: ' + verb + ' within ' + PRICE.offers.priorityDays + ' days of deposit.';
+  return 'Priority booking: ' + verb + ' within ' + priorityDays() + ' days of deposit.';
 }
 function offerRowsHTML(m) {
   return m.extras.map(function(x) {
@@ -1876,31 +2287,37 @@ function offerRowsHTML(m) {
 function upgradesDocHTML(m) {
   const o = offersState(), P = PRICE.offers;
   const box = function(on){ return '<span style="display:inline-block;width:12px;height:12px;border:1.5px solid ' + (on ? '#0ABAB5' : '#111') + ';background:' + (on ? '#0ABAB5' : 'transparent') + ';color:#fff;margin-right:8px;text-align:center;line-height:12px;font-size:9px;font-weight:700;vertical-align:-2px;">' + (on ? 'X' : '') + '</span>'; };
+  const taken = function(key, price) { const x = acceptedExtra(key); return x ? x.ex : price; };   // an upgrade already accepted shows the amount it went in at
   const row = function(on, text, price) {
     return '<tr><td style="padding:6px 0;font-size:11.5px;color:#333;">' + box(on) + text + '</td><td class="price-col" style="font-size:11.5px;white-space:nowrap;">' + (price || '') + '</td></tr>';
   };
   return '<div class="section-heading"><span class="section-num">4.</span><span class="section-title">Warranty &amp; Booking</span></div>' +
-    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + (sealerOnlyQuote() ? sealerWarrantyNote() :
-      (sealerOnQuote() ? 'Every coating system' : 'Every system') + ' on this quote includes a <strong>' + P.warrantyStdYears + ' year workmanship warranty</strong>, included in the price.' + (warrantyUpgradeOn() ? ' Your warranty: <strong>' + warrantyText() + '</strong>.' : '') +
-      (sealerOnQuote() ? ' ' + sealerWarrantyNote() : '')) + '</p>' +
+    '<p style="font-size:11.5px;line-height:1.7;color:#333;margin-bottom:6px;">' + warrantyParaHTML() + '</p>' +
     fitoutTermsHTML() +
     // Every quote carries the three upgrades and the two ways to save, ticked when the client has chosen them
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Optional upgrades</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + PRICE.offers.priorityDays + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(priorityPrice(m.jobEx)) + ' ex GST') +
-    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(warrantyPrice(m.jobEx)) + ' ex GST') : '') +
+    row(!!o.priority, 'Priority Booking: ' + ((S.client && S.client.priorityMode) === 'complete' ? 'complete' : 'commence') + ' within ' + priorityDays() + ' days of deposit, ahead of our standard booking queue.', '+' + fmt(taken('priority', priorityPrice(m.jobEx))) + ' ex GST') +
+    (warrantyUpgradeOn() && !sealerOnlyQuote() ? row(o.warranty === 'extended', 'Extend to ' + P.warrantyExtYears + ' year workmanship warranty', '+' + fmt(taken('warranty', warrantyPrice(m.jobEx))) + ' ex GST') : '') +
     (function(){ const ao = (o.afterHours || 'none') === 'none' ? afterHoursInfo(o.ahOption) : null; return ao && m.jobEx > 0 ? row(false, 'After hours works if needed: ' + ao.label + ' (' + ao.pct + '% loading)', '+' + fmt(r2(m.jobEx * ao.pct / 100)) + ' ex GST') : ''; })() +
     (careCreditAmount() > 0 ? row(o.warranty === 'careplan' || !!o.careCredit, 'Poxit Care Plan: scheduled maintenance visits to keep your floor looking brand new' + (warrantyUpgradeOn() && !sealerOnlyQuote() ? ', with the ' + P.warrantyExtYears + ' year warranty included on our top plan' : ''), 'from ' + fmt(careCreditAmount()).replace('.00', '') + ' a visit') : '') +
     '</table>' +
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Ways to save</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
-    row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
+    row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(acceptedExtra('bookNow') ? Math.round(taken('bookNow', 0) * -1.1) : bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
     (o.referral !== false ? row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') : '') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
     (S.accepted && S.accepted.date ? '<p style="font-size:11.5px;color:#333;"><strong>Accepted ' + S.accepted.date + '</strong> (' + (S.accepted.how || 'in person') + '). Warranty: ' + (S.accepted.warranty || warrantyText()) + '.</p>' : '');
 }
 function variationList() {
+  const kept = (S.acceptedPrice && !HOLD.off && S.acceptedPrice.vars) || {};
+  return liveVariationList().map(function(g) {
+    const k = g.approved && kept[g.vid], as = k && k.mark === variationMark(g.vid);
+    return as ? Object.assign({}, g, { sections:k.lines.map(heldSection), days:k.days, pct:k.pct, ex:k.ex, discountEx:k.discountEx, totalEx:k.totalEx, inc:k.inc, held:true }) : g;
+  });
+}
+function liveVariationList() {
   const raw = applyLineEdits(buildSectionsRaw());
   const byKey = {}; raw.forEach(function(x){ byKey[x.key] = x; });
   const groups = {};
@@ -1917,9 +2334,10 @@ function variationList() {
   const allow = discountApplies('onsite');
   return Object.keys(groups).sort().map(function(k) {
     const g = groups[k];
-    g.discountEx = allow ? -r2(g.ex * PRICE.offers.onsitePct / 100) : 0;
+    g.pct = PRICE.offers.onsitePct;
+    g.discountEx = allow ? -r2(g.ex * g.pct / 100) : 0;
     g.totalEx = g.ex + g.discountEx;
-    g.inc = r2(g.totalEx * 1.1);
+    g.inc = totalsOf(g.totalEx).inc;
     return g;
   });
 }
@@ -1996,7 +2414,7 @@ function invoiceDocHtml(stage, invNo, opts) {
   rows += offerRowsHTML(m);
   const vars = variationList().filter(function(v){ return v.approved; });
   vars.forEach(function(v) {
-    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(function(x){ return lineName(clientSection(x)); }).join(', ') + (v.discountEx ? ' (on site add-on, ' + PRICE.offers.onsitePct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
+    rows += '<tr class="zone-row"><td><span class="zone-cat">Approved variation ' + v.vid + '</span><br><span class="zone-desc">' + v.sections.map(function(x){ return lineName(clientSection(x)); }).join(', ') + (v.discountEx ? ' (on site add-on, ' + v.pct + '% off)' : '') + '</span></td><td class="price-col zone-price">' + fmt(v.totalEx) + '</td></tr>';
   });
   const hist = function(label, amt, cls) { return '<div class="payment-row' + (cls ? ' ' + cls : '') + '"><div>' + label + '</div><div class="p-amount">' + amt + '</div></div>'; };
   let ph = hist('Contract total inc GST', fmt(k.contractInc));
@@ -2131,17 +2549,17 @@ function quoteSnapshot() {
   const total = money.totalEx;
   const lines = sections.map(function(raw) {
     const sec = clientSection(raw);
+    const amt = effSub(raw);
     return { category: cleanSnapText(sec.category), zoneName: cleanSnapText(sec.zoneName), desc: cleanSnapText(sec.desc),
-             amount: r2(effSub(raw)), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
+             amount: amt === null ? null : r2(amt), addons: sec.addons.map(function(a){ return cleanSnapText(a.label); }) };
   });
-  S.custom.items.forEach(function(ci) {
+  quoteCustomItems().forEach(function(ci) {
     if (ci.price) lines.push({ category: cleanSnapText(clientDocText(ci.desc)) || 'Custom Item', zoneName:'', desc: cleanSnapText([clientDocText(ci.note), clientQtyText(leNum(ci.qty), ci.unit)].filter(Boolean).join(' · ')), amount: r2(ci.price), addons: [] });
   });
-  const so = spallingOptions();
-  const options = so ? so.options.map(function(x){ return { option: x.n, name: x.name, exGst: r2(x.price), quoteIncGst: r2(x.totals.incGst), inTotal: x.n === so.include }; }) : [];
+  const options = optionList().map(function(x){ return { option: x.option, name: x.name, exGst: x.exGst, quoteIncGst: x.quoteIncGst, inTotal: x.inTotal }; });
   const notes = sections.some(function(x){ return x.key === 'spallCem'; }) ? [CEM_WARRANTY_NOTE] : [];
   money.extras.forEach(function(x){ lines.push({ category: cleanSnapText(x.label), zoneName:'', desc:'', amount: r2(x.ex), addons: [] }); });
-  return { exGst: r2(total), gst: r2(total * 0.1), incGst: r2(total * 1.1), adjustment: r2(adjustment), lines: lines, options: options, notes: notes,
+  return { exGst: r2(total), gst: money.gst, incGst: money.incGst, adjustment: r2(adjustment), lines: lines, options: options, notes: notes,
            jobType: c.jobType || 'Domestic', deposit: money.deposit, warranty: warrantyText(), priority: !!offersState().priority,
            offers: money.discounts, variationsInc: approvedVariationsInc(), accepted: S.accepted || null,
            ref: c.ref, service: docJobLabel(),
@@ -2152,14 +2570,16 @@ let LAST_SAVED_SIG = '';
 function quoteSig() {
   try {
     const c = JSON.parse(JSON.stringify(S));
-    delete c.saveKey;
+    delete c.saveKey; delete c.acceptedPrice;
     if (c.client) { delete c.client.ref; delete c.client.date; delete c.client.valid; }
     return JSON.stringify({ s: c, m: measureShapes || [] });
   } catch (e) { return ''; }
 }
 function applyRestoredPayload(payload) {
+  resetHold();
   if (payload.state) {
     S = Object.assign(freshState(), payload.state);
+    if (S.acceptedPrice && !(S.acceptedPrice.v && Array.isArray(S.acceptedPrice.lines) && S.acceptedPrice.inc > 0)) delete S.acceptedPrice;
     if (!S.overrides) S.overrides = {};
     if (!S.custom) S.custom = { adjustType:'none', adjustAmount:0, items: [], travelKm:0, travelDays:1, carePromo:false };
     if (S.custom.travelKm === undefined) S.custom.travelKm = 0;
@@ -2225,19 +2645,61 @@ function stampQuoteDates() {
   S.client.date = f(today);
   S.client.valid = f(valid);
 }
-  // ---- server entry point: one quote in, lines, totals, snapshot and document out
-  function run(input) {
-    input = input || {};
+  // ---- loads one saved quote. Accepted jobs keep the price the client accepted:
+  //   accepted    true or false: what the sheet says (its status column and its invoices)
+  //   hold        accepted, but its price was never locked: { on, by, why, note, total: { ex, inc }, snapshot } locks it at the
+  //               total and lines it was saved with. With no total it locks at the price just worked out
+  //   openedFrom  the quote before a deliberate change to its accepted price: only what changed moves, then it locks again
+  //   warranty    the warranty words the accepted quote carried
+  //   today       true: leave the lock out of it and give today's prices
+  function loadQuote(input) {
     applyPriceOverrides(input.prices || {});
     applyRestoredPayload({ state: JSON.parse(JSON.stringify(input.state || {})), measureShapes: input.measureShapes || [] });
     if (input.saveKey) S.saveKey = input.saveKey;
+    if (input.today) { HOLD.off = true; return; }
+    if (input.accepted !== undefined) HOLD.yes = !!input.accepted;
+    if (!stillAccepted() && !input.hold) { delete S.acceptedPrice; return; }
+    var changed = null;
+    if (input.openedFrom) {
+      changed = S;
+      applyRestoredPayload({ state: JSON.parse(JSON.stringify(input.openedFrom)), measureShapes: measureShapes });
+      S.saveKey = changed.saveKey; HOLD.yes = true;
+    }
+    var h = input.hold;
+    if (h && !S.acceptedPrice) {
+      HOLD.yes = true;
+      var p = h.total && h.total.ex > 0 ? priceFromSaved({ ex: h.total.ex, inc: h.total.inc, snapshot: h.snapshot }, h) : holdPrice(quoteMoney(), h);
+      if (p.inc > 0) S.acceptedPrice = p;
+    }
+    syncHeldVariations(h && h.snapshot ? h.snapshot.variationsInc : 0);
+    if (changed && S.acceptedPrice) {
+      var was = S.auto || {}, auto = changed.auto || {}, moved = stableText([S.travel, S.client.suburb]) !== stableText([changed.travel, changed.client.suburb]);
+      openPrice();
+      changed.acceptedPrice = S.acceptedPrice;
+      changed.auto = { days: !!auto.days && !was.days, travel: !!auto.travel && (!was.travel || moved), waste: !!auto.waste && !was.waste };
+      S = changed;
+      relockPrice(input.on || '');
+      syncHeldVariations();
+    }
+    if (input.warranty) setHeldWarranty(input.warranty);
+  }
+  function acceptedInfo() {
+    var h = priceHeld() ? S.acceptedPrice : null;
+    return h ? { incGst: h.inc, exGst: h.ex, since: h.on, why: h.why, from: h.src, note: h.note || '', changes: h.log || [], warranty: warrantyText() } : null;
+  }
+  // ---- server entry point: one quote in, lines, totals, snapshot and document out
+  function run(input) {
+    input = input || {};
+    loadQuote(input);
     showPricingBreakdown = !!input.showPrices;
     var money = quoteMoney();
     var sections = money.sections, adj = money.adjustment, ex = money.totalEx;
+    var cents = function (v) { return v === null || v === undefined ? null : r2(v); };
     return {
       state: JSON.parse(JSON.stringify(S)), measureShapes: measureShapes,
-      lines: sections.map(function (x) { return { key: x.key, category: cleanSnapText(x.category), zoneName: cleanSnapText(x.zoneName), desc: cleanSnapText(x.desc), amount: r2(effSub(x)), addons: x.addons.map(function (a) { return { label: cleanSnapText(a.label), price: r2(a.price) }; }) }; }),
-      totals: { exGst: r2(ex), gst: r2(ex * 0.1), incGst: r2(ex * 1.1), adjustment: r2(adj) },
+      lines: sections.map(function (x) { return { key: x.key, category: cleanSnapText(x.category), zoneName: cleanSnapText(x.zoneName), desc: cleanSnapText(x.desc), amount: cents(effSub(x)), addons: x.addons.map(function (a) { return { label: cleanSnapText(a.label), price: cents(a.price) }; }) }; }),
+      totals: { exGst: r2(ex), gst: money.gst, incGst: money.incGst, adjustment: r2(adj) },
+      accepted: acceptedInfo(),
       snapshot: quoteSnapshot(),
       html: input.withHtml === false ? '' : quoteDocHtml(),
       driveName: driveQuoteName(),
@@ -2247,20 +2709,22 @@ function stampQuoteDates() {
   // ---- server invoice: same document and payment history as the tool
   function invoice(input) {
     input = input || {};
-    applyPriceOverrides(input.prices || {});
-    applyRestoredPayload({ state: JSON.parse(JSON.stringify(input.state || {})), measureShapes: input.measureShapes || [] });
-    if (input.saveKey) S.saveKey = input.saveKey;
+    loadQuote(input);
     var opts = { ledger: input.ledger || [], amount: input.amount, invNo: input.invNo, date: new Date(input.date || Date.now()), completion: input.completion, notes: input.notes, noEarly: !!input.noEarly };
     var doc = invoiceDocHtml(input.stage || 'deposit', input.invNo || '', opts);
     var k = doc.calc;
     return { html: doc.html, title: doc.title, type: doc.type, amount: k.amount, gst: k.gst, totalInc: k.totalInc, contractInc: k.contractInc,
              paidToDate: k.paidToDate, balanceBefore: k.balanceBefore, balanceAfter: k.balanceAfter, progressNo: k.progressNo,
-             earlyDiscount: k.early ? k.early.discount : 0, deposit: k.money.deposit };
+             earlyDiscount: k.early ? k.early.discount : 0, deposit: k.money.deposit, acceptedPrice: S.acceptedPrice || null };
   }
+  // Everything that prices the job, as text (variations left out): two copies of a quote price the same when these match.
+  // open: not accepted yet, so the client details that move a price count too
+  function sigOf(state, open) { applyRestoredPayload({ state: JSON.parse(JSON.stringify(state || {})) }); return pricedSig(S, true) + (open ? clientSig(S) : ''); }
   function priceTable() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '510d144572bc', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
-           setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }) };
+  return { version: '754bed6aa773', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+           setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }),
+           statusAccepted: statusAccepted, sigOf: sigOf, keepPriced: keepPriced, keepsVariations: keepsVariations };
 })();

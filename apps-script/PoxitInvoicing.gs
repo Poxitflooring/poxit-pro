@@ -113,7 +113,8 @@ function PXI_handles_(action) {
 function PXI_ledger_(b) {
   var key = PXI_clean_(b.quoteKey);
   if (!key) return { status: 'error', message: 'quoteKey missing' };
-  return { status: 'ok', invoices: PXI_invoicesForKey_(key) };
+  var out = { status: 'ok', invoices: PXI_invoicesForKey_(key) };
+  return typeof PXA_tellTool_ === 'function' ? PXA_tellTool_(key, out) : out;   // is it accepted, and at what price
 }
 // Tick an invoice paid (and, for a Final, whether it was paid on time)
 function PXI_setPaid_(b) {
@@ -216,7 +217,17 @@ function PXI_signSubmit_(b) {
   if (!acc.date) acc.date = Utilities.formatDate(new Date(), PXI.TZ, 'dd/MM/yyyy');
   try {
     var p = JSON.parse(q.sheet.getRange(q.row, PXI.Q.PAYLOAD).getValue());
-    if (p && p.state) { p.state.accepted = acc; p.state.quoteStatus = 'Accepted'; q.sheet.getRange(q.row, PXI.Q.PAYLOAD).setValue(JSON.stringify(p)); }
+    if (p && p.state) {
+      p.state.accepted = acc; p.state.quoteStatus = 'Accepted';
+      // signed at the total on its row: that price is locked from here on
+      if (!p.state.acceptedPrice && typeof PXA_lockArgs_ === 'function') {
+        try {
+          var held = PXA_rowQuote_(q.sheet, q.row, q.key); held.state = p.state;
+          p.state = PXA_price_(p.state, p.measureShapes, q.key, false, true, PXA_lockArgs_(held)).state;
+        } catch (lockErr) {}   // the acceptance is always saved: the price then locks the next time the job is opened or invoiced
+      }
+      q.sheet.getRange(q.row, PXI.Q.PAYLOAD).setValue(JSON.stringify(p));
+    }
   } catch (e) {}
   PXI_markSigned_(q.sheet, q.row, stamp, file.getUrl());
   var out = { status: 'ok', fileId: file.getId(), contractLink: file.getUrl(), acceptedAt: stamp, depositInvoice: '', depositAmount: 0 };
@@ -265,7 +276,8 @@ function PXI_quoteMeta_(b) {
   var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
   var row = PXI_findQuoteRowByKey_(sh, b.key);
   if (!row) return { status: 'not_found', message: 'No quote row with key ' + b.key };
-  PXI_writeQuoteTotals_(sh, row, b.key, b.entity, b.location, b.snapshot || {});
+  var held = typeof PXA_heldSnapshot_ === 'function' ? PXA_heldSnapshot_(sh, row, b.key) : null; // accepted: its row keeps the accepted total
+  PXI_writeQuoteTotals_(sh, row, b.key, b.entity, b.location, held || b.snapshot || {});
   PXI_mirrorFiles_(sh, row, b.key); // an Update re-adds the row, so put the PDF links back on it
   if (typeof PXA_restoreStatus_ === 'function') PXA_restoreStatus_(sh, row);
   PXI_restoreSigned_(sh, row);
@@ -287,6 +299,12 @@ function PXI_savePdf_(b) {
   if (!b.base64) return { status: 'error', message: 'No PDF data' };
   var kind = b.kind === 'Invoice' ? 'Invoice' : b.kind === 'Variation' ? 'Variation' : 'Quote';
   if (kind === 'Invoice' && !b.invNo) return { status: 'error', message: 'Invoice number missing' };
+  var qs = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
+  var row = PXI_findQuoteRowByKey_(qs, b.key);
+  // an accepted job: a PDF at any other price (an old copy of the tool, or a price unlocked and not saved yet) is not kept
+  var held = row && kind !== 'Variation' && typeof PXA_heldSnapshot_ === 'function' ? PXA_heldSnapshot_(qs, row, b.key) : null;
+  if (held && b.snapshot && Math.abs(PXI_num_(b.snapshot.incGst) - held.incGst) > 0.005)
+    return { status: 'error', message: 'this job is accepted at ' + PXI_fmt_(held.incGst) + ' but this ' + kind.toLowerCase() + ' says ' + PXI_fmt_(b.snapshot.incGst) + '. Reload the quote tool, open the quote again and make it again. Nothing was saved.' };
   var bytes = Utilities.base64Decode(String(b.base64).replace(/^data:application\/pdf;base64,/, ''));
   var name = PXI_cleanName_(b.fileName) ||
     (kind === 'Quote' ? PXI_fileName_([b.client, 'Quote', b.ref]) : PXI_fileName_([b.client, (b.invType || 'Tax') + ' Invoice', b.invNo]));
@@ -295,10 +313,8 @@ function PXI_savePdf_(b) {
   var saved = PXI_storePdf_({ kind: kind, key: PXI_clean_(b.key), number: kind === 'Quote' ? PXI_clean_(b.ref) : kind === 'Variation' ? PXI_clean_(b.ref) + '-' + PXI_clean_(b.vid) : PXI_clean_(b.invNo),
                               client: PXI_clean_(b.client), name: name, blob: blob });
 
-  var qs = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
-  var row = PXI_findQuoteRowByKey_(qs, b.key);
   if (row && kind !== 'Variation') {
-    var snap = b.snapshot || { exGst: b.exGst, incGst: b.incGst };
+    var snap = held || b.snapshot || { exGst: b.exGst, incGst: b.incGst };
     if (PXI_num_(snap.incGst) > 0) PXI_writeQuoteTotals_(qs, row, b.key, b.entity, b.location, snap);
     PXI_mirrorFiles_(qs, row, b.key);
   }
@@ -527,8 +543,10 @@ function PXI_renumberInvoice_(invNo, newNo) {
   var newRef = PXI_invRef_(n);
   var stage = { 'Deposit': 'deposit', 'Progress': 'progress', 'Final': 'final', 'Full Payment': 'full', 'Paid': 'paid' }[type] || 'final';
   var ledger = PXI_invoicesForKey_(quote.key).filter(function (x) { return x.invNo !== invNo; });
-  var res = PXP.invoice({ state: state.state, measureShapes: state.measureShapes, prices: typeof PXA_prices_ === 'function' ? PXA_prices_() : {},
-                          saveKey: quote.key, stage: stage, amount: row[7], ledger: ledger, invNo: newRef, date: Date.now() });
+  var lock = PXI_lockFor_(quote, state, newRef);
+  var res = PXP.invoice(PXI_with_({ state: state.state, measureShapes: state.measureShapes, prices: typeof PXA_prices_ === 'function' ? PXA_prices_() : {},
+                          saveKey: quote.key, stage: stage, amount: row[7], ledger: ledger, invNo: newRef, date: Date.now() }, lock));
+  if (lock.hold) PXA_keepPrice_(quote.key, res.acceptedPrice);
   var html = typeof PXA_serverHtml_ === 'function' ? PXA_serverHtml_(res.html) : res.html;
   var c = state.state.client || {};
   var name = PXI_fileName_([quote.client, c.area || '', (type + ' Invoice' + (res.progressNo ? ' ' + res.progressNo : '')), newRef]);
@@ -611,8 +629,8 @@ function PXI_invoiceFromState_(q, type, quote, state) {
   var ledger = PXI_invoicesForKey_(quote.key).filter(function (p) { return !p.void; });
   var prices = typeof PXA_prices_ === 'function' ? PXA_prices_() : {};
   var notes = [];
-  var probe = PXP.invoice({ state: state.state, measureShapes: state.measureShapes, prices: prices, saveKey: quote.key,
-                            stage: stage, amount: q.amount, ledger: ledger, invNo: 'INV-0000-000', date: Date.now() });
+  var probe = PXP.invoice(PXI_with_({ state: state.state, measureShapes: state.measureShapes, prices: prices, saveKey: quote.key,
+                            stage: stage, amount: q.amount, ledger: ledger, invNo: 'INV-0000-000', date: Date.now() }, PXI_lockFor_(quote, state, '')));
   if (type === 'Progress') {
     var want = PXI_round_(PXI_money_(q.amount));
     if (!(want > 0)) throw new Error('Progress invoices need a dollar amount (inc GST) in "Progress Amount".');
@@ -631,8 +649,9 @@ function PXI_invoiceFromState_(q, type, quote, state) {
   if (unpaid.length) notes.push('Not taken off because they are not ticked Paid: ' + unpaid.map(function (p) { return p.invNo + ' ' + p.type + ' ' + PXI_fmt_(p.amount); }).join(', ') + '. They are listed on the invoice as outstanding.');
 
   var invNo = PXI_invRef_(PXI_takeInvoiceNumber_(0));
-  var res = PXP.invoice({ state: state.state, measureShapes: state.measureShapes, prices: prices, saveKey: quote.key,
-                          stage: stage, amount: q.amount, ledger: ledger, invNo: invNo, date: Date.now(), notes: q.notes });
+  var lock = PXI_lockFor_(quote, state, invNo);
+  var res = PXP.invoice(PXI_with_({ state: state.state, measureShapes: state.measureShapes, prices: prices, saveKey: quote.key,
+                          stage: stage, amount: q.amount, ledger: ledger, invNo: invNo, date: Date.now(), notes: q.notes }, lock));
   var html = typeof PXA_serverHtml_ === 'function' ? PXA_serverHtml_(res.html) : res.html;
   var c = state.state.client || {};
   var name = PXI_fileName_([quote.client, c.area || '', (type + ' Invoice' + (res.progressNo ? ' ' + res.progressNo : '')), invNo]);
@@ -645,6 +664,7 @@ function PXI_invoiceFromState_(q, type, quote, state) {
     res.progressNo || '', false, res.earlyDiscount || '', false]]);
   inv.getRange(r, 10).insertCheckboxes();
   inv.getRange(r, 17).insertCheckboxes();
+  if (lock.hold) PXA_keepPrice_(quote.key, res.acceptedPrice);
   var qs = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
   var qrow = PXI_findQuoteRowByKey_(qs, quote.key);
   if (qrow) PXI_mirrorFiles_(qs, qrow, quote.key);
@@ -652,6 +672,17 @@ function PXI_invoiceFromState_(q, type, quote, state) {
   return { invNo: invNo, jobTotal: res.totalInc, paidToDate: res.paidToDate, amountDue: res.amount, gst: res.gst,
            balanceAfter: res.balanceAfter, fileId: file.getId(), link: file.getUrl(), message: notes.join(' ') };
 }
+// An invoice is made at the price the client accepted. On a quote nobody has marked accepted yet, the invoice makes it
+// accepted, at the price it was last saved (and sent) at, never at whatever today's prices happen to be.
+function PXI_lockFor_(quote, state, invNo) {
+  if (typeof PXA_rowQuote_ !== 'function') return {};
+  var q = PXA_rowQuote_(PXI_ss_().getSheetByName(PXI.QUOTES_TAB), quote.row, quote.key);
+  if (!q) return {};
+  q.state = state.state;
+  var args = PXA_lockArgs_(q);
+  return args.accepted ? args : { accepted: true, hold: PXA_hold_(q, { by: 'invoice', why: 'Invoice ' + invNo, on: '' }) };
+}
+function PXI_with_(a, b) { Object.keys(b || {}).forEach(function (k) { a[k] = b[k]; }); return a; }
 var PXI_BILLS_ = { 'Deposit': 1, 'Progress': 1, 'Final': 1, 'Full Payment': 1, 'Full': 1 };
 function PXI_quoteState_(row) {
   try {
@@ -708,10 +739,10 @@ function PXI_invoicesForKey_(key) {
   var inv = PXI_ss_().getSheetByName(PXI.INV_TAB);
   if (!inv || inv.getLastRow() < 2) return [];
   return inv.getRange(2, 1, inv.getLastRow() - 1, PXI.INV_HEADERS.length).getValues()
-    .filter(function (r) { return String(r[2]) === String(key); })
+    .filter(function (r) { return key === null || String(r[2]) === String(key); })   // null: every quote's
     .map(function (r) {
       var d = r[5];
-      return { invNo: String(r[0]), type: String(r[4]), amountDue: PXI_num_(r[7]), amount: PXI_num_(r[7]),
+      return { key: String(r[2]), invNo: String(r[0]), type: String(r[4]), jobTotal: PXI_num_(r[6]), amountDue: PXI_num_(r[7]), amount: PXI_num_(r[7]),
                date: Object.prototype.toString.call(d) === '[object Date]' ? Utilities.formatDate(d, PXI.TZ, 'dd/MM/yyyy') : String(d || ''),
                paid: r[9] === true || String(r[9]).toUpperCase() === 'TRUE',
                progressNo: PXI_num_(r[15]) || 0, onTime: r[16] === true || String(r[16]).toUpperCase() === 'TRUE',
