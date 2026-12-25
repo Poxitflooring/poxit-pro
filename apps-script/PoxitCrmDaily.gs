@@ -207,7 +207,7 @@ function PXD_plan_(input) {
     var invs = [];
     keys.forEach(function (k) { invs = invs.concat(invByKey[k] || []); });
     var dates = PXD_jobDates_(p, input.events || [], today);
-    var base = { pageId: p.id, client: title, sendTo: PXC_phone_(p), first: PXD_firstName_(title), talkOften: PXC_checkbox_(p, 'Talk often'),
+    var base = { pageId: p.id, client: title, today: today, sendTo: PXC_phone_(p), first: PXD_firstName_(title), talkOften: PXC_checkbox_(p, 'Talk often'),
       email: PXC_email_(p), accounts: PXC_prop_(p, 'Accounts email').email || '' };
     var hold = PXC_date_(p, 'Next follow up');
 
@@ -565,10 +565,31 @@ function PXD_careText_(b, p) {
 }
 
 function PXD_followText_(b, p) {
+  var commercial = PXD_commercialFollowText_(b);
+  if (commercial) return commercial;
   var what = PXD_jobWords_(p);
   // Dom's wording, 22 Dec 2026: short, works any time of year, assumes they're going ahead
   return PXD_clean_('Hey' + (b.first ? ' ' + b.first : '') + ', just touching base on your ' + (what ? what + ' ' : '') +
     'quote. The calendar\'s starting to fill up, so let me know when suits and I\'ll lock in your dates. Cheers, Dom');
+}
+
+/**
+ * First follow up on a commercial job (Dom's wording, yes on 25 Dec 2026, 1:52pm). A row counts as
+ * commercial the same way the review rule tells a business from a homeowner: brackets in the title or
+ * a business word. The business is the half of "Business (Person)" that isn't the person, else the whole title. "next year" is only
+ * said in December, so it drops out from 1 January. Returns '' for homeowners.
+ */
+function PXD_commercialFollowText_(b) {
+  var title = String(b.client || '');
+  if (!/[()]/.test(title) && !PXD.BUSINESS_WORDS.test(title)) return '';
+  var m = title.match(/^(.*?)\s*\((.*?)\)\s*$/), biz = title.trim();
+  if (m) biz = (PXD_person_(title) === m[1].trim() ? m[2] : m[1]).trim(); // the half that isn't the person
+  if (!biz) biz = 'your place';
+  var today = b.today || Utilities.formatDate(new Date(), 'Australia/Brisbane', 'yyyy-MM-dd');
+  var nextYear = String(today).slice(5, 7) === '12' ? ' next year' : '';
+  return PXD_clean_('Hey guys, just wanted to reach out and see when you\'d prefer to get the floor at ' + biz + ' done' + nextYear + '. ' +
+    'When are you guys the quietest, or do you have any deadlines you need to meet? ' +
+    'I\'d be happy to offer you a priority spot on the house, so we can get it done within your time frame. Cheers, Dom from Poxit');
 }
 
 /** A different line for each follow up day. Used only once Dom has approved the set (Script Property CRM_NEW_COPY = on). */

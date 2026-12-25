@@ -458,7 +458,10 @@ function planFor(w, today, settings) {
   const fol = on.drafts.find(d => d.client === 'Follow Me');
   ok(!!fol && fol.text === "Hey Follow, just touching base on your epoxy floor quote. The calendar's starting to fill up, so let me know when suits and I'll lock in your dates. Cheers, Dom", 'follow ups: when switched on, drafts Dom\'s touching base text (22 Dec wording)');
   const ks = on.drafts.find(d => /Acme Gym/.test(d.client));
-  ok(!!ks && /^Hey Jo,/.test(ks.text) && /No mobile on file/.test(ks.why), 'copy: business row greets the person in brackets; no mobile is flagged');
+  ok(!!ks && ks.text === "Hey guys, just wanted to reach out and see when you'd prefer to get the floor at Acme Gym done next year. When are you guys the quietest, or do you have any deadlines you need to meet? I'd be happy to offer you a priority spot on the house, so we can get it done within your time frame. Cheers, Dom from Poxit" && /No mobile on file/.test(ks.why), 'copy: commercial first follow up is Dom\'s 25 Dec wording with the business name; no mobile is flagged');
+  const ksJan = life.run('PXD_commercialFollowText_')({ client: 'Acme Gym (Jo Smith)', today: '2027-01-05' });
+  ok(/floor at Acme Gym done\. When are you/.test(ksJan) && !/next year/.test(ksJan), 'copy: "next year" drops out of the commercial follow up from 1 January');
+  ok(life.run('PXD_commercialFollowText_')({ client: 'Follow Me', today: '2026-12-16' }) === '', 'copy: homeowners keep the touching base follow up');
 
   // Copy rules over every draft
   const all = planFor(pay, '2026-12-13').drafts.concat(on.drafts, planFor(pay, '2026-12-21').drafts);
