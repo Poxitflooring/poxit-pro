@@ -13,6 +13,8 @@ Nothing here sends anything until Script Property `CRM_SEND` is `on` in the Poxi
   not sent at all: it comes back in the Outbox as TOO LATE.
 * On the iPhone: Settings, Messages, Text Message Forwarding, switched on for this Mac. Without it
   only blue bubble (iMessage) numbers can be reached.
+* On the iPhone: Settings, Messages, Send & Receive, with the mobile number ticked and picked under
+  Start new conversations from. Leave the email ticked too, so replies to old chats still arrive.
 * The server side installed first: see `apps-script/SENDER-INSTALL.md`.
 
 ## Install (about 10 minutes, Dom at the Mac)
@@ -51,19 +53,21 @@ The log is `~/Library/Logs/PoxitSender.log`. The off switch for everything is `C
   second time, whatever happens to the internet or the Mac in between.
 * iMessage first, unless the last message with that number was an SMS. If the first way fails for
   certain, the other way is tried once.
+* Always from your mobile number, never from your Apple ID email. A blue bubble chat that Messages has
+  tied to the email goes as an SMS instead. If a brand new chat still goes out from the email, the
+  Outbox row says so and you get a text telling you which setting to fix (Messages, Settings,
+  iMessage, Start new conversations from). Found on the first install, 25 Dec 2026: the mobile had
+  dropped out of iMessage in mid November and every blue bubble since had gone from the email.
 * Delivered, or sent as SMS: the Outbox row becomes Sent with the time.
 * Sent but not delivered within a minute: the row becomes Sent with "not delivered yet". The Mac
   keeps looking for 3 hours, then adds "Delivered", or hands the row back as NOT DELIVERED.
 * Failed both ways: the row goes back to Drafted as SEND FAILED with the reason.
 * For NOT DELIVERED and SEND FAILED, Dom also gets a text on his own number.
 
-## Not proven yet
+## Proven on Dom's Mac, 25 Dec 2026 (macOS 13.7.8)
 
-The decisions above are covered by `tests/mac-sender-test.js` with a stand in for the Mac. What
-has NOT been run anywhere is the Mac itself: Messages taking a text from a script, the Messages
-database columns on this version of macOS, the keychain read from the timer, and the two
-permissions. That is what `check` and `test` are for. Do both before `CRM_SEND` goes on, and send
-the first real client text while watching it.
+All five lines of `check` say OK. A blue bubble and two green ones were sent to Dom's own number and
+arrived, each from his mobile. The decisions are covered by `tests/mac-sender-test.js`.
 
 Known soft spot: the very first text to a brand new green bubble number can be refused by Messages
 when it comes from a script. It comes back as SEND FAILED and can be sent by hand.

@@ -15,6 +15,7 @@ function ok(cond, name) { if (cond) passes++; else { fails++; console.log('FAIL 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'mac', 'poxit-sender.js'), 'utf8');
 const API = 'https://script.google.com/macros/s/AKfycbTESTtest_test-123/exec';
 const T0 = Date.parse('2026-12-29T09:00:00+10:00');
+const ME_ADDR = '+61491570110', ME_EMAIL = 'me@example.com';
 
 /**
  * A stand-in Mac. phones: { '+61491570156': { imessage: true, deliverAfter: 8 } ... } says how each number behaves.
@@ -23,6 +24,8 @@ const T0 = Date.parse('2026-12-29T09:00:00+10:00');
  *   sms: false               an SMS to it fails with error 1
  *   refuse: 'text'           Messages refuses the send outright and records nothing
  *   downgrade: true          a failed iMessage is turned into a sent SMS by Messages itself
+ *   from: 'x@y'              the address its blue bubbles go out from (the Apple ID email); the mobile when left out
+ * tied: { '491570156': 'x@y' }  the address an old blue bubble chat with that number is tied to
  */
 function makeMac(opts) {
   opts = opts || {};
@@ -39,7 +42,7 @@ function makeMac(opts) {
       if (age >= 2) sent = 1;
       if (r.deliverAfter !== null && age >= r.deliverAfter) delivered = 1;
     }
-    return [String(r.rowid), service, String(sent), String(delivered), String(error)];
+    return [String(r.rowid), service, String(sent), String(delivered), String(error), service === 'SMS' ? ME_ADDR : (r.from || ME_ADDR)];
   };
   const io = {
     now: () => mac.now,
@@ -55,7 +58,7 @@ function makeMac(opts) {
       mac.sends.push({ to, text, kind });
       const p = phones[to] || {};
       if (p.refuse) return p.refuse;
-      const row = { rowid: ++db.seq, to, service: kind, at: mac.now, deliverAfter: null, errorAfter: null, errorCode: 0, downgrade: false };
+      const row = { rowid: ++db.seq, to, service: kind, at: mac.now, deliverAfter: null, errorAfter: null, errorCode: 0, downgrade: false, from: (opts.tied || {})[to.slice(-9)] || p.from };
       if (kind === 'iMessage') {
         if (p.imessage === false) { row.errorAfter = 3; row.errorCode = 22; row.downgrade = !!p.downgrade; }
         else row.deliverAfter = ('deliverAfter' in p) ? p.deliverAfter : 6;
@@ -72,6 +75,11 @@ function makeMac(opts) {
         const mine = db.rows.filter(r => r.to.slice(-9) === m[1]);
         if (mine.length) return [[state(mine[mine.length - 1])[1]]];
         return db.history[m[1]] ? [[db.history[m[1]]]] : [];
+      }
+      if ((m = sql.match(/^\/\*from\*\/.*FROM chat .*LIKE '%(\d{9})'/))) {
+        if (opts.oldMac) throw new Error('no such column: last_addressed_handle');
+        const h = (opts.tied || {})[m[1]];
+        return h ? [[h]] : [];
       }
       if ((m = sql.match(/^\/\*after\*\/.*m\.ROWID > (\d+) AND \(h\.id LIKE '%(\d{9})'/))) {
         const mine = db.rows.filter(r => r.rowid > Number(m[1]) && r.to.slice(-9) === m[2]);
@@ -347,6 +355,34 @@ const marks = mac => mac.calls.filter(c => c.action === 'senderMark');
   ok(reads.length === 1 && /K=\$\(/.test(reads[0]) && !/\bkey\s*[:=]/i.test(code) && !/console\.log/.test(code), 'the sender key is read by the shell into the request file only: it never enters the script, a log or a command line');
   ok(!/-w "\$KEY".*echo|echo[^\n]*\$KEY/.test(all[3]) && /pbcopy/.test(all[3]) && /printf '' \| pbcopy/.test(all[3]), 'installer: the key is never printed, and the clipboard is cleared after');
   ok(/CRM_SEND/.test(all[3]) && /Nothing has been sent/.test(all[3]), 'installer: says nothing is sent until CRM_SEND is on');
+})();
+
+/* ------------------------------------------------------------------ always from Dom's mobile, never from the Apple ID email */
+(function () {
+  const tied = { [A.slice(-9)]: ME_EMAIL };
+  let server = makeServer([msg('t1', A), msg('t2', B)]);
+  let mac = makeMac({ server, tied, history: { [A.slice(-9)]: 'iMessage', [B.slice(-9)]: 'iMessage' } });
+  mac.run();
+  ok(mac.sends.filter(s => s.to === A).map(s => s.kind).join() === 'SMS' && /Sent as SMS/.test(server.row('t1').note), 'mobile only: a chat tied to the Apple ID email goes as an SMS, although the last message was a blue bubble');
+  ok(mac.sends.filter(s => s.to === B).map(s => s.kind).join() === 'iMessage' && /iMessage/.test(server.row('t2').note), 'mobile only: everyone else still gets a blue bubble first');
+  ok(mac.alerts.length === 0, 'mobile only: no alert when nothing is wrong');
+
+  server = makeServer([msg('t3', A)]);
+  mac = makeMac({ server, tied, phones: { [A]: { sms: false } } });
+  mac.run();
+  ok(mac.sends.length === 1 && mac.sends[0].kind === 'SMS' && server.row('t3').status === 'Drafted' && /^SEND FAILED: .*tied to your Apple ID email/.test(server.row('t3').flag), 'mobile only: when that SMS fails it comes back to Dom, it is never sent from the email instead');
+  ok(mac.alerts.length === 1, 'mobile only: and Dom is told');
+
+  server = makeServer([msg('t4', C)]);
+  mac = makeMac({ server, phones: { [C]: { from: ME_EMAIL } } });
+  mac.run();
+  ok(server.row('t4').status === 'Sent' && /FROM YOUR APPLE ID EMAIL, not your mobile/.test(server.row('t4').note), 'mobile only: a new chat that still went out from the email says so on the row');
+  ok(mac.alerts.length === 1 && /Start new conversations from/.test(mac.alerts[0].text) && mac.sends.length === 1, 'mobile only: Dom is told how to fix it, and it is not sent twice');
+
+  server = makeServer([msg('t5', A)]);
+  mac = makeMac({ server, tied, oldMac: true });
+  mac.run();
+  ok(server.row('t5').status === 'Sent' && mac.sends[0].kind === 'iMessage', 'mobile only: a Mac that does not keep the chat address carries on as before');
 })();
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed');

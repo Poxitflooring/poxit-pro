@@ -15,6 +15,9 @@
  *     hears it was sent.
  *   - It tries iMessage first (or SMS when the last message with that number was an SMS), looks in
  *     the Messages database for the result, and tries the other way once if the first one fails.
+ *   - Texts come from Dom's mobile number, never from the Apple ID email. A chat that Messages has
+ *     tied to the email goes as an SMS and nothing else. A new chat that went out from the email
+ *     anyway (the Start new conversations from setting slipped) is reported to Dom straight away.
  *   - Delivered (iMessage) or sent (SMS): the Outbox row is marked Sent with the time.
  *     Sent but not delivered yet: marked Sent, watched for 3 hours, then handed back to Dom as
  *     NOT DELIVERED. Failed: handed back as SEND FAILED. Dom also gets a text on his own number.
@@ -78,21 +81,30 @@ function sqlLast_(to) {
   return "/*last*/ SELECT m.service FROM message m JOIN handle h ON h.ROWID = m.handle_id WHERE h.id LIKE '%" + to.slice(-9) + "' ORDER BY m.ROWID DESC LIMIT 1;";
 }
 
+/** The address Messages last used for the blue bubble chat with this number: Dom's mobile, or the Apple ID email. */
+function sqlFrom_(to) {
+  return "/*from*/ SELECT coalesce(last_addressed_handle, '') FROM chat WHERE service_name = 'iMessage' AND chat_identifier LIKE '%" + to.slice(-9) + "' ORDER BY ROWID DESC LIMIT 1;";
+}
+
 /** The newest text from this Mac to this number that is newer than a known row. */
 function sqlAfter_(to, after) {
   var tail = to.slice(-9);
-  return '/*after*/ SELECT m.ROWID, m.service, m.is_sent, m.is_delivered, m.error FROM message m ' +
+  return '/*after*/ SELECT m.ROWID, m.service, m.is_sent, m.is_delivered, m.error, m.destination_caller_id FROM message m ' +
     'LEFT JOIN handle h ON h.ROWID = m.handle_id LEFT JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN chat c ON c.ROWID = j.chat_id ' +
     'WHERE m.is_from_me = 1 AND m.ROWID > ' + Number(after) + " AND (h.id LIKE '%" + tail + "' OR c.chat_identifier LIKE '%" + tail + "') ORDER BY m.ROWID DESC LIMIT 1;";
 }
 
 function sqlRow_(rowid) {
-  return '/*row*/ SELECT m.ROWID, m.service, m.is_sent, m.is_delivered, m.error FROM message m WHERE m.ROWID = ' + Number(rowid) + ';';
+  return '/*row*/ SELECT m.ROWID, m.service, m.is_sent, m.is_delivered, m.error, m.destination_caller_id FROM message m WHERE m.ROWID = ' + Number(rowid) + ';';
 }
 
 function rowOf_(r) {
-  return r ? { rowid: Number(r[0]), service: String(r[1] || ''), sent: String(r[2]) === '1', delivered: String(r[3]) === '1', error: Number(r[4] || 0) } : null;
+  return r ? { rowid: Number(r[0]), service: String(r[1] || ''), sent: String(r[2]) === '1', delivered: String(r[3]) === '1', error: Number(r[4] || 0),
+    byEmail: isEmail_(r[5]) } : null;
 }
+
+/** True when an address Messages used is an email, not a phone number. */
+function isEmail_(v) { return /@/.test(String(v || '')); }
 
 function maxRow_(io) { return Number((io.db(sqlMax_())[0] || [0])[0]) || 0; }
 
@@ -118,18 +130,25 @@ function attempt_(io, to, text, kind) {
     if (verdict === 'failed' && !settled) { settled = true; io.sleep(PS.SETTLE); continue; }   // look twice before believing a failure
     if (verdict === 'failed') return { state: 'failed', kind: kind, rowid: row.rowid, reason: 'not delivered (Messages error ' + row.error + ')' };
     if (verdict === 'missing') return { state: 'failed', kind: kind, reason: err || 'Messages did not take the text' };
-    if (verdict === 'delivered' || verdict === 'sent') return { state: verdict, kind: row.service || kind, rowid: row.rowid };
-    if (elapsed >= PS.WAIT) return { state: 'pending', kind: row.service || kind, rowid: row.rowid };
+    if (verdict === 'delivered' || verdict === 'sent') return { state: verdict, kind: row.service || kind, rowid: row.rowid, byEmail: row.byEmail };
+    if (elapsed >= PS.WAIT) return { state: 'pending', kind: row.service || kind, rowid: row.rowid, byEmail: row.byEmail };
     io.sleep(PS.STEP);
   }
 }
 
-/** iMessage first unless the last message with this number was an SMS. The other way is tried once, and only after a definite failure. */
+/**
+ * iMessage first unless the last message with this number was an SMS. The other way is tried once, and only after a definite failure.
+ * A blue bubble chat that is tied to the Apple ID email would go out from the email again, so that one goes as an SMS (always the
+ * mobile number) and is handed back to Dom if the SMS fails.
+ */
 function sendOne_(io, to, text) {
   var last = io.db(sqlLast_(to))[0];
-  var first = (last && last[0] === 'SMS') ? 'SMS' : 'iMessage';
+  var tied = false;
+  try { tied = isEmail_((io.db(sqlFrom_(to))[0] || [''])[0]); } catch (e) {}      // an older macOS may not keep this: carry on as before
+  var first = (tied || (last && last[0] === 'SMS')) ? 'SMS' : 'iMessage';
   var a = attempt_(io, to, text, first);
   if (a.state !== 'failed') return a;
+  if (tied) return { state: 'failed', kind: '', reason: 'SMS ' + a.reason + '. The blue bubble chat with them is tied to your Apple ID email, so it was not tried' };
   var second = first === 'SMS' ? 'iMessage' : 'SMS';
   var b = attempt_(io, to, text, second);
   if (b.state !== 'failed') return b;
@@ -137,6 +156,7 @@ function sendOne_(io, to, text) {
 }
 
 function noteFor_(r, at) {
+  if (r.byEmail) return noteFor_({ state: r.state, kind: r.kind }, at) + ', FROM YOUR APPLE ID EMAIL, not your mobile';
   if (r.state === 'delivered') return 'Delivered ' + clock_(at) + ' (iMessage)';
   if (r.state === 'sent') return 'Sent as SMS ' + clock_(at) + ' (SMS gives no delivery receipt)';
   if (r.state === 'pending') return 'Sent by ' + (r.kind || 'iMessage') + ' ' + clock_(at) + ', not delivered yet';
@@ -240,6 +260,7 @@ function main_(io) {
     save();
     report_(io, cfg.api, id, n);
     save();
+    if (r.byEmail) alerts.push((n.client || 'A text') + ': went out from your Apple ID email, not your mobile. On the Mac open Messages, Settings, iMessage and set Start new conversations from to your number');
     if (r.state === 'failed') { count.failed++; alerts.push((n.client || 'A text') + ': ' + n.note); }
     else if (r.state === 'pending') { count.sent++; count.watching++; }
     else count.sent++;
