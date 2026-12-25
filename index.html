@@ -6426,6 +6426,13 @@ async function saveQuoteInner(mode, justSigned) {
     alert(sameAsSaved ? ('♻️ No changes since your last save, so it saved into the same quote: ' + S.client.ref + '. No duplicate made.') : isUpdate ? ('♻️ Quote updated: ' + S.client.ref + lockSays) : ('✅ Quote saved: ' + name + ' (' + S.client.ref + ')'));
     return;
   }
+  // ---- the sheet answered that it does not fit in a cell: stop here, so the copy that is already saved stays where it is
+  if (/too big to save/i.test(central.message || '')) {
+    S.saveKey = before.key; S.client.ref = before.ref; S.client.date = before.date; S.client.valid = before.valid;
+    syncBoundInputs(); renderSaveStatus();
+    alert('Not saved. ' + central.message);
+    return;
+  }
   // ---- no answer (no signal, or it timed out), or the sheet's script is an older copy.
   // A new quote is checked against what's already saved, then takes a number.
   if (!isUpdate) {

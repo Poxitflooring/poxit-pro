@@ -348,13 +348,17 @@ function PXA_rowQuote_(sh, row, key) {
   if (!p || !p.state) return null;
   return { key: String(key || vals[0]).trim(), row: row, vals: vals, status: vals[PXA.STATUS_COL - 1], state: p.state, measureShapes: p.measureShapes || [] };
 }
-// Puts the locked price on the saved quote (only the quote data in column G is touched)
+// Puts the locked price on the saved quote (only the quote data in column G is touched). The invoice is already made by
+// then, so if this cannot be written it is only noted: the invoice makes the job accepted, and it locks at the same
+// saved total the next time it is opened or invoiced.
 function PXA_keepPrice_(key, acceptedPrice) {
   if (!acceptedPrice) return;
-  var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), row = PXI_findQuoteRowByKey_(sh, key), q = row && PXA_rowQuote_(sh, row, key);
-  if (!q || q.state.acceptedPrice) return;
-  q.state.acceptedPrice = acceptedPrice;
-  sh.getRange(row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: q.state, measureShapes: q.measureShapes }));
+  try {
+    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), row = PXI_findQuoteRowByKey_(sh, key), q = row && PXA_rowQuote_(sh, row, key);
+    if (!q || q.state.acceptedPrice) return;
+    q.state.acceptedPrice = acceptedPrice;
+    sh.getRange(row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: q.state, measureShapes: q.measureShapes }));
+  } catch (e) { Logger.log('The accepted price of ' + key + ' was not written: ' + (e && e.message || e)); }
 }
 // The tool asks for a quote's invoices when it opens one: tell it whether the quote is accepted too, and the price it was
 // last saved at, so it can lock that instead of today's price
@@ -400,27 +404,36 @@ function PXA_lockAll_(write) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), last = sh.getLastRow(), out = [], prices = PXA_prices_(), all = PXI_invoicesForKey_(null);
+    var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB), last = sh.getLastRow(), out = [], missed = [], prices = PXA_prices_(), all = PXI_invoicesForKey_(null);
     for (var row = 1; row <= last; row++) {
       var q = PXA_rowQuote_(sh, row);
       if (!q || !/^PXT-\d{10,}$/.test(q.key)) continue;
-      var invoices = all.filter(function (x) { return x.key === q.key; }), args = PXA_lockArgs_(q, invoices);
-      if (!args.accepted) continue;
-      if (args.hold && !(args.hold.total.ex > 0)) { Logger.log('NOT LOCKED ' + String(q.vals[PXI.Q.REF - 1]) + ': it is accepted (' + args.hold.why + ') but has no saved total to hold.'); continue; }
-      var base = { state: q.state, measureShapes: q.measureShapes, prices: prices, saveKey: q.key, withHtml: false };
-      var res = PXP.run(PXA_assign_(PXA_assign_({}, base), args)), today = PXP.run(PXA_assign_({ today: true }, base)).totals.incGst, a = res.state.acceptedPrice;
-      if (!a) continue;
-      var fresh = !q.state.acceptedPrice, off = Math.abs(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1]) - a.inc) > 0.005;
-      if (write && fresh) sh.getRange(row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: res.state, measureShapes: q.measureShapes }));
-      if (write && off) PXI_writeQuoteTotals_(sh, row, q.key, res.state.client.entity, res.state.client.location, res.snapshot);
-      out.push({ ref: String(q.vals[PXI.Q.REF - 1]), client: String(q.vals[PXI.Q.NAME - 1]).replace(/\s+/g, ' ').trim(), incGst: a.inc, today: today, from: a.src, why: a.why, note: a.note || '', fresh: fresh, rowTotalFixed: off });
-      Logger.log((fresh ? (write ? 'LOCKED ' : 'WOULD LOCK ') : 'already locked ') + out[out.length - 1].ref + ' ' + out[out.length - 1].client + ' at ' + PXI_fmt_(a.inc) + ' (' + a.why + ', ' +
-        { quote: 'nothing has moved since it was saved', saved: 'from its saved lines', total: 'TOTAL ONLY: no saved line prices to go with it' }[a.src] + '). Today\'s prices would give ' + PXI_fmt_(today) + '.' +
-        (off ? ' The total on the row said ' + PXI_fmt_(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1])) + (write ? ', put right.' : ', would be put right.') : '') + (a.note ? ' CHECK: ' + a.note : ''));
+      var job = null, why = '';
+      // one quote that cannot be worked out or written does not stop the rest
+      try { job = PXA_lockRow_(sh, q, all, prices, write); why = (job && job.missed) || ''; } catch (e) { why = 'something is wrong with what was saved (' + (e && e.message || e) + '). Open it in the tool and check it.'; }
+      if (why) { missed.push({ ref: String(q.vals[PXI.Q.REF - 1]), why: why }); Logger.log('NOT LOCKED ' + String(q.vals[PXI.Q.REF - 1]) + ': ' + why); }
+      else if (job) out.push(job);
     }
-    Logger.log(out.length + ' accepted job' + (out.length === 1 ? '' : 's') + (write ? '.' : '. Nothing was written: run PXA_lockAccepted to lock them.'));
-    return { status: 'ok', count: out.length, jobs: out };
+    Logger.log(out.length + ' accepted job' + (out.length === 1 ? '' : 's') + (missed.length ? ', and ' + missed.length + ' not locked (see NOT LOCKED above)' : '') + (write ? '.' : '. Nothing was written: run PXA_lockAccepted to lock them.'));
+    return { status: 'ok', count: out.length, jobs: out, notLocked: missed };
   } finally { lock.releaseLock(); }
+}
+// One row of the quotes tab: null when it is not accepted
+function PXA_lockRow_(sh, q, all, prices, write) {
+  var invoices = all.filter(function (x) { return x.key === q.key; }), args = PXA_lockArgs_(q, invoices);
+  if (!args.accepted) return null;
+  if (args.hold && !(args.hold.total.ex > 0)) return { missed: 'it is accepted (' + args.hold.why + ') but has no saved total to hold.' };
+  var base = { state: q.state, measureShapes: q.measureShapes, prices: prices, saveKey: q.key, withHtml: false };
+  var res = PXP.run(PXA_assign_(PXA_assign_({}, base), args)), today = PXP.run(PXA_assign_({ today: true }, base)).totals.incGst, a = res.state.acceptedPrice;
+  if (!a) return { missed: 'it is accepted but there is no price on it to hold.' };
+  var fresh = !q.state.acceptedPrice, off = Math.abs(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1]) - a.inc) > 0.005;
+  if (write && fresh) sh.getRange(q.row, PXI.Q.PAYLOAD).setValue(JSON.stringify({ state: res.state, measureShapes: q.measureShapes }));
+  if (write && off) PXI_writeQuoteTotals_(sh, q.row, q.key, res.state.client.entity, res.state.client.location, res.snapshot);
+  var job = { ref: String(q.vals[PXI.Q.REF - 1]), client: String(q.vals[PXI.Q.NAME - 1]).replace(/\s+/g, ' ').trim(), incGst: a.inc, today: today, from: a.src, why: a.why, note: a.note || '', fresh: fresh, rowTotalFixed: off };
+  Logger.log((fresh ? (write ? 'LOCKED ' : 'WOULD LOCK ') : 'already locked ') + job.ref + ' ' + job.client + ' at ' + PXI_fmt_(a.inc) + ' (' + a.why + ', ' +
+    { quote: 'nothing has moved since it was saved', saved: 'from its saved lines', total: 'TOTAL ONLY: no saved line prices to go with it' }[a.src] + '). Today\'s prices would give ' + PXI_fmt_(today) + '.' +
+    (off ? ' The total on the row said ' + PXI_fmt_(PXI_num_(q.vals[PXI.Q.TOTAL_INC - 1])) + (write ? ', put right.' : ', would be put right.') : '') + (a.note ? ' CHECK: ' + a.note : ''));
+  return job;
 }
 
 // ---------------------------------------------------------------------

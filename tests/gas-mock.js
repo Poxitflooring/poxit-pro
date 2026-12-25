@@ -77,7 +77,7 @@ function makeEnv(opts) {
         return rng;
       },
       getValue: function () { return sh.cell(r, c); },
-      setValue: function (v) { sh.put(r, c, v); return rng; },
+      setValue: function (v) { if (typeof v === 'string' && v.length > 50000) throw new Error('cell over 50000 characters'); sh.put(r, c, v); return rng; },
       insertCheckboxes: function () { for (let i = 0; i < nr; i++) if (sh.cell(r + i, c) === '') sh.put(r + i, c, false); return rng; },
       setDataValidation: function () { return rng; }, setFontWeight: function () { return rng; },
       setBackground: function () { return rng; }, setFontColor: function () { return rng; }

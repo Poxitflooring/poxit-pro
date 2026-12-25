@@ -186,6 +186,7 @@ function PXI_signInfo_(b) {
   try { p = JSON.parse(q.sheet.getRange(q.row, PXI.Q.PAYLOAD).getValue()); } catch (e) { p = null; }
   if (!p || !p.state) return { status: 'error', message: 'This quote cannot be opened online. Ask Poxit Flooring for a new one.' };
   if (p.state.client) p.state.client.internalNotes = '';   // internal notes never leave the sheet
+  if (p.state.acceptedPrice) { delete p.state.acceptedPrice.note; delete p.state.acceptedPrice.log; }   // nor do notes about the accepted price
   var out = { status: 'ok', payload: { state: p.state, measureShapes: p.measureShapes || [] }, incGst: q.incGst,
               prices: typeof PXA_prices_ === 'function' ? PXA_prices_() : {}, signed: lr[5] === 'Signed' };
   if (out.signed) { out.depositInvoice = String(lr[10] || ''); out.depositAmount = 0;
@@ -226,7 +227,9 @@ function PXI_signSubmit_(b) {
           p.state = PXA_price_(p.state, p.measureShapes, q.key, false, true, PXA_lockArgs_(held)).state;
         } catch (lockErr) {}   // the acceptance is always saved: the price then locks the next time the job is opened or invoiced
       }
-      q.sheet.getRange(q.row, PXI.Q.PAYLOAD).setValue(JSON.stringify(p));
+      var text = JSON.stringify(p);
+      if (text.length > 50000 && p.state.acceptedPrice) { delete p.state.acceptedPrice; text = JSON.stringify(p); }   // a cell holds 50,000 characters: the acceptance comes first
+      q.sheet.getRange(q.row, PXI.Q.PAYLOAD).setValue(text);
     }
   } catch (e) {}
   PXI_markSigned_(q.sheet, q.row, stamp, file.getUrl());

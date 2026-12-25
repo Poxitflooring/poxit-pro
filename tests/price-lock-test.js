@@ -74,8 +74,9 @@ function shop() {
   };
   s.pdf = key => { const f = env.sheets['Drive Files'].rows.slice(1).filter(r => r[0] === 'Quote' && r[1] === key).pop(); return words(env.files[f[4]].data); };
   // the web address the tool opens quotes from: these columns only, as the live one answers
+  s.asked = [];
   s.get = function (url) {
-    const a = new URL(url).searchParams.get('action');
+    const a = new URL(url).searchParams.get('action'); s.asked.push(a);
     if (a === 'load') return { status: 'ok', quotes: s.rows().map(r => ({ key: r[0], name: r[1], address: r[2], total: r[3], date: r[4], ref: r[5], payload: r[6] })) };
     return a === 'getJobs' ? { jobs: [] } : { status: 'error', message: 'no ' + a };
   };
@@ -322,6 +323,8 @@ const sameLines = (a, b) => is(JSON.stringify(a), JSON.stringify(b), 'lines');
     await check('the client never sees a lock bar or today\'s price', () => all(hasnt(words(c.run("document.getElementById('signScreen').innerHTML")), 'locked'), is(c.run("document.body.classList.contains('sign-only')"), true)));
     // the link is opened again after the job is locked and prices have moved
     const c2 = await phone(s, { search: '?sign=' + String(link).split('?sign=')[1] }); await c2.settle();
+    s.edit(q.key, st => { st.acceptedPrice.note = 'check which total was agreed'; st.acceptedPrice.log = [{ on: '02/12/2026', from: 1, to: 2 }]; });
+    await check('notes about the accepted price never go to the client\'s phone', () => { const t = JSON.stringify(s.post({ action: 'signInfo', token: String(link).split('?sign=')[1] })); return all(hasnt(t, 'which total was agreed'), hasnt(t, '"log"'), has(t, '"acceptedPrice"')); });
     await check('the same link later still shows the signed job, not "needs updating"', () => has(words(c2.run("document.getElementById('signScreen').innerHTML")), 'accepted'));
   });
 
@@ -437,6 +440,7 @@ const sameLines = (a, b) => is(JSON.stringify(a), JSON.stringify(b), 'lines');
     const z = quote(s); s.row(z.key)[17] = 'Accepted'; [3, 9, 10, 11].forEach(i => { s.row(z.key)[i] = ''; }); s.edit(z.key, st => { st.epoxyZones = []; st.sealZones = []; st.cracks = []; });   // accepted, but nothing on it
     s.env.sheets.Sheet1.rows.push(['PXT-1700000000001', 'Old Format', '3 Example St', 900, '01/06/2026', 'PXT-2026-901', JSON.stringify({ client: { first: 'Old' }, zones: [] })]);   // saved before quotes kept their data this way
     s.bill('PXT-1700000000001', 'Full Payment', 990, 990);
+    const bad = quote(s); s.row(bad.key)[17] = 'Accepted'; s.edit(bad.key, st => { st.epoxyZones = 'damaged'; }); s.env.sheets.Sheet1.rows.unshift(s.env.sheets.Sheet1.rows.pop());   // what was saved is damaged, and it is the first one the one off lock comes to
     s.prices(DEARER); s.install(later);
     const p = await phone(s, { edit: later });
 
@@ -462,6 +466,7 @@ const sameLines = (a, b) => is(JSON.stringify(a), JSON.stringify(b), 'lines');
     await check('it points out a job invoiced at a different total', () => has(r.jobs.filter(x => x.ref === g.ref)[0].note, money(inc + 500)));
     await check('it shows today\'s price beside each one', () => isnt(r.jobs.filter(x => x.ref === a.ref)[0].today, inc));
     await check('the one off lock puts the price on each of them, and puts a wrong row total right', () => { s.run('PXA_lockAccepted()'); return all(is(s.state(a.key).acceptedPrice.inc, inc), is(s.state(b.key).acceptedPrice.inc, oldInc), is(s.state(c.key).acceptedPrice.inc, inc), is(s.state(d.key).acceptedPrice.inc, inc), is(s.row(d.key)[10], inc), is(s.state(e.key).acceptedPrice.inc, eInc), is(s.state(f.key).acceptedPrice.inc, 1357.91)); });
+    await check('one with damaged data is pointed out and left alone, and the rest still get done', () => all(has(s.env.logs.join('\n'), 'NOT LOCKED ' + bad.ref + ': something is wrong'), is(r.notLocked.map(x => x.ref).join(), [bad.ref, z.ref].join()), is(s.state(bad.key).epoxyZones, 'damaged'), is(!!s.state(bad.key).acceptedPrice, false)));
     await check('a quote nobody accepted is not touched by it', () => is(!!s.state(n.key).acceptedPrice, false));
     await check('running it again changes nothing', () => { const t = JSON.stringify(s.env.sheets); s.run('PXA_lockAccepted()'); return is(JSON.stringify(s.env.sheets), t); });
     await check('after that a phone gets the lock with the quote, even with no answer about invoices', async () => { s.edit(a.key, () => {}); const o = await phone(s, { edit: later }); const real = s.post; s.post = b2 => { if (b2.action === 'ledger') throw new Error('timeout'); return real(b2); }; await o.open(a.key); s.post = real; return is(o.inc(), inc); });
@@ -560,6 +565,21 @@ const sameLines = (a, b) => is(JSON.stringify(a), JSON.stringify(b), 'lines');
     s.offline = true; const o = await phone(s); s.offline = false; await o.open(q.key); o.prices(DEARER); s.offline = true; await o.run('loadLedger()'); await o.settle();
     await check('no signal later on: it stays locked', () => is(o.inc(), inc));
     s.offline = false;
+  });
+
+  await part(async () => {
+    // a quote so full of drawings that the accepted price does not fit in its cell any more
+    const s = shop(), fill = (key, size) => { const row = s.row(key), p = JSON.parse(row[6]); p.measureShapes = [{ name: 'Big plan', pts: '' }]; p.measureShapes[0].pts = 'x'.repeat(size - JSON.stringify(p).length); row[6] = JSON.stringify(p); };
+    const a = quote(s), b = quote(s), inc = a.totals.incGst; fill(a.key, 49500); fill(b.key, 49500); s.prices(DEARER);
+    const d = s.request(a.ref, 'Deposit');
+    await check('an invoice is still made when the price cannot be written on the quote', () => all(is(d.total, inc), is(s.bills(a.key).length, 1), is(!!s.state(a.key).acceptedPrice, false)));
+    s.prices({ 'epoxy|Flake Internal': 140 });
+    await check('and the next invoice is at the same price, whatever the prices do', () => is(s.request(a.ref, 'Final').total, inc));
+    const link = s.post({ action: 'signLink', key: b.key, ref: b.ref }).token;
+    const signed = s.post({ action: 'signSubmit', token: link, signer: 'Sam Sample', signedAt: '02/12/2026 9:00 am', base64: 'AA==', accepted: { date: '02/12/2026' } });
+    await check('signed from a link with no room for the price: the signature is kept, and the deposit is at the price that was sent', () => all(is(signed.status, 'ok'), is(s.state(b.key).accepted.signedBy, 'Sam Sample'), is(s.bills(b.key)[0][6], inc)));
+    const p = await phone(s), was = JSON.stringify(s.row(a.key)); await p.open(a.key); s.asked = []; p.said = []; await p.save();
+    await check('Update when it no longer fits says so, and the saved copy is not deleted or changed', () => all(has(p.said.join(), 'Not saved'), hasnt(s.asked.join(), 'delete'), is(JSON.stringify(s.row(a.key)), was), is(p.run('S.saveKey'), a.key)));
   });
 
   console.log('\n' + Object.keys(tally).map(t => (tally[t][1] ? tally[t][1] + ' FAILED of ' + (tally[t][0] + tally[t][1]) : tally[t][0] + ' passed') + '  ' + t).join('\n'));
