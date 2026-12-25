@@ -139,7 +139,7 @@ function boot(opts) {
   ok(env.post({ action: 'savePrices', key: KEY, prices: { 'seal|Same-Day Sealer': 22 } }).status === 'ok', 'savePrices with the key');
   const gp = env.post({ action: 'getPrices' });
   ok(gp.status === 'ok' && gp.prices['seal|Same-Day Sealer'] === 22 && Object.keys(gp.prices).length === 1, 'getPrices returns only changed rates');
-  const r3 = env.post({ action: 'createQuote', key: KEY, client: { name: 'Seal Test', address: '1 A St', suburb: 'Upper Coomera', location: 'External' }, areas: [{ type: 'seal', system: 'Same-Day Sealer', area: 50 }] });
+  const r3 = env.post({ action: 'createQuote', key: KEY, client: { name: 'Seal Test', address: '1 A St', suburb: 'Upper Coomera', location: 'External', area: 'Patio' }, areas: [{ type: 'seal', system: 'Same-Day Sealer', area: 50 }] });
   ok(close(r3.lines[0].amount, 50 * 22), 'API uses the Price Table tab ($22 same-day) ' + r3.lines[0].amount);
   const pt = env.sheets['Price Table'];
   const rowIdx = pt.rows.findIndex(x => x[5] === 'seal|Same-Day Sealer');
@@ -154,7 +154,7 @@ function boot(opts) {
 
   // ---- sheet request queue (for Claude through the Sheets connector)
   const api = env.sheets['API Requests'];
-  api.getRange(2, 1, 1, 2).setValues([['createQuote', JSON.stringify({ client: { name: 'Queue Person', address: '9 Q St', location: 'Both' }, areas: [{ type: 'epoxy', area: 30 }] })]]);
+  api.getRange(2, 1, 1, 2).setValues([['createQuote', JSON.stringify({ client: { name: 'Queue Person', address: '9 Q St', location: 'Both', area: 'Garage' }, areas: [{ type: 'epoxy', area: 30 }] })]]);
   api.getRange(3, 1, 1, 2).setValues([['getQuoteByRef', JSON.stringify({ ref: r.ref })]]);
   api.getRange(4, 1, 1, 2).setValues([['createQuote', '{not json']]);
   api.getRange(5, 1, 1, 2).setValues([['createQuote', JSON.stringify({ client: { name: 'No Location' }, areas: [] })]]);
@@ -317,7 +317,7 @@ function boot(opts) {
   const v0_9 = env4_9.files[fileId4_9].versions;
   const rn_9 = env4_9.post({ action: 'renumberInvoice', key: K4_9, invoiceNo: 'INV-' + YR_9 + '-001' });
   ok(rn_9.status === 'ok' && rn_9.invNo === 'INV-' + YR_9 + '-043' && rn_9.fileId === fileId4_9, 'RENUMBER 001 becomes the next number (043) on the same Drive file ' + (rn_9.message || ''));
-  ok(env4_9.files[fileId4_9].versions === v0_9 + 1 && env4_9.files[fileId4_9].name === 'Megan Madsen - Final Invoice - INV-' + YR_9 + '-043.pdf', 'RENUMBER PDF rebuilt and renamed');
+  ok(env4_9.files[fileId4_9].versions === v0_9 + 1 && env4_9.files[fileId4_9].name === 'Megan Madsen - Hallway - Final Invoice - INV-' + YR_9 + '-043.pdf', 'RENUMBER PDF rebuilt and renamed');
   const pdf4_9 = env4_9.files[fileId4_9].data;
   ok(pdf4_9.indexOf('INV-' + YR_9 + '-043') > -1 && pdf4_9.indexOf('INV-' + YR_9 + '-001') < 0 && pdf4_9.indexOf('undefined') < 0, 'RENUMBER new number on the invoice and the payment reference');
   ok(pdf4_9.indexOf('Quote Reference:</td><td class="client-cell"><div class="client-value">' + q4_9.ref) > -1, 'RENUMBER correct quote ref for the client (' + q4_9.ref + ')');
@@ -339,7 +339,7 @@ function boot(opts) {
 
   // ---- email: draft, then send that draft only
   const dr_9 = env4_9.post({ action: 'draftEmail', key: K4_9, ref: q4_9.ref, doc: 'invoice', invoiceNo: 'INV-' + YR_9 + '-043', to: ['mmadsen@professionals.com.au'], cc: 'mike@example.com', subject: 'Final invoice, 2/20 Thomas Drive', body: 'Hi Megan,\n\nPlease find the final invoice attached.\n\nKind regards,\nDominic' });
-  ok(dr_9.status === 'ok' && dr_9.draftId && dr_9.attachment === 'Megan Madsen - Final Invoice - INV-' + YR_9 + '-043.pdf', 'EMAIL draft made with the invoice PDF attached ' + (dr_9.message || ''));
+  ok(dr_9.status === 'ok' && dr_9.draftId && dr_9.attachment === 'Megan Madsen - Hallway - Final Invoice - INV-' + YR_9 + '-043.pdf', 'EMAIL draft made with the invoice PDF attached ' + (dr_9.message || ''));
   const d4_9 = env4_9.mail.drafts[dr_9.draftId];
   ok(d4_9 && d4_9.body.indexOf('Kind regards,\nDominic\n\nDominic Amsteins\nDirector') > -1 && d4_9.opts.cc === 'mike@example.com' && d4_9.opts.name === 'Dominic Amsteins' && !d4_9.opts.htmlBody, 'EMAIL plain text body, sign off, then signature; cc kept');
   ok(dr_9.from.toLowerCase() === 'dominic@poxitflooring.com.au' && /mail\.google\.com/.test(dr_9.gmailLink) && dr_9.to[0] === 'mmadsen@professionals.com.au', 'EMAIL from Dominic@poxitflooring.com.au, returns the Gmail link');
@@ -417,6 +417,24 @@ function boot(opts) {
   ok(inv7.indexOf('<table class="doc-header-t"') > -1 && /bgcolor="#0a0a0a"/.test(inv7) && pdf7.indexOf('<table class="doc-header-t"') > -1, 'Sheet quote and invoice PDFs both have the black header bar');
   ok(close(ir7.rows[1][9], Math.round(d7.totals.incGst * dep7) / 100), 'Sheet deposit invoice amount is the QBCC maximum');
 
+  // ===================== 25 DEC: every saved quote has a job area =====================
+  const envJa = boot(); envJa.run('PXI_setup(); PXA_setup();'); const KJa = envJa.props.PXA_API_KEY;
+  const areaOf = ref => JSON.parse(envJa.sheets.Sheet1.rows.find(x => x[5] === ref)[6]).state.client.area;
+  const mkJa = (c, areas) => envJa.post({ action: 'createQuote', key: KJa, client: Object.assign({ first: 'Job', last: 'Area', address: '1 J St', suburb: 'Upper Coomera', location: 'Internal' }, c), areas: areas });
+  const ja1 = mkJa({ area: 'Alfresco' }, [{ type: 'epoxy', name: 'Out the back', area: 20 }]);
+  ok(ja1.status === 'ok' && areaOf(ja1.ref) === 'Alfresco', 'JOB AREA createQuote keeps the one it is given');
+  const ja2 = mkJa({ last: 'Two' }, [{ type: 'epoxy', area: 20 }, { type: 'seal', name: 'Driveway', area: 30 }]);
+  ok(ja2.status === 'ok' && areaOf(ja2.ref) === 'Driveway', 'JOB AREA left out, createQuote uses the first named area (' + (ja2.message || areaOf(ja2.ref)) + ')');
+  const jaRows = envJa.sheets.Sheet1.getLastRow();
+  const ja3 = mkJa({ last: 'Three' }, [{ type: 'epoxy', area: 20 }]);
+  ok(ja3.status !== 'ok' && /client\.area is required/.test(ja3.message) && envJa.sheets.Sheet1.getLastRow() === jaRows, 'JOB AREA with none anywhere, createQuote says so and saves nothing');
+  // an older quote saved without one
+  const jaRow = envJa.sheets.Sheet1.rows.find(x => x[5] === ja2.ref); const jaOld = JSON.parse(jaRow[6]); jaOld.state.client.area = ''; jaRow[6] = JSON.stringify(jaOld);
+  ok(envJa.post({ action: 'updateQuote', key: KJa, ref: ja2.ref }).status === 'ok' && areaOf(ja2.ref) === 'Driveway', 'JOB AREA updateQuote fills an older quote in from its first named area');
+  jaOld.state.sealZones[0].name = ''; jaRow[6] = JSON.stringify(jaOld);
+  ok(/client\.area is required/.test(envJa.post({ action: 'updateQuote', key: KJa, ref: ja2.ref }).message), 'JOB AREA updateQuote asks when there is nothing to go on');
+  ok(envJa.post({ action: 'updateQuote', key: KJa, ref: ja2.ref, client: { area: 'Pool Surround' } }).status === 'ok' && areaOf(ja2.ref) === 'Pool Surround', 'JOB AREA and takes it with the update');
+
   // ===================== 4 DEC: Send to Gmail from the tool (toolDraft, no key, draft only) =====================
   const env8 = boot(); env8.run('PXI_setup(); PXA_setup(); PXE_setup();'); const K8 = env8.props.PXA_API_KEY;
   const q8 = env8.post({ action: 'createQuote', key: K8, client: { first: 'Gina', last: 'Test', email: 'gina@example.com', address: '4 E St', suburb: 'Upper Coomera', location: 'Internal', area: 'Garage' },
@@ -431,7 +449,7 @@ function boot(opts) {
   const t8b = env8.post({ action: 'toolDraft', key: q8.key, kind: 'Quote', to: 'someone@else.com', subject: 'x', body: 'y' });
   ok(env8.mail.drafts[t8b.draftId].to === 'gina@example.com', 'GMAIL ignores any other recipient: always the client email on the quote');
   ok(/Save the quote/.test(env8.post({ action: 'toolDraft', key: 'nope', kind: 'Quote', subject: 'x', body: 'y' }).message), 'GMAIL unsaved quote: clear error');
-  const q8n = env8.post({ action: 'createQuote', key: K8, client: { first: 'No', last: 'Email', address: '5 F St', location: 'Internal' }, areas: [{ type: 'epoxy', area: 30 }] });
+  const q8n = env8.post({ action: 'createQuote', key: K8, client: { first: 'No', last: 'Email', address: '5 F St', location: 'Internal', area: 'Garage' }, areas: [{ type: 'epoxy', area: 30 }] });
   ok(/client email/.test(env8.post({ action: 'toolDraft', key: q8n.key, kind: 'Quote', subject: 'x', body: 'y' }).message), 'GMAIL no client email: clear error, nothing drafted');
   const ir8 = env8.sheets['Invoice Requests']; ir8.getRange(2, 1, 1, 3).setValues([[q8.ref, 'Gina', 'Deposit']]); env8.run('PXI_processInvoiceRequests()');
   const inv8 = ir8.rows[1][6];

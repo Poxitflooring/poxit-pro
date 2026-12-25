@@ -29,7 +29,7 @@ Run `PXI_setup` then `PXA_setup` once. `PXA_showKey` logs the secret key, `PXA_r
   "travel": { "place": "Toowoomba", "km": 160 },
   "days": 3, "status": "Quoted", "showPrices": false, "pdf": true }
 ```
-`client.location` (Internal, External or Both) is required. Area types: epoxy, tinted, seal, gs, aqua, grind, polished, care, shine, pw, comm. Any field the tool keeps on an area can be given. `travel`, `days` and `waste` are optional: left out, they fill in automatically like the tool. `state` can carry any other part of the quote (repairs, joints, demo, line marking).
+`client.location` (Internal, External or Both) is required. `client.area` (the job area: Garage, Driveway, Patio) is required too; left out, it takes the name of the first named area on the quote, and with none to go on the request is refused. The same goes for `updateQuote`. Area types: epoxy, tinted, seal, gs, aqua, grind, polished, care, shine, pw, comm. Any field the tool keeps on an area can be given. `travel`, `days` and `waste` are optional: left out, they fill in automatically like the tool. `state` can carry any other part of the quote (repairs, joints, demo, line marking).
 
 `getQuoteByRef` `{ "ref": "PXT-2026-112", "client": "optional, if the ref was reused", "withState": false }`
 

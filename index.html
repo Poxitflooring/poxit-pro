@@ -225,9 +225,9 @@
   <div class="card"><div class="card-header"><div class="card-title">🔒 Job Details</div></div>
   <div class="card-body">
     <div class="field"><label>Location <span style="color:var(--red);">*</span></label><select id="locationSel" data-bind="client.location" onchange="onLocationChange()"><option value="">Select location…</option><option value="Internal">Internal</option><option value="External">External</option><option value="Both">Both</option></select><div id="locationNote" class="info-box" style="font-size:11px;margin-top:6px;">Required. External and Both jobs are weather dependent.</div></div>
+    <div class="field"><label>Job Area <span style="color:var(--red);">*</span></label><div class="radio-group" id="jobAreaPills"></div><input type="text" id="jobAreaInput" data-bind="client.area" placeholder="Tap one above, or type it" oninput="onJobAreaInput(this)" style="margin-top:8px;"><div class="info-box" style="font-size:11px;margin-top:6px;">Needed to save. Tap more than one if the job covers a few areas. Also names the PDF.</div></div>
     <div class="field"><label>Job Type</label><div class="radio-group"><div class="radio-pill jobtype-pill selected" data-v="Domestic" onclick="setJobType('Domestic')">Domestic</div><div class="radio-pill jobtype-pill" data-v="Commercial" onclick="setJobType('Commercial')">Commercial</div></div><div class="text-muted" style="font-size:10px;margin-top:4px;">Domestic deposits follow the QBCC limits. Commercial uses your normal deposit.</div></div>
     <div class="field"><label>Business Entity</label><select id="entitySel" data-bind="client.entity"><option value="Company">Poxit Flooring Pty Ltd (company)</option><option value="Sole Trader">Poxit Flooring (sole trader)</option></select><div class="info-box" style="font-size:11px;margin-top:6px;">Sets the ABN and bank account on the quote and invoices. Quotes first saved before 15 Oct 2026 stay on the sole trader details.</div></div>
-    <div class="field"><label>Job Area</label><input type="text" data-bind="client.area" placeholder="e.g. Garage"><div class="info-box" style="font-size:11px;margin-top:6px;">Used in the saved PDF name. Leave blank to use the first zone name.</div></div>
     <div class="field"><label>Travel</label><div id="suburbNote" class="info-box" style="font-size:11px;margin-top:6px;">Pick a suburb to auto-apply travel.</div></div>
     <div class="field"><label>Business Name (optional)</label><input type="text" data-bind="client.businessName" placeholder="e.g. Smith Constructions Pty Ltd"></div>
     <div class="field"><label>ABN (optional)</label><input type="text" data-bind="client.abn" placeholder="e.g. 12 345 678 901"></div>
@@ -5073,6 +5073,7 @@ function applyCloseChoices() {
 }
 async function bookIt(opts) {
   opts = opts || {};
+  if (!jobDetailsReady()) return null;
   applyCloseChoices();
   if (!opts.skipSign) {
     if (qbccWarningNeeded() && !confirm(qbccText() + '\n\nOpen the signing screen anyway?')) return null;
@@ -5186,7 +5187,7 @@ async function submitSignature() {
     if (SIGN.mode === 'link') body.token = SIGN.token; else { body.key = S.saveKey; body.ref = S.client.ref; }
     if (SIGN.mode === 'onsite') {
       S.accepted = accepted; S.quoteStatus = 'Accepted';
-      await saveQuote('update');
+      await saveQuote('update', true);
     }
     const j = await postToSheet(body, 90000);
     if (SIGN.mode === 'onsite') {
@@ -5230,6 +5231,7 @@ function showSignThanks(j) {
 }
 // Dom's side: make a link the client opens to sign on their own phone
 async function makeSignLink() {
+  if (!jobDetailsReady()) return null;
   applyCloseChoices();
   calcAll();
   if (qbccWarningNeeded() && !confirm(qbccText() + '\n\nThe client will see this warning on the signing page. Make the link anyway?')) return null;
@@ -5406,6 +5408,44 @@ function onLocationChange() {
   const sel = document.getElementById('locationSel');
   if (sel) sel.style.borderColor = '';
 }
+// ===== JOB AREA: every saved quote has one (it names the PDF and the job in messages to the client) =====
+const JOB_AREAS = ['Garage','Driveway','Patio','Alfresco','Pool Surround','Balcony','Pathway','Porch','Workshop','Warehouse','Shop','Kitchen','Bathroom','Living Area'];
+function jobAreaList() {
+  return String((S.client && S.client.area) || '').split(/\s*(?:,|&|\+|\/|\band\b)\s*/i).map(function(x){ return x.trim(); }).filter(Boolean);
+}
+function joinJobAreas(list) { return list.length < 2 ? (list[0] || '') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]; }
+function pickJobArea(name) {
+  const list = jobAreaList();
+  const at = list.findIndex(function(x){ return x.toLowerCase() === name.toLowerCase(); });
+  if (at > -1) list.splice(at, 1); else list.push(name);
+  S.client.area = joinJobAreas(list);
+  renderJobArea();
+  calcAll();
+}
+function onJobAreaInput(el) { S.client.area = el.value; renderJobArea(el); }
+function renderJobArea(typingIn) {
+  const c = document.getElementById('jobAreaPills'), box = document.getElementById('jobAreaInput');
+  if (!c || !box) return;
+  const on = jobAreaList().map(function(x){ return x.toLowerCase(); });
+  c.innerHTML = JOB_AREAS.map(function(a){ return '<div class="radio-pill' + (on.indexOf(a.toLowerCase()) > -1 ? ' selected' : '') + '" onclick="pickJobArea(\'' + a + '\')">' + a + '</div>'; }).join('');
+  if (box !== typingIn) box.value = (S.client && S.client.area) || '';
+  if (on.length) box.style.borderColor = '';
+}
+// True when the quote can be saved. If not, says what is missing and opens the page with the box marked red.
+function jobDetailsReady() {
+  const noLoc = LOCATIONS.indexOf(S.client.location) < 0;
+  const noArea = !jobAreaList().length;
+  if (!noLoc && !noArea) return true;
+  alert('Pick a ' + (noLoc ? 'Location (Internal, External or Both)' : '') + (noLoc && noArea ? ' and a ' : '') +
+    (noArea ? 'Job Area (Garage, Driveway, Patio and so on)' : '') + ' on the Job Details page (Client tab, page 2) before saving.');
+  showTab('client'); showClientPage(2);
+  const sel = document.getElementById('locationSel'), box = document.getElementById('jobAreaInput');
+  if (noLoc && sel) sel.style.borderColor = 'var(--red)';
+  if (noArea && box) box.style.borderColor = 'var(--red)';
+  if (noLoc && sel) { try { sel.focus(); } catch(e) {} }
+  else { const c = document.getElementById('jobAreaPills'); try { c.scrollIntoView({ block:'center' }); } catch(e) {} }
+  return false;
+}
 // ===== DRIVE SAVING + SHEET POSTS (Apps Script doPost in PoxitInvoicing.gs) =====
 function postToSheet(obj, timeoutMs) {
   let timer = null, ctl = null;
@@ -5568,11 +5608,11 @@ function setSaveButtonsBusy(busy) {
     else { b.disabled = false; if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; } }
   });
 }
-async function saveQuote(mode) {
+async function saveQuote(mode, justSigned) {
   if (SAVE_BUSY) return; // already saving: ignore the extra tap
   SAVE_BUSY = true;
   setSaveButtonsBusy(true);
-  try { await saveQuoteInner(mode); }
+  try { await saveQuoteInner(mode, justSigned); }
   finally { SAVE_BUSY = false; setSaveButtonsBusy(false); refreshSaveButtons(); }
 }
 // One request does the whole save on the sheet's side: it writes over the quote's own row, hands
@@ -5616,7 +5656,7 @@ function saveQuoteLocally(key, payload, row, isUpdate, sigNow) {
   LAST_SAVED_SIG = sigNow;
   alert(isUpdate ? '♻️ Updated locally (offline mode)' : '✅ Saved locally (offline mode)');
 }
-async function saveQuoteInner(mode) {
+async function saveQuoteInner(mode, justSigned) {
   mode = mode || 'new';
   syncBoundInputs();
   let sameAsSaved = false;
@@ -5624,13 +5664,7 @@ async function saveQuoteInner(mode) {
     mode = 'update'; // nothing changed since the last save: save into the same quote
     sameAsSaved = true;
   }
-  if (LOCATIONS.indexOf(S.client.location) < 0) {
-    alert('Pick a Location (Internal, External or Both) on the Job Details page (Client tab, page 2) before saving.'); showTab('client'); showClientPage(2);
-    showTab('client');
-    const sel = document.getElementById('locationSel');
-    if (sel) { sel.style.borderColor = 'var(--red)'; try { sel.focus(); } catch(e) {} }
-    return;
-  }
+  if (!justSigned && !jobDetailsReady()) return;
   const isUpdate = (mode === 'update' && S.saveKey);
   const before = { key: S.saveKey, ref: S.client.ref, date: S.client.date, valid: S.client.valid };
   if (!isUpdate) { S.saveKey = 'PXT-' + Date.now(); S.client.ref = ''; }
@@ -5928,6 +5962,7 @@ function initDates() {
 }
 function renderEverything() {
   renderJobType();
+  renderJobArea();
   renderPriorityMode();
   populateSuburbs();
   refreshSaveButtons();

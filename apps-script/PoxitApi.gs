@@ -103,6 +103,7 @@ function PXA_createQuote_(b) {
     PXA_addAreas_(st, b.areas || []);
     PXA_applyExtras_(st, b);
     if (!(st.client.first + st.client.last).trim()) throw new Error('client.first / client.last (or client.name) is required.');
+    PXA_needArea_(st);
 
     var key = 'PXT-' + Date.now();
     var sh = PXI_ss_().getSheetByName(PXI.QUOTES_TAB);
@@ -229,6 +230,7 @@ function PXA_updateQuote_(b) {
     });
     PXA_applyExtras_(st, b);
     if (PXP.locations.indexOf(st.client.location) < 0) throw new Error('client.location must be Internal, External or Both.');
+    PXA_needArea_(st);
     PXA_stampDates_(st);
     var res = PXA_price_(st, q.measureShapes, q.key, b.showPrices);
     PXA_writeRow_(q.sheet, q.row, q.key, res, b.status);
@@ -294,6 +296,18 @@ function PXA_finishTier_(v) {
 }
 
 // Site and money bits shared by create and update
+// Every saved quote has a job area (Garage, Driveway, Patio): it names the PDF and the job in messages
+// to the client. Left out, it takes the name of the first named area on the quote.
+function PXA_needArea_(st) {
+  if (String(st.client.area || '').trim()) return;
+  var name = '';
+  Object.keys(PXP.zoneLists).some(function (t) {
+    return (st[PXP.zoneLists[t]] || []).some(function (z) { name = String((z && z.name) || '').trim(); return !!name; });
+  });
+  if (!name) throw new Error('client.area is required: the job area, such as Garage, Driveway or Patio.');
+  st.client.area = name;
+}
+
 function PXA_applyExtras_(st, b) {
   st.auto = st.auto || { days: false, travel: false, waste: false };
   if (b.travel) {

@@ -114,19 +114,19 @@ setTimeout(async ()=>{try{
  run("localStorage.setItem('poxit_quote_num','100'); S.client.first='Bob'; S.client.last='Jones';");
  w.fetch = () => Promise.reject(new Error('offline'));
  w.alert = () => {};
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  const ref1 = run('S.client.ref'), key1 = run('S.saveKey');
  ok(/^PXT-\d{4}-101$/.test(ref1),'Save New mints next number (got '+ref1+')');
  ok(!!key1,'save key assigned');
  ok(run("document.getElementById('btnUpdate').style.display")!=='none','Update appears after first save');
  // update must NOT burn a number or change key
- await run("if(!S.client.location)S.client.location='External'; saveQuote('update')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('update')");
  ok(run('S.client.ref')===ref1,'Update keeps same quote ref (got '+run('S.client.ref')+')');
  ok(run('S.saveKey')===key1,'Update keeps same save key');
  ok(run("localStorage.getItem('poxit_quote_num')")==='101','Update does not burn a quote number (got '+run("localStorage.getItem('poxit_quote_num')")+')');
  ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===1,'Update overwrites row, no duplicate (got '+run("JSON.parse(localStorage.getItem('poxit_saves')).length")+')');
  // Save New with nothing changed saves into the same quote (no duplicate)
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(run('S.client.ref')===ref1,'unchanged Save New keeps the same ref (got '+run('S.client.ref')+')');
  ok(run('S.saveKey')===key1,'unchanged Save New keeps the same save key');
  ok(run("JSON.parse(localStorage.getItem('poxit_saves')).length")===1,'unchanged Save New makes no duplicate');
@@ -140,7 +140,7 @@ setTimeout(async ()=>{try{
  // a changed quote for the same client is a genuinely new quote
  run("S.client.first='Bob'; S.client.last='Jones'; S.client.notes='second job';");
  w.confirm = () => false; // 'already have a quote at this total?' -> save as new anyway
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  w.confirm = () => true;
  ok(run('S.client.ref')!==ref1,'Save New for same client mints a different ref (got '+run('S.client.ref')+')');
  ok(run("localStorage.getItem('poxit_quote_num')")==='102','second Save New increments to 102');
@@ -222,7 +222,7 @@ setTimeout(async ()=>{try{
  };`);
  const saves = () => run("window.__sv.posts.filter(function(b){return b.action==='saveQuote';}).length");
  const rowsN = () => run("Object.keys(window.__sv.rows).length");
- const build = "S.client.first='Sal'; S.client.last='Saver'; S.client.location='Internal'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; S.epoxyZones[0].sys='Flake Internal'; calcAll();";
+ const build = "S.client.first='Sal'; S.client.last='Saver'; S.client.location='Internal'; S.client.area='Garage'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=40; S.epoxyZones[0].sys='Flake Internal'; calcAll();";
  run(build);
  await run("saveQuote('new')");
  const k1 = run('S.saveKey'), r1 = run('S.client.ref');
@@ -267,7 +267,7 @@ setTimeout(async ()=>{try{
  ok(rowsN()===4 && run('S.saveKey')===k1 && run('S.client.ref')===r1, 'the identical quote saved again from a reopened tool is not saved twice: lands on '+r1);
  ok(alerts.some(a => /already saved/.test(a) && a.indexOf(r1)>-1), 'and says so');
  // an older copy of the sheet script: falls back to the old save
- run("confirmReset(false); window.__sv.mode='old'; window.__sv.gets=[]; S.client.first='Old'; S.client.last='Script'; S.client.location='Internal'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=22; calcAll();");
+ run("confirmReset(false); window.__sv.mode='old'; window.__sv.gets=[]; S.client.first='Old'; S.client.last='Script'; S.client.location='Internal'; S.client.area='Garage'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=22; calcAll();");
  await run("saveQuote('new')");
  ok(run('S.client.ref')==='PXT-2026-077' && run("window.__sv.gets.filter(function(u){return u.indexOf('action=save')>=0;}).length")===1, 'older sheet script: the old save still works (ref '+run('S.client.ref')+')');
  const oldKey = run('S.saveKey');
@@ -284,13 +284,13 @@ setTimeout(async ()=>{try{
  w.confirm = (m) => { if (/Reset|Clear/i.test(m)) return true; confirms.push(m); return confirmAnswer; };
  w.alert = () => {};
  run("S.client.first='Bob'; S.client.last='Jones'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  const firstRef = run('S.client.ref');
  ok(confirms.length===0,'first save of a client raises no duplicate prompt');
  // same client, same total -> should prompt
  run("confirmReset(false); S.client.first='Bob'; S.client.last='Jones'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  confirms = []; confirmAnswer = false;
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(confirms.length===1,'same client + same total prompts duplicate (got '+confirms.length+')');
  ok(confirms[0].indexOf('Bob Jones')>-1,'prompt names the client');
  ok(run('S.client.ref')!==firstRef,'declining the prompt still saves as new quote');
@@ -298,24 +298,24 @@ setTimeout(async ()=>{try{
  // same client, different total -> silent
  run("confirmReset(false); S.client.first='Bob'; S.client.last='Jones'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=55; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  confirms = [];
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(confirms.length===0,'different total is a genuine variant, no prompt (got '+confirms.length+')');
  // accepting the prompt loads the existing quote instead of saving
  run("confirmReset(false); S.client.first='Bob'; S.client.last='Jones'; S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  confirms = []; confirmAnswer = true;
  const numBefore = run("localStorage.getItem('poxit_quote_num')");
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(run("localStorage.getItem('poxit_quote_num')")===numBefore,'accepting the prompt burns no quote number');
  ok(!!run('S.saveKey'),'accepting the prompt loads the existing quote as update target');
  ok(run("document.getElementById('btnUpdate').style.display")!=='none','Update button live after loading the duplicate');
  // unnamed quotes never trigger it
  run("confirmReset(false); S.services.epoxy=true; addZone('epoxy'); S.epoxyZones[0].area=100; S.epoxyZones[0].sys='Flake Internal'; calcAll();");
  confirms = []; confirmAnswer = false;
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(confirms.length===0,'unnamed quote never prompts');
  // update never prompts
  confirms = [];
- await run("if(!S.client.location)S.client.location='External'; saveQuote('update')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('update')");
  ok(confirms.length===0,'Update never raises a duplicate prompt');
  // service label
  run("confirmReset(false); S.services.epoxy=true; S.services.gs=true;");
@@ -593,13 +593,13 @@ setTimeout(async ()=>{try{
  // ===== quote date stamps on every save and update =====
  run("confirmReset(false); S.client.first='Date'; S.client.last='Test'; S.client.date='01/01/2020'; S.client.valid='31/01/2020'; window.__alo3=window.alert; window.alert=function(){}; window.confirm=function(){return false;};");
  var dTod=run("new Date().toLocaleDateString('en-AU')"); var dVal=run("(function(){var v=new Date(); v.setDate(v.getDate()+30); return v.toLocaleDateString('en-AU');})()");
- await run("if(!S.client.location)S.client.location='External'; saveQuote('new')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('new')");
  ok(run("S.client.date")===dTod,'new save sets quote date to today');
  ok(run("S.client.valid")===dVal,'new save rolls valid until to 30 days out');
  ok(run("document.querySelector('[data-bind=\"client.date\"]').value")===dTod,'date box shows the new date after saving');
  var refKept=run("S.client.ref");
  run("S.client.date='02/02/2021'; S.client.valid='04/03/2021';");
- await run("if(!S.client.location)S.client.location='External'; saveQuote('update')");
+ await run("if(!S.client.location)S.client.location='External'; if(!S.client.area)S.client.area='Garage'; saveQuote('update')");
  ok(run("S.client.date")===dTod && run("S.client.valid")===dVal,'update re-stamps date and valid until');
  ok(run("S.client.ref")===refKept,'update keeps the same quote number');
  run("window.__doc=''; openDoc=function(h){window.__doc=h;}; generatePDF();");
@@ -622,7 +622,7 @@ setTimeout(async ()=>{try{
  ok(run("S.client.location")==='','new quote starts with no location');
  ok(run("[].map.call(document.querySelectorAll('#locationSel option'),function(o){return o.value;}).join(',')")===',Internal,External,Both','Location dropdown offers Internal, External, Both');
  ok(!!run("document.querySelector('#tab-client #locationSel')"),'Location sits on the Client Details card');
- run("S.client.first='Loc'; S.client.last='Test'; S.services={epoxy:true}; calcAll(); window.__qn=localStorage.getItem('poxit_quote_num');");
+ run("S.client.first='Loc'; S.client.last='Test'; S.client.area='Patio'; S.services={epoxy:true}; calcAll(); window.__qn=localStorage.getItem('poxit_quote_num');");
  await run("saveQuote('new')");
  ok(run("window.__al6.length")===1 && run("window.__al6[0]").indexOf('Location')>=0,'Save New is blocked without a location');
  ok(run("S.saveKey")==='' && run("localStorage.getItem('poxit_quote_num')")===run("window.__qn"),'blocked save burns no quote number');
@@ -669,6 +669,38 @@ setTimeout(async ()=>{try{
  run("clearClient();");
  ok(run("S.client.location")==='' && run("document.getElementById('locationSel').value")==='','Clear Client wipes the location');
  run("window.confirm=function(){return true;}; window.fetch=window.__fo; window.alert=window.__alo6; confirmReset(false);");
+ // ===== Job area: every saved quote has one (25 Dec 2026) =====
+ run("closeDocOverlay(); window.confirm=function(){return true;}; confirmReset(false); window.__aloA=window.alert; window.__alA=[]; window.alert=function(m){window.__alA.push(String(m));}; window.__fbA=[]; window.__foA=window.fetch; window.fetch=function(u,o){ window.__fbA.push(String(u)+((o&&o.body)||'')); return Promise.reject(new Error('offline')); }; S.client.first='Area'; S.client.last='Test'; S.client.location='Internal'; S.services={epoxy:true}; S.epoxyZones=[Object.assign(zoneDefaults('epoxy'),{name:'Bay 1',area:20})]; calcAll(); showTab('save'); window.__qnA=localStorage.getItem('poxit_quote_num');");
+ ok(run("S.client.area")==='' && run("document.querySelectorAll('#jobAreaPills .radio-pill').length")===run("JOB_AREAS.length") && run("document.querySelectorAll('#jobAreaPills .selected').length")===0,'JOB AREA a new quote starts with none picked');
+ await run("saveQuote('new')");
+ ok(run("window.__alA.length")===1 && run("window.__alA[0]").indexOf('Job Area')>-1 && run("window.__alA[0]").indexOf('Location')<0,'JOB AREA Save is blocked without one and says so once');
+ ok(run("S.saveKey")==='' && run("window.__fbA.length")===0 && run("localStorage.getItem('poxit_quote_num')")===run("window.__qnA"),'JOB AREA blocked save sends nothing and burns no quote number');
+ ok(run("document.getElementById('clientPage2').style.display")==='' && run("document.getElementById('clientPage1').style.display")==='none' && run("document.getElementById('jobAreaInput').style.borderColor").indexOf('red')>-1,'JOB AREA opens the Job Details page with the box marked red');
+ run("[].find.call(document.querySelectorAll('#jobAreaPills .radio-pill'),function(x){return x.textContent==='Garage';}).click();");
+ ok(run("S.client.area")==='Garage' && run("document.getElementById('jobAreaInput').value")==='Garage' && run("document.getElementById('jobAreaInput').style.borderColor")==='' && run("[].map.call(document.querySelectorAll('#jobAreaPills .selected'),function(x){return x.textContent;}).join()")==='Garage','JOB AREA one tap fills it in and clears the red');
+ run("pickJobArea('Patio');"); ok(run("S.client.area")==='Garage and Patio','JOB AREA two areas read as Garage and Patio');
+ run("pickJobArea('Pool Surround');"); ok(run("S.client.area")==='Garage, Patio and Pool Surround','JOB AREA three areas read naturally');
+ run("pickJobArea('Patio');"); ok(run("S.client.area")==='Garage and Pool Surround' && run("docFileName('Quote','PXT-2026-300')").indexOf(' - Garage and Pool Surround - ')>-1,'JOB AREA a second tap takes one off, and it names the PDF');
+ run("var jb=document.getElementById('jobAreaInput'); jb.value='alfresco'; jb.dispatchEvent(new Event('input',{bubbles:true}));");
+ ok(run("S.client.area")==='alfresco' && run("[].map.call(document.querySelectorAll('#jobAreaPills .selected'),function(x){return x.textContent;}).join()")==='Alfresco' && run("document.getElementById('jobAreaInput').value")==='alfresco','JOB AREA typing works too and lights up the match');
+ run("jb.value='Dog kennels'; jb.dispatchEvent(new Event('input',{bubbles:true}));");
+ ok(run("S.client.area")==='Dog kennels' && run("document.querySelectorAll('#jobAreaPills .selected').length")===0,'JOB AREA anything not on the list can be typed');
+ await run("saveQuote('new')");
+ ok(run("S.saveKey")!=='' && run("window.__fbA.join(' ')").indexOf('Dog kennels')>-1,'JOB AREA saves once it is in, and it goes with the quote');
+ run("var oA=JSON.parse(JSON.stringify({state:S})); oA.state.client.area=''; confirmReset(false); restoreQuote(oA); window.__alA=[]; window.__fbA=[];");
+ await run("saveQuote('update')");
+ ok(run("window.__alA.length")===1 && run("window.__alA[0]").indexOf('Job Area')>-1 && run("window.__fbA.length")===0,'JOB AREA an older quote with none asks for it on Update');
+ run("window.__alA=[]; window.__fbA=[]; window.__sigA=0; window.__oss=openSignScreen; openSignScreen=function(){ window.__sigA++; };");
+ ok((await run("bookIt()"))===null && (await run("bookIt({skipSign:true})"))===null && (await run("makeSignLink()"))===null && run("window.__sigA")===0 && run("window.__fbA.length")===0 && !run("S.accepted"),'JOB AREA signing, booking and the signing link ask for it before anything else happens');
+ run("openSignScreen=window.__oss; window.__fbA=[]; window.__alA=[];");
+ await run("saveQuote('update', true)");
+ ok(run("window.__fbA.length")>0 && run("window.__alA.join(' ')").indexOf('Job Area')<0,'JOB AREA a signature that has just been given is never held up');
+ run("S.client.location=''; S.client.area='  '; window.__alA=[];");
+ await run("saveQuote('update')");
+ ok(run("window.__alA.length")===1 && /Location .* and a Job Area/.test(run("window.__alA[0]")),'JOB AREA with the location missing as well, one message covers both');
+ run("S.client.location='Internal'; S.client.area='Garage'; renderJobArea(); confirmReset(true);");
+ ok(run("S.client.area")==='' && run("document.querySelectorAll('#jobAreaPills .selected').length")===0 && run("document.getElementById('jobAreaInput').value")==='','JOB AREA Clear Job wipes it for the next job');
+ run("window.fetch=window.__foA; window.alert=window.__aloA; confirmReset(false);");
  // ===== Entity, sheet snapshot, Drive saving, shared invoice numbers =====
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  run("closeDocOverlay(); window.confirm=function(){return true;}; confirmReset(false); window.__alo7=window.alert; window.alert=function(){}; window.__fo7=window.fetch;");
@@ -711,7 +743,7 @@ setTimeout(async ()=>{try{
  ok(snap.lines.some(function(l){return l.category==='Extra skirting & trims' && l.amount===250;}),'custom items included, with & decoded');
  run("S.custom.items=[];");
  // save sends quote meta
- run("S.client.location='External'; window.__posts=[];");
+ run("S.client.location='External'; S.client.area='Garage'; window.__posts=[];");
  await run("saveQuote('new')"); await sleep(50);
  var qm=run("JSON.stringify(window.__posts.filter(function(p){return p.action==='quoteMeta';}))"); qm=JSON.parse(qm);
  ok(qm.length===1 && qm[0].key===run("S.saveKey") && qm[0].entity==='Company' && qm[0].location==='External' && Math.abs(qm[0].snapshot.incGst-run("calcAll()")*1.1)<0.01,'saving sends key, entity, location and totals to the sheet');
@@ -1067,7 +1099,7 @@ setTimeout(async ()=>{try{
  ok(Math.abs(total()-(45*90+20*35+10*2*3*2))<0.001,'LEGACY older quote reprices travel at the current rate (old seal tier, own travel, no waste) got '+total());
  ok(JSON.parse(sec('epoxy-0')).desc.indexOf('finish')<0,'LEGACY older zones without a finish print as before');
  // Central quote numbers
- run("confirmReset(false); S.client.first='Ref'; S.client.last='Test'; S.client.location='Internal'; window.__fo17=window.fetch; window.__p17=[]; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); window.__p17.push(b); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:212,ref:'PXT-2026-212'}));}}); return Promise.resolve({text:function(){return Promise.resolve('{\"status\":\"ok\"}');}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[]});}}); };");
+ run("confirmReset(false); S.client.first='Ref'; S.client.last='Test'; S.client.location='Internal'; S.client.area='Garage'; window.__fo17=window.fetch; window.__p17=[]; window.fetch=function(u,o){ if(o&&o.method==='POST'){ var b=JSON.parse(o.body); window.__p17.push(b); if(b.action==='nextQuoteRef') return Promise.resolve({text:function(){return Promise.resolve(JSON.stringify({status:'ok',number:212,ref:'PXT-2026-212'}));}}); return Promise.resolve({text:function(){return Promise.resolve('{\"status\":\"ok\"}');}}); } return Promise.resolve({json:function(){return Promise.resolve({status:'saved',quotes:[]});}}); };");
  await run("saveQuote('new')");
  ok(run("S.client.ref")==='PXT-2026-212' && run("localStorage.getItem('poxit_quote_num')")==='212','REFS quote number comes from the shared sheet counter');
  run("window.fetch=function(){return Promise.reject('offline');}; S.saveKey='';");
@@ -1075,7 +1107,7 @@ setTimeout(async ()=>{try{
  ok(run("S.client.ref")==='PXT-'+new Date().getFullYear()+'-213','REFS offline falls back to the device counter (213)');
  run("window.fetch=window.__fo17;");
  ok(run("document.getElementById('saveStatus').innerHTML").indexOf('PXT-')>-1,'SAVE step shows the saved ref');
- ok(run("driveQuoteName()")==='PXT-'+new Date().getFullYear()+'-213 - Ref Test.pdf','DRIVE name "PXT-ref - Client - Address.pdf"');
+ ok(run("driveQuoteName()")==='PXT-'+new Date().getFullYear()+'-213 - Ref Test - Garage.pdf','DRIVE name "PXT-ref - Client - Job Area - Address.pdf"');
  run("confirmReset(false);");
  function r2(n){return Math.round(n*100)/100;} function fmtW(n){return '$'+n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
  // ===================== 18 NOV: PRICING, OFFERS, DEPOSITS, INVOICES =====================
@@ -1110,7 +1142,7 @@ setTimeout(async ()=>{try{
  run("S.ramps[0].rise=150; S.ramps[0].width=1.85; S.ramps[0].runM=0; calcAll();"); ok(Math.abs(JSON.parse(sec('ramping')).subtotal-(50*28+(1.8*1.85*75-50)*14))<0.01,'RAMP big pour: $28/L first 50L, $14/L after');
  run("S.ramps=[]; calcAll();");
  // 2-5. offers on a dummy quote: epoxy 45m² + patio seal 30m²
- run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");
+ run("S.client.first='Offer'; S.client.last='Test'; S.client.location='Internal'; S.client.area='Garage'; S.services.epoxy=true; S.services.seal=true; addZone('epoxy'); S.epoxyZones[0].name='Garage'; S.epoxyZones[0].area=45; addZone('seal'); S.sealZones[0].name='Patio'; S.sealZones[0].type='Same-Day Sealer'; S.sealZones[0].area=30; calcAll();");
  ok(Math.abs(total()-4650)<0.001,'OFFERS base job $4,650 ex GST');
  run("setOffer('warranty','extended')"); ok(Math.abs(total()-4650*1.1)<0.001 && /^10 year workmanship warranty/.test(run("warrantyText()")),'WARRANTY 10 year upgrade adds 10% of the job ex GST');
  run("generatePDF()"); var w5=run("window.__doc"); ok(w5.indexOf('includes a <strong>5 year workmanship warranty</strong>, included in the price.')>-1 && w5.indexOf('Extend to 10 year workmanship warranty')>-1,'WARRANTY quote says 5 years included and offers the 10 year upgrade');
@@ -1477,7 +1509,7 @@ setTimeout(async ()=>{try{
  run("setJobType('Commercial'); calcAll();"); ok(!run("qbccWarningNeeded()"),'QBCC warning only on domestic jobs'); run("setJobType('Domestic'); calcAll();");
  ok(run("priceTableSpec().some(function(g){return g.rows.some(function(r){return r.path.join()==='qbcc,licensed';});})"),'QBCC setting in the Price Table');
  // sign on site
- run("window.__sp=[]; postToSheet=function(b){ window.__sp.push(b); if(b.action==='signSubmit') return Promise.resolve({status:'ok',contractLink:'https://drive.google.com/file/d/C1/view'}); if(b.action==='nextInvoice') return Promise.resolve({status:'ok',number:95,ref:'INV-2026-095'}); return Promise.resolve({status:'ok',invoices:[]}); }; window.__sq=saveQuote; saveQuote=function(){ return Promise.resolve(true); }; window.__rpb=renderPdfBlob; renderPdfBlob=function(h){ window.__signedHtml=h; return Promise.resolve(new Blob(['%PDF'],{type:'application/pdf'})); }; S.saveKey='K600'; HTMLCanvasElement.prototype.toDataURL=function(){return 'data:image/png;base64,iVBORw0KGgo=';};");
+ run("if(!S.client.area)S.client.area='Garage'; window.__sp=[]; postToSheet=function(b){ window.__sp.push(b); if(b.action==='signSubmit') return Promise.resolve({status:'ok',contractLink:'https://drive.google.com/file/d/C1/view'}); if(b.action==='nextInvoice') return Promise.resolve({status:'ok',number:95,ref:'INV-2026-095'}); return Promise.resolve({status:'ok',invoices:[]}); }; window.__sq=saveQuote; saveQuote=function(){ return Promise.resolve(true); }; window.__rpb=renderPdfBlob; renderPdfBlob=function(h){ window.__signedHtml=h; return Promise.resolve(new Blob(['%PDF'],{type:'application/pdf'})); }; S.saveKey='K600'; HTMLCanvasElement.prototype.toDataURL=function(){return 'data:image/png;base64,iVBORw0KGgo=';};");
  ok(await run("bookIt()")==='signing' && run("document.getElementById('signScreen').style.display")==='block','SIGN Book it on the Close screen opens the signing screen');
  var ssh=run("document.getElementById('signScreen').innerHTML");
  ok(ssh.indexOf('Accept quote and sign')>-1 && ssh.indexOf('id="signQbcc"')>-1 && ssh.indexOf('within 5 business days after you sign')>-1,'SIGN screen shows the QBCC warning and the domestic cooling off notice');
