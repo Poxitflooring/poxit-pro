@@ -582,6 +582,68 @@ const sameLines = (a, b) => is(JSON.stringify(a), JSON.stringify(b), 'lines');
     await check('Update when it no longer fits says so, and the saved copy is not deleted or changed', () => all(has(p.said.join(), 'Not saved'), hasnt(s.asked.join(), 'delete'), is(JSON.stringify(s.row(a.key)), was), is(p.run('S.saveKey'), a.key)));
   });
 
+  // =====================================================================================================
+  section('9. Every service, at random: accepted ones stay and the rest follow');
+  await part(async () => {
+    // Three copies of the pricing: as it is, and with every rate in the code moved up or down, the way an across the board change is made.
+    // Not only the rates in the Price Table: some, like the care plan refresh, are only in the code.
+    const src = read('apps-script/PoxitPricing.gs'), at = 'const PRICE_DEFAULTS = ';
+    const load = by => {
+      const move = '(function move(o) { Object.keys(o).forEach(function(k) { if (/max|years|days|hours|tier|visits|months|limit|licensed|free|over|kitM2|flood/i.test(k)) return; if (typeof o[k] === "number") o[k] = Math.round(o[k] * ' + by + ' * 100) / 100; else if (o[k] && typeof o[k] === "object") move(o[k]); }); })(PRICE);\n';
+      const ctx = vm.createContext({ Utilities: {} }); vm.runInContext(by === 1 ? src : src.replace(at, move + at), ctx); return vm.runInContext('PXP', ctx);
+    };
+    const P = load(1), UP = load(1.17), DOWN = load(0.83), copy = x => JSON.parse(JSON.stringify(x)), types = Object.keys(P.zoneLists);
+    let seed = 20261225; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, some = p => rnd() < p, num = (a, b) => r2(a + rnd() * (b - a)), one = list => list[Math.floor(rnd() * list.length)];
+    const zone = t => {
+      const z = P.zoneDefaults(t); z.name = one(['Garage', 'Patio', 'Shop floor', '']);
+      if ('area' in z) z.area = num(4, 140);
+      if (t === 'comm') { z.floor = num(5, 90); z.wall = num(0, 40); z.joints = num(0, 20); }
+      if (t === 'epoxy') { z.sys = one(['Flake Internal', 'Flake External', 'Quartz Internal', 'Metallic Internal', 'Solid Colour — Full System']); z.tier = one(['classic', 'gold', 'platinum', 'blackLabel']); z.addons.nonslip = some(0.3); }
+      return z;
+    };
+    const job = i => {
+      const st = P.freshState(), add = t => { const l = P.zoneLists[t]; (st[l] = st[l] || []).push(zone(t)); st.services[t] = true; };
+      add(types[i % types.length]); while (some(0.4)) add(one(types));
+      Object.assign(st.client, SAM, { suburb: one(['Palm Beach', 'Upper Coomera', 'Bundall', 'Kingscliff']), jobType: one(['Domestic', 'Commercial']), date: '01/12/2026', valid: '31/12/2026', ref: 'PXT-2026-900' });
+      if (some(0.3)) st.cracks = [{ lm: num(1, 30), qty: 1 }];
+      if (some(0.2)) st.joints = [{ name: '', lm: num(2, 30), routed: some(0.5) }];
+      if (some(0.2)) st.softCuts = [{ name: '', lm: num(2, 40) }];
+      if (some(0.2)) st.siliconeJoints = [{ name: '', lm: num(2, 40) }];
+      if (some(0.2)) st.polyJoints = [{ name: '', lm: num(2, 40) }];
+      if (some(0.15)) st.coreHoles = [{ name: '', size: 'Up to 75mm', qty: 2, pvc: true, silicone: false }];
+      if (some(0.15)) st.ramps = [{ name: '', rise: 40, width: 2, ratio: 12, material: one(['epoxysand', 'rapidset']) }];
+      if (some(0.15)) st.cancerPatches = [{ name: '', lengthMm: 600, widthMm: 400, qty: 2 }];
+      if (some(0.2)) st.spalling = { small: 5, med: 2, large: 1, area: 0 };
+      if (some(0.15)) { st.spallingCem = { small: 4, med: 1, large: 0 }; st.spallingOpt = { alternatives: true, include: one(['epoxy', 'cem']) }; }
+      if (some(0.15)) st.demo.vinyl = num(5, 60);
+      if (some(0.15)) st.skim.area = num(5, 60);
+      if (some(0.1)) st.lmLines = [{ type: 'safety', name: '', qty: 30 }];
+      if (some(0.1)) st.fitout = { trades: true, on: true, hours: 2 };
+      if (some(0.3)) st.custom.items = [{ desc: 'Extra bits', note: '', qty: 1, unit: '', rate: null, price: num(20, 900) }];
+      if (some(0.3)) { st.custom.adjustType = one(['discount_pct', 'discount_flat', 'markup_pct']); st.custom.adjustAmount = num(1, 20); }
+      if (some(0.4)) Object.assign(st.offers, { priority: some(0.5), bookNow: some(0.5), promo: some(0.3), bundle: some(0.3), afterHours: one(['none', 'evening', 'night']) });
+      return st;
+    };
+    const seen = {}, N = types.length * 24; let stay = '', bills = '', follow = '', done = 0;
+    for (let i = 0; i < N; i++) {
+      const t = types[i % types.length], was = P.run({ state: job(i), prices: {}, saveKey: 'K', withHtml: false });
+      if (!(was.totals.incGst > 0)) continue;
+      seen[t] = (seen[t] || 0) + 1; done++;
+      const hold = { on: '01/12/2026', by: 'status', why: 'Marked Accepted', total: { ex: was.totals.exGst, inc: was.totals.incGst }, snapshot: copy(was.snapshot) };
+      const all$ = x => x.totals.incGst + ' ' + x.totals.exGst + ' ' + x.snapshot.lines.map(l => l.amount).join(' ');
+      const up = UP.run({ state: copy(was.state), prices: {}, saveKey: 'K', accepted: true, hold: hold, withHtml: false }), down = DOWN.run({ state: copy(up.state), prices: {}, saveKey: 'K', accepted: true, withHtml: false });
+      if (!stay && (all$(up) !== all$(was) || all$(down) !== all$(was))) stay = t + ' job ' + i + ': ' + all$(was) + ' became ' + all$(up) + ' then ' + all$(down);
+      const inv = DOWN.invoice({ state: copy(up.state), prices: {}, saveKey: 'K', accepted: true, stage: 'final', invNo: 'INV-2026-902', date: '2026-12-10T00:00:00Z', completion: '20/12/2026', ledger: [{ invNo: 'INV-2026-901', type: 'Deposit', date: '02/12/2026', amount: 10, paid: true }] });
+      if (!bills && (Math.abs(inv.totalInc - was.totals.incGst) > 0.005 || Math.abs(inv.balanceBefore - r2(was.totals.incGst - 10)) > 0.005)) bills = t + ' job ' + i + ': invoiced at ' + inv.totalInc + ' with ' + inv.balanceBefore + ' to pay, wanted ' + was.totals.incGst;
+      const open = copy(up.state); delete open.acceptedPrice;
+      const free = UP.run({ state: copy(up.state), prices: {}, saveKey: 'K', accepted: false, withHtml: false }), now = UP.run({ state: open, prices: {}, saveKey: 'K', withHtml: false });
+      if (!follow && (all$(free) !== all$(now) || Math.abs(free.totals.incGst - was.totals.incGst) < 0.005)) follow = t + ' job ' + i + ': ' + all$(free) + ', today is ' + all$(now) + ', it was ' + all$(was);
+    }
+    await check(done + ' made up jobs over all ' + types.length + ' services, every rate moved up and then down: accepted ones keep every line and total', () => stay || all(is(done > N * 0.9, true, 'priced ' + done), is(types.filter(t => !seen[t]).join(), '', 'services never tried')));
+    await check('the final invoice on each of them is the accepted total less what was paid', () => bills || true);
+    await check('the same jobs not accepted: every one of them follows the new prices', () => follow || true);
+  });
+
   console.log('\n' + Object.keys(tally).map(t => (tally[t][1] ? tally[t][1] + ' FAILED of ' + (tally[t][0] + tally[t][1]) : tally[t][0] + ' passed') + '  ' + t).join('\n'));
   console.log('\n' + passes + ' passed, ' + fails + ' failed');
   process.exit(fails ? 1 : 0);
