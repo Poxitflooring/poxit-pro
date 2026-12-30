@@ -26,6 +26,9 @@
  *  - Appointment reminder: the day before the start, any day of the week, held until 4pm.
  *  - Calendar: a Booked row whose dates are only in the CRM gets its job event made in the calendar.
  *  - Christmas Day: nothing is drafted.
+ *  - Refer a friend offer: homeowners only, once per job, 10am on day two (11am on a one day job). Only once
+ *    the contract is signed, and never after the final invoice is raised, because the $100 per friend comes
+ *    off that invoice. It is not on the quote (Dom, 30 Dec 2026). Script Property CRM_REFERRAL = off stops it.
  *  - Aftercare: on the last job day, thanks plus curing basics and that the final invoice is coming.
  *  - Site visit confirmation: up to 3 days before a calendar event with the client's name and
  *    "site visit", "measure", "quote visit" or "inspection" in the title (Lead or Quoted rows).
@@ -61,6 +64,8 @@ var PXD = {
   CARE_MONTHS: 10,
   CHECKIN_MONTHS: [3, 6, 9, 12, 15, 18, 21, 24],
   REMIND_AT: '16:00',
+  REFERRAL_PER: 100,
+  REFERRAL_MAX: 300,
   CALENDAR_AHEAD: 370,
   REPEAT_DAYS: 7,
   INVOICE_TERMS: 7,
@@ -137,6 +142,7 @@ function PXD_settings_(props) {
     followSteps: (function () { var a = String(props.getProperty('CRM_FOLLOW_STEPS') || '').split(',').map(Number).filter(function (x) { return x > 0; }); return a.length ? a : null; })(),
     needProof: String(props.getProperty('CRM_FOLLOW_PROOF') || 'on').toLowerCase() !== 'off',
     newCopy: String(props.getProperty('CRM_NEW_COPY') || 'off').toLowerCase() === 'on',
+    referral: String(props.getProperty('CRM_REFERRAL') || 'on').toLowerCase() !== 'off',
     news: String(props.getProperty('CRM_NEWS') || '').trim(),
     calendarWrite: String(props.getProperty('CRM_CALENDAR_WRITE') || 'on').toLowerCase() !== 'off',
     calendar: props.getProperty('CRM_CALENDAR') || PXD.CALENDAR
@@ -286,6 +292,21 @@ function PXD_plan_(input) {
           drafts.push(PXD_draft_(base, 'Contract and deposit', PXD_gateText_(base, dates.start, needContract, needDeposit, dep),
             'Starts ' + PXD_nice_(dates.start) + ' with no ' + [needContract ? 'signed contract' : '', needDeposit ? 'deposit ticked Paid' : ''].filter(Boolean).join(' and no ') + '. ' + gtag));
         }
+      }
+    }
+
+    /* ---- refer a friend offer, mid job: after they have signed, before the final invoice */
+    if (s.referral !== false && PXD_bookedLike_(stage) && dates.start && dates.end && PXC_checkbox_(p, 'Contract signed')
+        && !/[()]/.test(title) && !PXD.BUSINESS_WORDS.test(title)) {
+      var oneDay = dates.end === dates.start, offerDay = oneDay ? dates.start : PXD_addDays_(dates.start, 1);
+      var finalRaised = invs.some(function (v) { return /final|full payment/i.test(v.type); });
+      var ftagR = '[auto referral ' + PXD_shortId_(p.id) + ']';
+      if (today >= offerDay && today <= dates.end && !finalRaised && canDraft(ftagR, 0)) {
+        // Type Other: never approved by the script, always waits for Dom
+        var rd = PXD_viaEmail_(base, PXD_draft_(base, 'Other', PXD_referralText_(base),
+          'Refer a friend offer, ' + (oneDay ? 'one day job, so today' : 'mid job') + '. Contract is signed and the final invoice is not raised yet. Take $' + PXD.REFERRAL_PER + ' off the final for each friend who books, up to $' + PXD.REFERRAL_MAX + '. ' + ftagR), 'Money off your final invoice');
+        rd.sendAt = today + 'T' + (oneDay ? '11:00' : '10:00') + ':00+10:00';
+        drafts.push(rd);
       }
     }
 
@@ -548,6 +569,13 @@ function PXD_gateText_(b, start, needContract, needDeposit, dep) {
     t += 'The deposit' + (dep ? ' of ' + PXD_money_(dep.due) : '') + ' is still showing as unpaid. The payment details are on the invoice.';
   }
   return PXD_clean_(t + ' Thanks, Dom');
+}
+
+/** Mid job refer a friend offer. The saving comes off the final invoice, so it says so. */
+function PXD_referralText_(b) {
+  return PXD_clean_('Hey' + (b.first ? ' ' + b.first : '') + ', your floor\'s coming along really well! Before I send your final invoice, here\'s an easy way to bring it down. ' +
+    'For every friend who books a job with us before then, I\'ll take $' + PXD.REFERRAL_PER + ' off your final invoice, up to $' + PXD.REFERRAL_MAX + '. ' +
+    'Who do you know that\'s been talking about getting a garage, patio or driveway done? Just give them my number and get them to mention your name. Cheers, Dom');
 }
 
 function PXD_reviewText_(b, p) {

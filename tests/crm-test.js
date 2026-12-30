@@ -402,6 +402,29 @@ function planFor(w, today, settings) {
   const after = planFor(appt, '2026-12-24').drafts.find(d => d.client === 'Tess Booked' && d.type === 'Aftercare');
   ok(!!after && /thanks for having us out\. Your flake floor is all done/.test(after.text) && /24 hours/.test(after.text) && /72 hours before any heavy furniture, and 4 days before any cars/.test(after.text) && /full strength after 7 days/.test(after.text) && /final invoice is on its way/.test(after.text), 'aftercare: last job day thanks, care basics and invoice note');
   ok(!planFor(appt, '2026-12-23').drafts.some(d => d.client === 'Tess Booked' && d.type === 'Aftercare'), 'aftercare: not before the last day');
+
+  // Refer a friend: mid job, signed homeowners only, never once the final invoice is raised
+  const refRows = [
+    { name: 'Fay Fourday', stage: 'In progress', keys: 'PXT-1796000020001', phone: '0400 300 101', job: ['2026-12-14', '2026-12-17'], contract: true, deposit: true },
+    { name: 'Olly Oneday', stage: 'Booked', keys: 'PXT-1796000020002', phone: '0400 300 102', job: ['2026-12-15'], contract: true, deposit: true },
+    { name: 'Uma Unsigned', stage: 'Booked', keys: 'PXT-1796000020003', phone: '0400 300 103', job: ['2026-12-14', '2026-12-17'], deposit: true },
+    { name: 'Shiny Detailing', stage: 'In progress', keys: 'PXT-1796000020004', phone: '0400 300 104', job: ['2026-12-14', '2026-12-17'], contract: true, deposit: true },
+    { name: 'Dee Nocontact', stage: 'In progress', keys: 'PXT-1796000020005', phone: '0400 300 105', job: ['2026-12-14', '2026-12-17'], contract: true, dnc: true },
+    { name: 'Quinn Quoted', stage: 'Quoted', keys: 'PXT-1796000020006', phone: '0400 300 106', job: ['2026-12-14', '2026-12-17'], contract: true }
+  ];
+  const refW = dailyWorld(refRows, []);
+  const refs = (day) => planFor(refW, day).drafts.filter(d => /auto referral/.test(d.why));
+  ok(refs('2026-12-14').length === 0, 'referral: nothing on day one of a longer job');
+  const r15 = refs('2026-12-15');
+  ok(r15.map(d => d.client).sort().join() === 'Fay Fourday,Olly Oneday', 'referral: day two, and the day itself on a one day job. Not unsigned, business, Do not contact or Quoted (' + r15.map(d => d.client).join() + ')');
+  const fay = r15.find(d => d.client === 'Fay Fourday');
+  ok(fay && /\$100 off your final invoice, up to \$300/.test(fay.text) && /^Hey Fay, /.test(fay.text) && !/[\u2012-\u2015-]/.test(fay.text), 'referral: $100 a friend off the final, up to $300, no dashes');
+  ok(fay && fay.type === 'Other' && fay.sendAt === '2026-12-15T10:00:00+10:00', 'referral: type Other so it always waits for Dom, timed 10am');
+  ok(refs('2026-12-18').length === 0, 'referral: never after the last day');
+  const refF = dailyWorld(refRows.slice(0, 1), [inv('INV-2026-590', 'PXT-1796000020001', 'Final', '15/12/2026', 4400, 4000, false)]);
+  ok(!planFor(refF, '2026-12-15').drafts.some(d => /auto referral/.test(d.why)), 'referral: not once the final invoice is raised');
+  refW.run('PXD_writeDraft_')({ ss: null, token: 't', props: null }, fay, '2026-12-15');
+  ok(!refs('2026-12-16').some(d => d.client === 'Fay Fourday'), 'referral: once per job');
   const n17 = planFor(appt, '2026-12-17');
   ok(a1.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request' && /Homeowner, so asked by default/.test(d.why)) && !n17.drafts.some(d => d.client === 'Paid Pete' && d.type === 'Review request'), 'review: a homeowner is asked by default, up to 7 days after the job, and only once');
   ok(!planFor(appt, '2026-12-16').notes.some(n => /Paid Pete: job finished/.test(n)), 'review note: not before 3 days');
