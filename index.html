@@ -4271,7 +4271,8 @@ function workContractHTML(money, c, sig) {
 //  OFFERS, UPGRADES, DEPOSITS, VARIATIONS AND PAYMENTS
 //  Pure money logic first (the sheet API uses the same code), screen bits after.
 // ===================================================================
-// Commercial jobs show after hours as an option and no referral line; residential the other way round
+// Commercial jobs show after hours as an option. The refer a friend offer is never on a quote (Dom, 30 Dec 2026):
+// it goes by text on day two of the job, once the client has signed, and comes off their final invoice
 function isCommercialJob() { try { return !!(S && S.client && S.client.jobType === 'Commercial'); } catch (e) { return false; } }
 function freshOffers() {
   const com = isCommercialJob();
@@ -5011,7 +5012,6 @@ function upgradesDocHTML(m) {
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Ways to save</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
     row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(acceptedExtra('bookNow') ? Math.round(taken('bookNow', 0) * -1.1) : bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
-    (o.referral !== false ? row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') : '') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
     (S.accepted && S.accepted.date ? '<p style="font-size:11.5px;color:#333;"><strong>Accepted ' + S.accepted.date + '</strong> (' + (S.accepted.how || 'in person') + '). Warranty: ' + (S.accepted.warranty || warrantyText()) + '.</p>' : '');
@@ -5280,7 +5280,6 @@ function renderOffers() {
       ((o.afterHours || 'none') === 'none' ? '<div class="field" style="margin-top:6px;"><label>Show after hours as an optional extra on the quote</label><select onchange="setOffer(\'ahOption\',this.value)">' +
         [['none','No'],['evening','Evening (5pm to midnight)'],['weekend','Weekend'],['night','Overnight (midnight to 6am)']].map(function(x){ return '<option value="' + x[0] + '"' + ((o.ahOption || 'none') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' : '') +
       '</div>' +
-    '<div class="pt-group"><h4>Referral</h4>' + tick('referral', 'Show refer a friend on the quote', '') + '</div>' +
     '<div class="pt-group"><h4>Discounts &amp; credits (max ' + P.maxOffers + ' per job)</h4>' +
       (offerLimitText() ? '<div class="info-box" style="font-size:11px;">' + offerLimitText() + '</div>' : '') +
       tick('bundle', 'Bundle discount: ' + P.bundlePct + '% off every area after the first', bundleSave > 0 ? '-' + fmt(bundleSave) : '$0', !canAddDiscount('bundle')) +

@@ -1155,7 +1155,9 @@ setTimeout(async ()=>{try{
  run("savePriceTable({'offers|warrantyStdYears':1}); generatePDF();"); var wd=run("window.__doc");
  ok((wd.match(/Workmanship warranty: 10 years/g)||[]).length===1,'WARRANTY printed on the coating system only, not the sealer');
  ok(wd.indexOf('Extend to 10 year workmanship warranty')>-1 && wd.indexOf('with the 10 year warranty included on our top plan')>-1,'WARRANTY both choices on the quote');
- ok(wd.indexOf('Optional upgrades')>-1 && wd.indexOf('Priority Booking:')>-1 && wd.indexOf('Poxit Care Plan:')>-1 && wd.indexOf('Ways to save')>-1 && wd.indexOf('Book today: accept this quote on the quote date')>-1 && wd.indexOf('Refer a friend: $100 off your job for every friend you refer who books with us, up to $300')>-1,'OFFERS every quote shows priority, warranty, Care Plan, book today and referral');
+ ok(wd.indexOf('Optional upgrades')>-1 && wd.indexOf('Priority Booking:')>-1 && wd.indexOf('Poxit Care Plan:')>-1 && wd.indexOf('Ways to save')>-1 && wd.indexOf('Book today: accept this quote on the quote date')>-1 && !/refer a friend|friend you refer/i.test(wd),'OFFERS every quote shows priority, warranty, Care Plan and book today, and never a refer a friend line');
+ run("offersState().referral=true; generatePDF();"); ok(!/refer a friend|friend you refer/i.test(run("window.__doc")),'OFFERS an old quote saved with the referral line on prints without it');
+ run("renderOffers();"); ok(!/refer a friend/i.test(Array.from(w.document.body.children).filter(e=>e.tagName!=='SCRIPT').map(e=>e.textContent).join(' ')),'OFFERS no referral tick left in the tool');
  run("setOffer('warranty','careplan')"); ok(Math.abs(total()-4650)<0.001 && run("warrantyText()").indexOf('top Care Plan')>-1,'WARRANTY Care Plan option: 5 years, no charge on the job');
  run("setOffer('warranty','standard'); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 1 year</g)||[]).length===1,'WARRANTY standard 1 year per system (when set to 1)');
  run("closeDocOverlay(); savePriceTable({}); generatePDF();"); ok((run("window.__doc").match(/Workmanship warranty: 5 years</g)||[]).length===1,'WARRANTY default: 5 years per system');

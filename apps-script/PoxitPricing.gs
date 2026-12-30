@@ -2,7 +2,7 @@
 //  POXIT PRICING  (file: PoxitPricing.gs)
 //  GENERATED from the quote tool (index.html) by tools/build-pricing.js.
 //  Do not edit by hand: paste the new version whenever the tool's pricing changes.
-//  Pricing version: 754bed6aa773
+//  Pricing version: f586018c3a64
 // =====================================================================
 var PXP = (function () {
   // No screen on the server: anything that would touch it is never called here
@@ -2305,7 +2305,6 @@ function upgradesDocHTML(m) {
     '<div style="font-size:12px;font-weight:700;color:#111;margin:10px 0 2px;">Ways to save</div>' +
     '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;">' +
     row(!!o.bookNow, 'Book today: accept this quote on the quote date', 'Save ' + fmt(acceptedExtra('bookNow') ? Math.round(taken('bookNow', 0) * -1.1) : bookNowInc(m.jobEx)).replace('.00', '') + ' inc GST') +
-    (o.referral !== false ? row(false, 'Refer a friend: ' + fmt(P.referralPer).replace('.00', '') + ' off your job for every friend you refer who books with us, up to ' + fmt(P.referralMax).replace('.00', ''), '') : '') +
     '</table>' +
     '<p style="font-size:11.5px;line-height:1.7;color:#333;"><strong>' + bookingText() + '</strong>' + (priceLockText() ? ' ' + priceLockText() : '') + '</p>' +
     (S.accepted && S.accepted.date ? '<p style="font-size:11.5px;color:#333;"><strong>Accepted ' + S.accepted.date + '</strong> (' + (S.accepted.how || 'in person') + '). Warranty: ' + (S.accepted.warranty || warrantyText()) + '.</p>' : '');
@@ -2724,7 +2723,7 @@ function stampQuoteDates() {
     applyPriceOverrides({});
     return priceTableSpec().map(function (g) { return { title: g.title, rows: g.rows.map(function (r) { return { key: priceKey(r.path), label: r.label, unit: r.unit, text: !!r.text, original: priceGet(PRICE_DEFAULTS, r.path) }; }) }; });
   }
-  return { version: '754bed6aa773', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
+  return { version: 'f586018c3a64', run: run, invoice: invoice, priceTable: priceTable, zoneDefaults: zoneDefaults, zoneLists: ZONE_LISTS, freshState: freshState,
            setPath: setPath, getPath: getPath, locations: LOCATIONS, services: SERVICES.map(function (x) { return x.key; }),
            statusAccepted: statusAccepted, sigOf: sigOf, keepPriced: keepPriced, keepsVariations: keepsVariations };
 })();
