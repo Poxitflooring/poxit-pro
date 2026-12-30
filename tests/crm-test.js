@@ -418,7 +418,7 @@ function planFor(w, today, settings) {
   const r15 = refs('2026-12-15');
   ok(r15.map(d => d.client).sort().join() === 'Fay Fourday,Olly Oneday', 'referral: day two, and the day itself on a one day job. Not unsigned, business, Do not contact or Quoted (' + r15.map(d => d.client).join() + ')');
   const fay = r15.find(d => d.client === 'Fay Fourday');
-  ok(fay && /\$100 off your final invoice, up to \$300/.test(fay.text) && /^Hey Fay, /.test(fay.text) && !/[\u2012-\u2015-]/.test(fay.text), 'referral: $100 a friend off the final, up to $300, no dashes');
+  ok(fay && /Before I send your final invoice.*\$100 off, up to \$300/.test(fay.text) && /^Hey Fay, /.test(fay.text) && !/[\u2012-\u2015-]/.test(fay.text), 'referral: $100 a friend off the final, up to $300, no dashes');
   ok(fay && fay.type === 'Other' && fay.sendAt === '2026-12-15T10:00:00+10:00', 'referral: type Other so it always waits for Dom, timed 10am');
   ok(refs('2026-12-18').length === 0, 'referral: never after the last day');
   const refF = dailyWorld(refRows.slice(0, 1), [inv('INV-2026-590', 'PXT-1796000020001', 'Final', '15/12/2026', 4400, 4000, false)]);

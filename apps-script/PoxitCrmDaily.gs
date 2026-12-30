@@ -573,8 +573,8 @@ function PXD_gateText_(b, start, needContract, needDeposit, dep) {
 
 /** Mid job refer a friend offer. The saving comes off the final invoice, so it says so. */
 function PXD_referralText_(b) {
-  return PXD_clean_('Hey' + (b.first ? ' ' + b.first : '') + ', your floor\'s coming along really well! Before I send your final invoice, here\'s an easy way to bring it down. ' +
-    'For every friend who books a job with us before then, I\'ll take $' + PXD.REFERRAL_PER + ' off your final invoice, up to $' + PXD.REFERRAL_MAX + '. ' +
+  return PXD_clean_('Hey' + (b.first ? ' ' + b.first : '') + ', the job\'s coming along really well! Before I send your final invoice, here\'s an easy way to bring it down. ' +
+    'For every friend who books a job with us before then, I\'ll take $' + PXD.REFERRAL_PER + ' off, up to $' + PXD.REFERRAL_MAX + '. ' +
     'Who do you know that\'s been talking about getting a garage, patio or driveway done? Just give them my number and get them to mention your name. Cheers, Dom');
 }
 
